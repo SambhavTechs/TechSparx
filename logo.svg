@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100" role="img" aria-label="TechSparx logo">
+  <polygon points="-29.27,38.04 -1.64,43.97 4.31,36.42 -23.32,30.5" fill="#713e96" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="-29.27,38.04 -42.04,12.92 -36.09,5.38 -23.32,30.5" fill="#a14da1" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="-44.7,-9.59 -42.04,12.92 -36.09,5.38 -38.75,-17.13" fill="#e462b7" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="4.31,36.42 -1.64,43.97 20.66,40.64 26.61,33.1" fill="#603b9a" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="4.31,36.42 -23.32,30.5 -36.09,5.38 -8.46,11.3" fill="#9e50b2" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="4.31,36.42 -8.46,11.3 9.63,-12.21 22.4,12.91" fill="#914db6" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="4.31,36.42 26.61,33.1 44.7,9.59 22.4,12.91" fill="#603b9a" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="-20.66,-40.64 -38.75,-17.13 -36.09,5.38 -18,-18.13" fill="#f393d0" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="-20.66,-40.64 -18,-18.13 9.63,-12.21 6.97,-34.72" fill="#e993d3" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="-20.66,-40.64 1.64,-43.97 29.27,-38.04 6.97,-34.72" fill="#e572c5" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="-36.09,5.38 -8.46,11.3 9.63,-12.21 -18,-18.13" fill="#d67ace" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="9.63,-12.21 6.97,-34.72 29.27,-38.04 31.93,-15.53" fill="#bd5cc4" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="9.63,-12.21 22.4,12.91 44.7,9.59 31.93,-15.53" fill="#8147ac" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="29.27,-38.04 42.04,-12.92 44.7,9.59 31.93,-15.53" fill="#743f97" stroke="#ffd9f3" stroke-opacity=".8" stroke-width="1" stroke-linejoin="round"/>
+</svg>

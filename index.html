@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TechSparx - Build in 3D</title>
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+      "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js",
+      "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.17/build/index.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header id="topbar">
+    <div class="logo"><img src="logo.svg" alt=""><span>Tech<b>Sparx</b></span></div>
+    <button class="btn" id="undoBtn" data-tip="Takes back the last thing you did." disabled><i data-icon="undo"></i><span>Undo</span></button>
+    <button class="btn" id="clearBtn" data-tip="Clears everything so you can start a new creation."><i data-icon="reset"></i><span>Start Over</span></button>
+    <div class="spacer"></div>
+    <button class="btn" id="helpBtn" data-tip="Shows the quick start tips again."><i data-icon="help"></i><span>How to Start</span></button>
+    <button class="btn" id="presentBtn" data-tip="Shows your model full screen while it slowly spins."><i data-icon="present"></i><span>Present</span></button>
+    <button class="btn" id="pictureBtn" data-tip="Saves a picture with a clear background for your slides."><i data-icon="camera"></i><span>Picture</span></button>
+    <button class="btn" id="glbBtn" data-tip="Saves a 3D file you can insert into PowerPoint."><i data-icon="slides"></i><span>3D for Slides</span></button>
+    <button class="btn account" id="accountBtn" data-tip="Make an account or sign in. You can also build without one."><i data-icon="user"></i><em id="avatar" hidden></em><span id="accountLabel">Sign In</span></button>
+    <button class="btn primary" id="exportBtn" data-tip="Saves your creation as a file that a 3D printer can use."><i data-icon="download"></i><span>Download for 3D Printing (.STL)</span></button>
+  </header>
+
+  <main>
+    <aside id="library">
+      <div class="search-row">
+        <div class="search-box" data-tip="Type a word like car, bed or tree to find things to add.">
+          <i data-icon="search"></i>
+          <input id="search" type="search" placeholder="Search models" autocomplete="off">
+        </div>
+        <button class="btn square" id="settingsBtn" aria-label="Settings" data-tip="Lets a grown-up add a key for extra online models."><i data-icon="gear"></i></button>
+      </div>
+      <div id="tabs">
+        <button class="tab active" data-tab="shapes" data-tip="Shapes you can build with.">Shapes</button>
+        <button class="tab" data-tab="models" data-tip="Hundreds of ready 3D models like furniture, food and buildings.">Model Library</button>
+      </div>
+      <div id="sections"></div>
+      <p class="note" id="noMatch" hidden>No built-in or library models match that word.</p>
+    </aside>
+
+    <div id="stage">
+      <div id="viewport"></div>
+      <svg id="knife" aria-hidden="true"><path id="knifePath"></path></svg>
+      <div id="handles" hidden></div>
+      <div id="brushCursor" hidden></div>
+
+      <nav id="tools">
+        <button class="tool active" data-tool="move" data-tip="Drag things around and they stick to the floor or to other shapes."><i data-icon="move"></i>Move</button>
+        <button class="tool" data-tool="resize" data-tip="Drag the dots to stretch a shape."><i data-icon="resize"></i>Resize</button>
+        <button class="tool" data-tool="rotate" data-tip="Drag the rings to turn a shape any way you like."><i data-icon="rotate"></i>Rotate</button>
+        <span class="divider"></span>
+        <button class="tool" data-tool="sculpt" data-tip="Shape it like clay, or cut it with the knife."><i data-icon="sculpt"></i>Sculpt</button>
+        <button class="tool" data-tool="hole" data-tip="Click any side of a shape to punch a round hole in it."><i data-icon="hole"></i>Hole</button>
+      </nav>
+
+      <div id="viewButtons">
+        <button data-view="left" aria-label="Look left" data-tip="Spins your view to the left."><i data-icon="left"></i></button>
+        <button data-view="right" aria-label="Look right" data-tip="Spins your view to the right."><i data-icon="right"></i></button>
+        <button data-view="up" aria-label="Look from above" data-tip="Looks more from above."><i data-icon="up"></i></button>
+        <button data-view="down" aria-label="Look from the side" data-tip="Looks more from the side."><i data-icon="down"></i></button>
+        <button data-view="in" aria-label="Zoom in" data-tip="Zooms in closer."><i data-icon="plus"></i></button>
+        <button data-view="out" aria-label="Zoom out" data-tip="Zooms out farther."><i data-icon="minus"></i></button>
+        <button data-view="home" aria-label="Reset view" data-tip="Puts the view back to where it started."><i data-icon="home"></i></button>
+      </div>
+
+      <div id="toolOptions">
+        <div class="options" data-for="sculpt" hidden>
+          <div class="group">
+            <span class="group-name">Clay</span>
+            <div class="choice-row" id="brushChoices">
+              <button class="choice" data-brush="pull" data-tip="Grabs the clay and stretches it wherever you drag."><i data-icon="pull"></i>Pull</button>
+              <button class="choice" data-brush="puff" data-tip="Makes a bump grow where you drag."><i data-icon="puff"></i>Puff Up</button>
+              <button class="choice" data-brush="dent" data-tip="Pushes a dip into the clay where you drag."><i data-icon="dent"></i>Dent</button>
+              <button class="choice" data-brush="smudge" data-tip="Smears the clay along with your cursor."><i data-icon="smudge"></i>Smudge</button>
+              <button class="choice" data-brush="smooth" data-tip="Cleans up bumpy or rough spots."><i data-icon="smooth"></i>Smooth</button>
+            </div>
+          </div>
+          <div class="group">
+            <span class="group-name">Knife</span>
+            <div class="choice-row" id="knifeChoices">
+              <button class="choice" data-brush="slice" data-tip="Draw a line and the smaller part comes off."><i data-icon="slice"></i>Slice</button>
+              <button class="choice" data-brush="slot" data-tip="Draw a line to cut an even gap that glass can fill."><i data-icon="slot"></i>Gap</button>
+              <button class="choice" data-brush="window" data-tip="Drag a rectangle on a side to cut a window."><i data-icon="window"></i>Window</button>
+              <button class="choice" data-brush="free" data-tip="Draw any loop around a part to trim it away."><i data-icon="free"></i>Free Trim</button>
+            </div>
+          </div>
+          <div class="group settings">
+            <label data-when="pull puff dent smudge smooth" data-tip="Changes how wide your brush circle is.">Brush size
+              <input type="range" id="brushSize" min="0.15" max="2" step="0.05" value="0.6"></label>
+            <label data-when="pull puff dent smudge smooth" data-tip="Changes how hard your brush works.">Brush power
+              <input type="range" id="brushPower" min="1" max="10" step="1" value="5"></label>
+            <label data-when="slot" data-tip="Changes how wide the gap will be.">Gap width <output id="slotOut"></output>
+              <input type="range" id="slotWidth" min="0.1" max="1.5" step="0.05" value="0.2"></label>
+            <label class="check" data-when="slice slot" data-tip="Keeps cuts level and square instead of following your view."><input type="checkbox" id="straight" checked> Straight cut</label>
+            <label class="check" data-when="slice" data-tip="Keeps the cut-off part as its own shape."><input type="checkbox" id="keepBoth"> Keep both pieces</label>
+          </div>
+        </div>
+
+        <div class="options" data-for="hole" hidden>
+          <label data-tip="Changes how wide the hole will be.">Hole size <output id="holeOut"></output>
+            <input type="range" id="holeSize" min="0.1" max="3" step="0.05" value="0.6"></label>
+          <div class="choice-row" id="holeChoices">
+            <button class="choice active" data-depth="through" data-tip="The hole goes right out the other side."><i data-icon="hole"></i>All the Way</button>
+            <button class="choice" data-depth="half" data-tip="The hole stops in the middle, like a cup."><i data-icon="dent"></i>Halfway</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="hint"></div>
+      <div id="toast" role="status" aria-live="polite"></div>
+      <div id="busy" hidden><span class="spinner"></span><span id="busyText">Loading</span></div>
+      <button class="btn" id="presentExit"><i data-icon="close"></i><span>Exit presentation</span></button>
+    </div>
+
+    <aside id="inspector">
+      <div id="nothingPicked">
+        <i data-icon="cursor"></i>
+        <p>Add something, then <b>click it</b> to change its size, angle and color.</p>
+      </div>
+      <div id="picked" hidden>
+        <h2 id="pickedName">Shape</h2>
+        <button class="btn wide accent" id="topBtn" data-tip="Places this shape on top of the closest other shape."><i data-icon="top"></i><span>Put on Top</span></button>
+        <button class="btn wide accent" id="fitBtn" data-tip="Resizes this panel to fill the nearest cut gap or window."><i data-icon="fit"></i><span>Fit into Gap</span></button>
+        <p class="note" id="fitNote">Fitted in a gap. It resizes along with its shape.</p>
+
+        <h3>Size <small>cm</small></h3>
+        <div class="field" data-tip="Makes the shape wider or skinnier.">Width <input type="number" id="widthNum" min="0.1" max="40" step="0.1" aria-label="Width in centimeters">
+          <input type="range" id="width" min="0.1" max="10" step="0.1" aria-label="Width"></div>
+        <div class="field" data-tip="Makes the shape taller or shorter.">Height <input type="number" id="heightNum" min="0.1" max="40" step="0.1" aria-label="Height in centimeters">
+          <input type="range" id="height" min="0.1" max="10" step="0.1" aria-label="Height"></div>
+        <div class="field" data-tip="Makes the shape longer from front to back.">Depth <input type="number" id="depthNum" min="0.1" max="40" step="0.1" aria-label="Depth in centimeters">
+          <input type="range" id="depth" min="0.1" max="10" step="0.1" aria-label="Depth"></div>
+
+        <h3>Rotation</h3>
+        <div class="field" data-tip="Spins the shape around like a top.">Spin <output id="spinOut"></output>
+          <input type="range" id="spin" min="-180" max="180" step="1" aria-label="Spin"></div>
+        <div class="field" data-tip="Leans the shape forward or backward.">Tilt <output id="tiltOut"></output>
+          <input type="range" id="tilt" min="-90" max="90" step="1" aria-label="Tilt"></div>
+        <div class="field" data-tip="Rolls the shape to the left or right.">Roll <output id="rollOut"></output>
+          <input type="range" id="roll" min="-180" max="180" step="1" aria-label="Roll"></div>
+
+        <h3>Color</h3>
+        <div id="swatches"></div>
+        <label class="picker" data-tip="Opens a box to choose any color.">Custom color <input type="color" id="picker"></label>
+        <div class="field" data-tip="Slide right to make the shape more see-through.">See-through <output id="clearOut"></output>
+          <input type="range" id="clear" min="0" max="90" step="5" aria-label="See-through amount"></div>
+
+        <h3>Motion</h3>
+        <label class="picker" data-tip="Makes the shape wiggle when you pick it up and move it.">Wiggle
+          <select id="wiggle">
+            <option value="none">Off</option>
+            <option value="sheet">Paper</option>
+            <option value="cable">Cable</option>
+            <option value="jelly">Jelly</option>
+          </select></label>
+
+        <div class="two">
+          <button class="btn wide" id="copyBtn" data-tip="Makes a twin of this shape."><i data-icon="copy"></i><span>Copy</span></button>
+          <button class="btn wide danger" id="deleteBtn" data-tip="Removes this shape."><i data-icon="reset"></i><span>Delete</span></button>
+        </div>
+        <p class="note" id="credit"></p>
+      </div>
+      <p class="note scale-note">1 floor square = 1 cm when printed.</p>
+    </aside>
+  </main>
+
+  <div class="overlay" id="welcome" hidden>
+    <div class="card">
+      <img class="card-logo" src="logo.svg" alt="">
+      <h2>Welcome to TechSparx</h2>
+      <div class="tips">
+        <div class="tip">
+          <i data-icon="slides"></i>
+          <h4>1 · Add</h4>
+          <p>Click a shape or search the model library on the left.</p>
+        </div>
+        <div class="tip">
+          <i data-icon="resize"></i>
+          <h4>2 · Arrange</h4>
+          <p>Move, Resize and Rotate with your cursor. Shapes stick to whatever you drag them onto.</p>
+        </div>
+        <div class="tip">
+          <i data-icon="sculpt"></i>
+          <h4>3 · Create</h4>
+          <p>Open Sculpt to mold clay or draw cuts with the knife. Made a mistake? Press Undo.</p>
+        </div>
+      </div>
+      <button class="btn primary big-btn" id="welcomeClose"><span>Start Building</span></button>
+    </div>
+  </div>
+
+  <div class="overlay" id="settings" hidden>
+    <form class="card narrow" id="settingsForm">
+      <h2>Extra Online Models</h2>
+      <p>The built-in model library works without a key. To also search Poly Pizza, paste a free key from <a href="https://poly.pizza/settings/api" target="_blank" rel="noopener">poly.pizza/settings/api</a>. It is saved only in this browser.</p>
+      <label>Poly Pizza API key
+        <input type="password" id="apiKey" placeholder="Paste your key here" autocomplete="off"></label>
+      <details>
+        <summary>For teachers: connection helper</summary>
+        <p class="note">If search says it cannot reach Poly Pizza, paste your helper’s web address here. The README explains how to make one.</p>
+        <input type="url" id="proxyUrl" placeholder="https://my-helper.example.workers.dev">
+      </details>
+      <div class="two">
+        <button type="button" class="btn wide" id="settingsCancel"><span>Close</span></button>
+        <button type="submit" class="btn wide primary"><span>Save</span></button>
+      </div>
+    </form>
+  </div>
+
+  <div class="overlay" id="auth" hidden>
+    <div class="card narrow auth-card" role="dialog" aria-labelledby="authTitle">
+      <button class="close" id="authClose" aria-label="Close"><i data-icon="close"></i></button>
+      <img class="card-logo" src="logo.svg" alt="">
+      <h2 id="authTitle">Sign in to TechSparx</h2>
+
+      <div id="signedOut">
+        <div class="providers">
+          <button class="btn wide provider" data-method="google"><b class="brand google">G</b><span>Continue with Google</span></button>
+          <button class="btn wide provider" data-method="yahoo"><b class="brand yahoo">Y!</b><span>Continue with Yahoo</span></button>
+          <button class="btn wide provider" data-method="apple"><b class="brand"><svg class="apple" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.8c0-2.3 1.9-3.4 2-3.500-1.100-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9s-1.800-.9-3-.8c-1.500 0-3 .9-3.800 2.300-1.600 2.800-.4 7 1.200 9.300.8 1.100 1.700 2.400 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7 2.100-1.100 2.800-2.200c.9-1.300 1.300-2.600 1.300-2.600s-2.500-1-2.500-3.900zM14.100 5.900c.6-.8 1.100-1.900 1-2.900-.9 0-2.100.6-2.700 1.400-.6.700-1.100 1.800-1 2.800 1 .1 2-.5 2.700-1.300z"/></svg></b><span>Continue with Apple ID</span></button>
+          <button class="btn wide provider" data-method="microsoft"><b class="brand microsoft"><u></u><u></u><u></u><u></u></b><span>Continue with Microsoft</span></button>
+        </div>
+
+        <form id="emailForm" data-method="email">
+          <div class="or"><span>or use email</span></div>
+          <label id="nameRow" hidden>Nickname
+            <input type="text" id="displayName" maxlength="30" autocomplete="nickname"></label>
+          <label>Email
+            <input type="email" id="email" required autocomplete="email"></label>
+          <label>Password
+            <input type="password" id="password" required minlength="6" autocomplete="current-password"></label>
+          <button type="submit" class="btn wide primary" id="emailSubmit"><span>Sign in</span></button>
+          <div class="links">
+            <button type="button" class="link" id="modeSwitch">Create a new account</button>
+            <button type="button" class="link" id="resetLink">Forgot password?</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="signedIn" hidden>
+        <h4 id="userName"></h4>
+        <p class="note" id="userEmail"></p>
+        <button class="btn wide danger" id="signOutBtn"><span>Sign out</span></button>
+      </div>
+
+      <p id="authMessage" role="status" aria-live="polite"></p>
+      <button class="btn wide" id="guestBtn"><span>Keep building</span></button>
+      <p class="note">Under 13? Ask a parent or teacher before making an account.</p>
+    </div>
+  </div>
+
+  <div id="tooltip" role="tooltip" hidden></div>
+
+  <div id="bootError" hidden></div>
+  <script>
+    // Plain script so it still runs if the 3D code cannot load.
+    (function () {
+      function show(msg) {
+        var box = document.getElementById('bootError');
+        box.textContent = msg;
+        box.hidden = false;
+      }
+      if (location.protocol === 'file:') {
+        show('Please open this app from a web address (GitHub Pages or a local web server). Opening the file directly will not work.');
+      } else {
+        setTimeout(function () {
+          if (!window.techSparxReady) show('The 3D tools are not loading. Check your internet connection, then refresh the page.');
+        }, 20000);
+      }
+    })();
+  </script>
+  <script type="module" src="script.js"></script>
+  <script type="module" src="auth.js"></script>
+</body>
+</html>
