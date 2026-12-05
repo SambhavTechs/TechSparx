@@ -104,7 +104,7 @@ TechSparx has its own accounts. There is no outside sign-in service, no keys to 
 
 ### Built-in library (no key needed)
 
-`models/library.json` lists 771 models from [KayKit](https://www.kaylousberg.com) by Kay Lousberg, released under CC0. They load from the jsDelivr CDN. Search by name or browse by category.
+`library.js` lists 771 models from [KayKit](https://www.kaylousberg.com) by Kay Lousberg, released under CC0. They load from the jsDelivr CDN. Search by name or browse by category.
 
 ### Your own class models
 
@@ -152,5 +152,6 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `accounts.js` | Accounts and saved projects |
 | `geometry.js` | Shapes and cutting math |
 | `logo.svg` | The TechSparx logo |
-| `models/` | Model lists and your own `.glb` files |
+| `library.js` | The built-in model list |
+| `models/` | Your own `.glb` files and their list |
 | `poly-proxy-worker.js` | Optional Poly Pizza helper |

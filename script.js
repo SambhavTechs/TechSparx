@@ -988,13 +988,14 @@ function prettyName(file) {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+let catalogTries = 0;
+
 async function loadCatalog() {
   catalog.error = '';
   renderCatalog();
   try {
-    const response = await fetch('models/library.json', { cache: 'no-cache' });
-    if (!response.ok) throw new Error(`error ${response.status}`);
-    const data = await response.json();
+    // A fresh address on retry, because browsers remember a failed file.
+    const { default: data } = await import(catalogTries++ ? `./library.js?try=${catalogTries}` : './library.js');
     data.packs.forEach((pack, index) => {
       catalog.packs.push(pack.label);
       for (const file of pack.files) {
@@ -1014,8 +1015,8 @@ async function loadCatalog() {
     });
     renderCatalog();
   } catch (error) {
-    console.warn('Could not read models/library.json', error);
-    catalog.error = error.message;
+    console.warn('Could not load library.js', error);
+    catalog.error = error.message || 'unknown problem';
     renderCatalog();
   }
 }
@@ -1030,7 +1031,7 @@ function renderCatalog(reset = true) {
     $('#chips').hidden = true;
     $('#moreBtn').hidden = true;
     $('#catalogStatus').textContent = catalog.error
-      ? `The model list could not load (${catalog.error}). Check that the "models" folder is next to index.html.`
+      ? 'The model list could not load. Check that library.js was uploaded next to index.html.'
       : 'Loading models...';
     updateNoMatch();
     return;
