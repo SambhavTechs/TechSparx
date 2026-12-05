@@ -8,7 +8,7 @@ const CORNER_REACH = 0.4;           // how close a drag must be to join a wall e
 const ANGLE_STEP = Math.PI / 12;    // walls prefer multiples of 15 degrees
 
 const HINTS = {
-  wall: 'Drag on the floor to draw a wall. Ends snap together. Right-drag to look around.',
+  wall: 'Drag on the floor to draw a wall. Ends snap together. Press Move to drag shapes.',
   room: 'Drag a rectangle to raise a whole room with a floor and four walls.',
   slab: 'Drag a rectangle to lay a floor. Start on top of a wall to lay a roof.',
   stick: 'Drag on any side of a shape to stick a flat panel onto it.',

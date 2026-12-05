@@ -368,6 +368,8 @@ function findFreeSpot(obj) {
 }
 
 function spawn(geometry, name, extra) {
+  // A newly added shape should be ready to drag, whatever tool was in use.
+  if (!isTransformTool()) setTool('move');
   pushUndo();
   const gap = extra?.kind === 'panel' && extra.opacity < 1 ? newestFreeGap() : null;
   const obj = addObject(geometry, name, extra);
@@ -962,6 +964,10 @@ function buildLibrary() {
   more.dataset.tip = 'Shows more models from this list.';
   more.addEventListener('click', () => { catalog.shown += 12; renderCatalog(false); });
   $('#librarySection').append(more);
+  const status = Object.assign(document.createElement('p'), { id: 'catalogStatus', className: 'note', hidden: true });
+  const retry = Object.assign(document.createElement('button'), { id: 'catalogRetry', className: 'btn wide', textContent: 'Try again', hidden: true });
+  retry.addEventListener('click', loadCatalog);
+  $('#libraryGrid').before(status, retry);
   section('online', 'Poly Pizza');
   $('#onlineGrid').before(Object.assign(document.createElement('p'), { id: 'onlineStatus', className: 'note' }));
   $('#onlineSection').hidden = true;
@@ -983,8 +989,12 @@ function prettyName(file) {
 }
 
 async function loadCatalog() {
+  catalog.error = '';
+  renderCatalog();
   try {
-    const data = await (await fetch('models/library.json')).json();
+    const response = await fetch('models/library.json', { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`error ${response.status}`);
+    const data = await response.json();
     data.packs.forEach((pack, index) => {
       catalog.packs.push(pack.label);
       for (const file of pack.files) {
@@ -1005,11 +1015,26 @@ async function loadCatalog() {
     renderCatalog();
   } catch (error) {
     console.warn('Could not read models/library.json', error);
+    catalog.error = error.message;
+    renderCatalog();
   }
 }
 
 function renderCatalog(reset = true) {
-  if (!catalog.models.length) return;
+  const waiting = !catalog.models.length;
+  $('#catalogStatus').hidden = !waiting;
+  $('#catalogRetry').hidden = !waiting || !catalog.error;
+  if (waiting) {
+    // Say what is happening instead of showing an empty tab.
+    $('#librarySection').hidden = catalog.tab !== 'models';
+    $('#chips').hidden = true;
+    $('#moreBtn').hidden = true;
+    $('#catalogStatus').textContent = catalog.error
+      ? `The model list could not load (${catalog.error}). Check that the "models" folder is next to index.html.`
+      : 'Loading models...';
+    updateNoMatch();
+    return;
+  }
   const words = $('#search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = catalog.models.filter((m) => (words.length
     ? words.every((w) => m.words.includes(w) || (SYNONYMS[w] && m.words.includes(SYNONYMS[w])))
@@ -1177,8 +1202,8 @@ function press(event) {
   const base = { ...start, obj: hit.object };
   if (isTransformTool()) {
     if (event.shiftKey || state.multi) {
-      toggleSelect(hit.object);
-      gesture = { ...base, type: 'picked' };
+      // A click picks or unpicks on release; a drag still moves the shapes.
+      gesture = { ...base, type: 'move', toggle: true, before: snapshot() };
       return;
     }
     select(hit.object);
@@ -1202,7 +1227,14 @@ function moveAt(event) {
   lastPointer.inside = event.target === renderer.domElement;
   if (gesture && event.pointerId === gesture.id) {
     if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 5) gesture.moved = true;
-    if (gesture.type === 'move' && gesture.moved) dragMove(event);
+    if (gesture.type === 'move' && gesture.moved) {
+      if (gesture.toggle && !gesture.lifted) {
+        const { obj } = gesture;
+        if (obj !== state.selected && !state.extra.has(obj)) toggleSelect(obj);
+        select(obj);
+      }
+      dragMove(event);
+    }
     else if (gesture.type === 'sculpt') continueStroke(event);
     else if (gesture.type === 'knife') drawKnife(event);
     else if (gesture.type === 'window') dragWindow(event);
@@ -1225,6 +1257,8 @@ function endGesture(event, cancelled) {
       pushUndo(g.before);
       wiggleKick(g.obj);
       refreshInspector();
+    } else if (g.toggle && !cancelled) {
+      toggleSelect(g.obj);
     }
   } else if (g.type === 'sculpt') {
     finishStroke(g);
@@ -1237,8 +1271,6 @@ function endGesture(event, cancelled) {
     if (!cancelled) (g.done ? g.done(g) : finishWindow(g));
   } else if (g.type === 'custom') {
     g.up(event, cancelled);
-  } else if (g.type === 'picked') {
-    // the selection already changed when the press began
   } else if (g.type === 'resize') {
     finishResize(g);
   } else if (!cancelled && !g.moved) {
