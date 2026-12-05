@@ -27,13 +27,19 @@
     <button class="btn" id="clearBtn" data-tip="Clears everything so you can start a new creation."><i data-icon="reset"></i><span>Start Over</span></button>
     <div class="spacer"></div>
     <button class="btn" id="helpBtn" data-tip="Shows the quick start tips again."><i data-icon="help"></i><span>How to Start</span></button>
-    <button class="btn" id="presentBtn" data-tip="Shows your model full screen while it slowly spins."><i data-icon="present"></i><span>Present</span></button>
-    <button class="btn" id="pictureBtn" data-tip="Saves a picture with a clear background for your slides."><i data-icon="camera"></i><span>Picture</span></button>
-    <button class="btn" id="glbBtn" data-tip="Saves a 3D file you can insert into PowerPoint."><i data-icon="slides"></i><span>3D for Slides</span></button>
-    <button class="btn account" id="accountBtn" data-tip="Make an account or sign in. You can also build without one."><i data-icon="user"></i><em id="avatar" hidden></em><span id="accountLabel">Sign In</span></button>
+    <button class="btn" id="saveBtn" data-tip="Saves your work so you can come back to it."><i data-icon="save"></i><span>Save</span></button>
+    <button class="btn" id="projectsBtn" data-tip="Opens your saved projects and project files."><i data-icon="folder"></i><span>Projects</span></button>
+    <div class="menu">
+      <button class="btn" id="shareBtn" aria-haspopup="true" aria-expanded="false" data-tip="Present your model or save it for your slides."><i data-icon="share"></i><span>Share</span></button>
+      <div id="shareMenu" hidden>
+        <button class="btn" id="presentBtn" data-tip="Shows your model full screen while it slowly spins."><i data-icon="present"></i><span>Present</span></button>
+        <button class="btn" id="pictureBtn" data-tip="Saves a picture with a clear background for your slides."><i data-icon="camera"></i><span>Picture</span></button>
+        <button class="btn" id="glbBtn" data-tip="Saves a 3D file you can insert into PowerPoint."><i data-icon="slides"></i><span>3D for Slides</span></button>
+      </div>
+    </div>
+    <button class="btn account" id="accountBtn" data-tip="Make a TechSparx account or sign in. You can also build without one."><i data-icon="user"></i><em id="avatar" hidden></em><span id="accountLabel">Sign In</span></button>
     <button class="btn primary" id="exportBtn" data-tip="Saves your creation as a file that a 3D printer can use."><i data-icon="download"></i><span>Download for 3D Printing (.STL)</span></button>
   </header>
-
   <main>
     <aside id="library">
       <div class="search-row">
@@ -45,7 +51,8 @@
       </div>
       <div id="tabs">
         <button class="tab active" data-tab="shapes" data-tip="Shapes you can build with.">Shapes</button>
-        <button class="tab" data-tab="models" data-tip="Hundreds of ready 3D models like furniture, food and buildings.">Model Library</button>
+        <button class="tab" data-tab="parts" data-tip="Gears, bolts, wheels and other parts for building machines.">Parts</button>
+        <button class="tab" data-tab="models" data-tip="Hundreds of ready 3D models like furniture, food and buildings.">Models</button>
       </div>
       <div id="sections"></div>
       <p class="note" id="noMatch" hidden>No built-in or library models match that word.</p>
@@ -56,15 +63,26 @@
       <svg id="knife" aria-hidden="true"><path id="knifePath"></path></svg>
       <div id="handles" hidden></div>
       <div id="brushCursor" hidden></div>
+      <div id="measure" hidden></div>
 
       <nav id="tools">
         <button class="tool active" data-tool="move" data-tip="Drag things around and they stick to the floor or to other shapes."><i data-icon="move"></i>Move</button>
         <button class="tool" data-tool="resize" data-tip="Drag the dots to stretch a shape."><i data-icon="resize"></i>Resize</button>
         <button class="tool" data-tool="rotate" data-tip="Drag the rings to turn a shape any way you like."><i data-icon="rotate"></i>Rotate</button>
         <span class="divider"></span>
+        <button class="tool" data-tool="build" data-tip="Draw walls, floors, rooms and glass straight onto the scene."><i data-icon="build"></i>Build</button>
         <button class="tool" data-tool="sculpt" data-tip="Shape it like clay, or cut it with the knife."><i data-icon="sculpt"></i>Sculpt</button>
         <button class="tool" data-tool="hole" data-tip="Click any side of a shape to punch a round hole in it."><i data-icon="hole"></i>Hole</button>
+        <span class="divider"></span>
+        <button class="action" id="scanBtn" data-tip="Draw on paper and the camera turns it into a 3D part or walls."><i data-icon="scan"></i>Scan</button>
+        <button class="action" id="handBtn" data-tip="Point and pinch in front of the camera to move and build."><i data-icon="hand"></i>Hands</button>
       </nav>
+
+      <div id="handPanel" hidden>
+        <video id="handVideo" muted playsinline></video>
+        <p id="handState" role="status">Starting the camera</p>
+        <button class="btn wide" id="handStop"><span>Turn off</span></button>
+      </div>
 
       <div id="viewButtons">
         <button data-view="left" aria-label="Look left" data-tip="Spins your view to the left."><i data-icon="left"></i></button>
@@ -109,6 +127,24 @@
           </div>
         </div>
 
+        <div class="options" data-for="build" hidden>
+          <div class="choice-row" id="buildChoices">
+            <button class="choice active" data-build="wall" data-tip="Drag on the floor to draw a wall."><i data-icon="wall"></i>Wall</button>
+            <button class="choice" data-build="room" data-tip="Drag one rectangle to get a floor and four walls."><i data-icon="room"></i>Room</button>
+            <button class="choice" data-build="slab" data-tip="Drag a rectangle for a floor, shelf or roof."><i data-icon="slab"></i>Floor</button>
+            <button class="choice" data-build="stick" data-tip="Drag on the side of any shape to stick a panel onto it."><i data-icon="stick"></i>Stick On</button>
+            <button class="choice" data-build="glaze" data-tip="Drag on a wall to cut a window and fill it with glass."><i data-icon="glaze"></i>Glass Window</button>
+            <button class="choice" id="planBtn" data-tip="Looks straight down, like a floor plan."><i data-icon="plan"></i>Top View</button>
+          </div>
+          <div class="group settings">
+            <label data-tip="Changes how tall new walls are.">Wall height <output id="buildHeightOut"></output>
+              <input type="range" id="buildHeight" min="0.5" max="8" step="0.1" value="2.5"></label>
+            <label data-tip="Changes how thick new walls and panels are.">Thickness <output id="buildThickOut"></output>
+              <input type="range" id="buildThick" min="0.1" max="1" step="0.05" value="0.2"></label>
+            <label class="check" data-tip="Color for the next thing you build.">Color <input type="color" id="buildColor" value="#cbc0d3"></label>
+          </div>
+        </div>
+
         <div class="options" data-for="hole" hidden>
           <label data-tip="Changes how wide the hole will be.">Hole size <output id="holeOut"></output>
             <input type="range" id="holeSize" min="0.1" max="3" step="0.05" value="0.6"></label>
@@ -135,6 +171,56 @@
         <button class="btn wide accent" id="topBtn" data-tip="Places this shape on top of the closest other shape."><i data-icon="top"></i><span>Put on Top</span></button>
         <button class="btn wide accent" id="fitBtn" data-tip="Resizes this panel to fill the nearest cut gap or window."><i data-icon="fit"></i><span>Fit into Gap</span></button>
         <p class="note" id="fitNote">Fitted in a gap. It resizes along with its shape.</p>
+
+        <div id="partBox" hidden>
+          <h3>Part Settings</h3>
+          <div id="partFields"></div>
+          <p class="note" id="partNote"></p>
+        </div>
+
+        <h3>Combine <small id="pickCount"></small></h3>
+        <div class="seg">
+          <button class="btn" id="solidBtn" data-tip="A normal shape made of material."><i data-icon="solid"></i><span>Solid</span></button>
+          <button class="btn" id="holeBtn" data-tip="Turns the shape into empty space. Group it with a solid to cut."><i data-icon="void"></i><span>Hole</span></button>
+        </div>
+        <div class="seg">
+          <button class="btn" id="multiBtn" data-tip="Switch on, then click shapes to pick several. Shift-click does the same."><i data-icon="multi"></i><span>Select More</span></button>
+          <button class="btn" id="groupBtn" data-tip="Joins the picked shapes into one. Holes cut into the solids."><i data-icon="group"></i><span>Group</span></button>
+        </div>
+        <div class="seg">
+          <button class="btn" id="overlapBtn" data-tip="Keeps only the space where the picked shapes overlap."><i data-icon="overlap"></i><span>Overlap</span></button>
+          <button class="btn" id="ungroupBtn" data-tip="Splits a group back into its shapes."><i data-icon="ungroup"></i><span>Ungroup</span></button>
+        </div>
+        <div id="alignBox" hidden>
+          <p class="note">Line the others up with the first one picked:</p>
+          <div class="aligns">
+            <button class="btn" data-align="all" data-tip="Puts the centers in exactly the same spot."><span>Center</span></button>
+            <button class="btn" data-align="on" data-tip="Sets the others centered on top of the first."><span>On top</span></button>
+            <button class="btn" data-align="x" data-tip="Matches the left and right position."><span>Across</span></button>
+            <button class="btn" data-align="z" data-tip="Matches the front and back position."><span>Deep</span></button>
+            <button class="btn" data-align="y" data-tip="Matches the height of the middles."><span>Middle</span></button>
+            <button class="btn" data-align="bottom" data-tip="Lines up the bottoms."><span>Bottoms</span></button>
+          </div>
+        </div>
+
+        <details>
+          <summary data-tip="Type exact spots. Arrow keys nudge, Page Up and Page Down lift.">Exact Position</summary>
+          <div class="triple">
+            <label>Across <input type="number" id="posX" step="0.1"></label>
+            <label>Deep <input type="number" id="posZ" step="0.1"></label>
+            <label>Height <input type="number" id="posY" step="0.1" min="0"></label>
+          </div>
+          <label class="check" data-tip="On: shapes stick to surfaces and fall. Off: they stay where you put them."><input type="checkbox" id="magnet"> Magnet</label>
+        </details>
+        <details>
+          <summary data-tip="Makes several copies in a neat pattern.">Repeat</summary>
+          <div class="triple">
+            <label>How many <input type="number" id="repeatCount" min="2" max="24" step="1" value="4"></label>
+            <label>Spacing <input type="number" id="repeatGap" min="0.1" max="20" step="0.1" value="1.5"></label>
+            <label>Pattern <select id="repeatShape"><option value="row">Row</option><option value="circle">Circle</option></select></label>
+          </div>
+          <button class="btn wide accent" id="repeatBtn" data-tip="Makes the copies."><i data-icon="repeat"></i><span>Repeat</span></button>
+        </details>
 
         <h3>Size <small>cm</small></h3>
         <div class="field" data-tip="Makes the shape wider or skinnier.">Width <input type="number" id="widthNum" min="0.1" max="40" step="0.1" aria-label="Width in centimeters">
@@ -189,13 +275,13 @@
         </div>
         <div class="tip">
           <i data-icon="resize"></i>
-          <h4>2 · Arrange</h4>
-          <p>Move, Resize and Rotate with your cursor. Shapes stick to whatever you drag them onto.</p>
+          <h4>2 · Build</h4>
+          <p>Move and resize with your cursor, draw walls with Build, or Scan a paper sketch with your camera.</p>
         </div>
         <div class="tip">
           <i data-icon="sculpt"></i>
           <h4>3 · Create</h4>
-          <p>Open Sculpt to mold clay or draw cuts with the knife. Made a mistake? Press Undo.</p>
+          <p>Make machine parts by grouping Solid and Hole shapes, or mold and cut in Sculpt. Undo fixes mistakes.</p>
         </div>
       </div>
       <button class="btn primary big-btn" id="welcomeClose"><span>Start Building</span></button>
@@ -220,48 +306,121 @@
     </form>
   </div>
 
+  <div class="overlay" id="scan" hidden>
+    <div class="card scan-card" role="dialog" aria-labelledby="scanTitle">
+      <button class="close" id="scanClose" aria-label="Close"><i data-icon="close"></i></button>
+      <h2 id="scanTitle">Sketch Scan</h2>
+      <div class="choice-row" id="scanModes">
+        <button class="choice active" data-scan="outline" data-tip="Draw the edge of a part. Circles drawn inside become holes."><i data-icon="window"></i>Outline Part</button>
+        <button class="choice" data-scan="filled" data-tip="Color a shape in. White spots inside become holes."><i data-icon="solid"></i>Filled Shape</button>
+        <button class="choice" data-scan="walls" data-tip="Draw a floor plan. Every line becomes a wall."><i data-icon="plan"></i>Floor Plan</button>
+      </div>
+      <canvas id="scanCanvas"></canvas>
+      <p class="note" id="scanNote" role="status"></p>
+      <div class="seg">
+        <button class="btn" id="scanCamera"><i data-icon="camera"></i><span>Use Camera</span></button>
+        <button class="btn primary" id="scanSnap" hidden><span>Snap</span></button>
+        <button class="btn" id="scanPhoto"><i data-icon="folder"></i><span>Choose Photo</span></button>
+        <button class="btn" id="scanSample"><i data-icon="sculpt"></i><span>Try a Sample</span></button>
+      </div>
+      <input type="file" id="scanFile" accept="image/*" hidden>
+      <div class="triple">
+        <label data-tip="Move until only your pen lines are picked up.">Darkness
+          <input type="range" id="scanDark" min="5" max="60" step="1" value="22"></label>
+        <label data-tip="How long the longest side will be.">Size <output id="scanSizeOut"></output>
+          <input type="range" id="scanSize" min="2" max="18" step="0.5" value="5"></label>
+        <label data-tip="How tall it will be.">Height <output id="scanThickOut"></output>
+          <input type="range" id="scanThick" min="0.1" max="6" step="0.1" value="0.5"></label>
+      </div>
+      <button class="btn wide primary" id="scanAdd" disabled><span>Add to My World</span></button>
+      <p class="note">Pictures are read on this computer and are not uploaded.</p>
+    </div>
+  </div>
+
   <div class="overlay" id="auth" hidden>
     <div class="card narrow auth-card" role="dialog" aria-labelledby="authTitle">
       <button class="close" id="authClose" aria-label="Close"><i data-icon="close"></i></button>
       <img class="card-logo" src="logo.svg" alt="">
-      <h2 id="authTitle">Sign in to TechSparx</h2>
+      <h2 id="authTitle">Welcome back</h2>
 
-      <div id="signedOut">
-        <div class="providers">
-          <button class="btn wide provider" data-method="google"><b class="brand google">G</b><span>Continue with Google</span></button>
-          <button class="btn wide provider" data-method="yahoo"><b class="brand yahoo">Y!</b><span>Continue with Yahoo</span></button>
-          <button class="btn wide provider" data-method="apple"><b class="brand"><svg class="apple" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.8c0-2.3 1.9-3.4 2-3.500-1.100-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9s-1.800-.9-3-.8c-1.500 0-3 .9-3.800 2.300-1.600 2.800-.4 7 1.200 9.300.8 1.100 1.700 2.400 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7 2.100-1.100 2.800-2.200c.9-1.300 1.300-2.600 1.300-2.600s-2.500-1-2.500-3.900zM14.100 5.900c.6-.8 1.100-1.900 1-2.900-.9 0-2.100.6-2.700 1.400-.6.700-1.100 1.800-1 2.800 1 .1 2-.5 2.700-1.300z"/></svg></b><span>Continue with Apple ID</span></button>
-          <button class="btn wide provider" data-method="microsoft"><b class="brand microsoft"><u></u><u></u><u></u><u></u></b><span>Continue with Microsoft</span></button>
+      <div id="authTabs" class="tabs">
+        <button type="button" class="tab" data-mode="signin">Sign In</button>
+        <button type="button" class="tab" data-mode="create">Create Account</button>
+      </div>
+
+      <form id="authForm">
+        <label>Username
+          <input type="text" id="username" maxlength="20" required autocomplete="username"></label>
+        <label id="codeRow">Recovery code
+          <input type="text" id="codeInput" maxlength="20" autocomplete="off" placeholder="XXXX-XXXX-XXXX"></label>
+        <label><span id="passwordLabel">Password</span>
+          <input type="password" id="password" required minlength="6" maxlength="100"></label>
+        <label id="againRow">Type the password again
+          <input type="password" id="again" maxlength="100" autocomplete="new-password"></label>
+        <label class="check"><input type="checkbox" id="remember"> Stay signed in on this computer</label>
+        <p class="note" id="createNote">Pick a made-up username, not your real name. No email is needed.</p>
+        <button type="submit" class="btn wide primary" id="authSubmit"><span>Sign in</span></button>
+        <div class="links">
+          <button type="button" class="link" id="forgotLink">Forgot password?</button>
+          <button type="button" class="link" id="backLink">Back to sign in</button>
         </div>
+      </form>
 
-        <form id="emailForm" data-method="email">
-          <div class="or"><span>or use email</span></div>
-          <label id="nameRow" hidden>Nickname
-            <input type="text" id="displayName" maxlength="30" autocomplete="nickname"></label>
-          <label>Email
-            <input type="email" id="email" required autocomplete="email"></label>
-          <label>Password
-            <input type="password" id="password" required minlength="6" autocomplete="current-password"></label>
-          <button type="submit" class="btn wide primary" id="emailSubmit"><span>Sign in</span></button>
-          <div class="links">
-            <button type="button" class="link" id="modeSwitch">Create a new account</button>
-            <button type="button" class="link" id="resetLink">Forgot password?</button>
-          </div>
-        </form>
+      <div id="codeStep" hidden>
+        <p>If you forget your password, this code is the only way back in. Write it down. It is shown once.</p>
+        <p id="recoveryCode"></p>
+        <button type="button" class="btn wide primary" id="codeDone"><span>I wrote it down</span></button>
       </div>
 
       <div id="signedIn" hidden>
-        <h4 id="userName"></h4>
-        <p class="note" id="userEmail"></p>
-        <button class="btn wide danger" id="signOutBtn"><span>Sign out</span></button>
+        <button class="btn wide accent" id="myProjectsBtn"><i data-icon="folder"></i><span>My Projects</span></button>
+        <button class="btn wide" id="signOutBtn"><span>Sign out</span></button>
+        <details>
+          <summary>Change password</summary>
+          <form id="passwordForm">
+            <label>Current password <input type="password" id="oldPassword" required autocomplete="current-password"></label>
+            <label>New password <input type="password" id="newPassword" required minlength="6" autocomplete="new-password"></label>
+            <label>New password again <input type="password" id="newAgain" required autocomplete="new-password"></label>
+            <button type="submit" class="btn wide"><span>Change password</span></button>
+          </form>
+        </details>
+        <details>
+          <summary>Delete this account</summary>
+          <p class="note">This also deletes its saved projects. It cannot be undone.</p>
+          <label>Type your password to confirm <input type="password" id="deletePassword" autocomplete="off"></label>
+          <button type="button" class="btn wide danger" id="deleteAccountBtn"><span>Delete account and projects</span></button>
+        </details>
       </div>
 
       <p id="authMessage" role="status" aria-live="polite"></p>
-      <button class="btn wide" id="guestBtn"><span>Keep building</span></button>
-      <p class="note">Under 13? Ask a parent or teacher before making an account.</p>
+      <p class="note">Your account lives only in this browser on this computer.</p>
     </div>
   </div>
 
+  <div class="overlay" id="projects" hidden>
+    <div class="card projects-card" role="dialog" aria-labelledby="projectsTitle">
+      <button class="close" id="projectsClose" aria-label="Close"><i data-icon="close"></i></button>
+      <h2 id="projectsTitle">Projects</h2>
+      <div id="guestSave">
+        <p>Sign in to keep projects here, or save your work as a file.</p>
+        <button class="btn accent" id="guestSignIn"><i data-icon="user"></i><span>Sign in or create an account</span></button>
+      </div>
+      <form id="saveForm">
+        <input type="text" id="projectName" maxlength="40" aria-label="Project name">
+        <button type="submit" class="btn primary"><i data-icon="save"></i><span>Save</span></button>
+        <button type="button" class="btn" id="newCopyBtn" data-tip="Saves from now on as a separate project."><i data-icon="copy"></i><span>New copy</span></button>
+      </form>
+      <p id="projectMessage" role="status" aria-live="polite"></p>
+      <div id="projectList"></div>
+      <div class="seg">
+        <button class="btn" id="fileSaveBtn" data-tip="Downloads a project file you can move to another computer."><i data-icon="download"></i><span>Save as File</span></button>
+        <button class="btn" id="fileOpenBtn" data-tip="Opens a project file."><i data-icon="folder"></i><span>Open a File</span></button>
+      </div>
+      <input type="file" id="projectFile" accept=".techsparx,application/json" hidden>
+    </div>
+  </div>
+
+  <div id="handCursor" hidden></div>
   <div id="tooltip" role="tooltip" hidden></div>
 
   <div id="bootError" hidden></div>
@@ -283,6 +442,5 @@
     })();
   </script>
   <script type="module" src="script.js"></script>
-  <script type="module" src="auth.js"></script>
 </body>
 </html>

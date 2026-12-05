@@ -2,9 +2,9 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { Brush, Evaluator, ADDITION, SUBTRACTION } from 'three-bvh-csg';
+import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
 
-export { ADDITION, SUBTRACTION };
+export { ADDITION, SUBTRACTION, INTERSECTION };
 
 export const WELD = 2e-4;             // points closer than this are the same point
 export const SEAM = 1e-3;             // widest seam that gets stitched shut
@@ -387,7 +387,7 @@ export const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h,
 const cyl = (rt, rb, h, x = 0, y = 0, z = 0, seg = 48) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z);
 
 // Fuse several parts into one solid so tools and printing work cleanly.
-function fuse(parts, color) {
+export function fuse(parts, color) {
   let result = standardize(parts[0], color);
   for (const part of parts.slice(1)) result = csg(result, standardize(part, color), ADDITION);
   return result;

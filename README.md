@@ -21,20 +21,59 @@ After updating files, press **Ctrl+F5** to refresh.
 
 | Tool | What it does |
 | --- | --- |
-| Move | Drag shapes. They stick to the floor or to the side of another shape |
+| Move | Drag shapes. They stick to the floor or to the side of another shape. Shift-click (or **Select More**) picks several |
 | Resize | Drag the colored dots to stretch one side, or the square dot to scale everything |
 | Rotate | Drag the rings |
+| Build | Draw walls, rooms, floors, stick-on panels and glass windows |
 | Sculpt → Clay | Pull, Puff Up, Dent, Smudge, Smooth |
 | Sculpt → Slice | Draw a line; the smaller part comes off, or tick **Keep both pieces** |
 | Sculpt → Gap | Draw a line to cut an even gap |
 | Sculpt → Window | Drag a rectangle on a side to cut an opening |
 | Sculpt → Free Trim | Draw a loop around a part to remove it |
 | Hole | Click a side to punch a round hole |
+| Scan | Turn a drawing on paper into a part or a floor plan |
+| Hands | Point and pinch in front of the webcam |
 
-With Slice, Gap and Free Trim, use **right-drag** (or the arrow buttons) to turn the view.
+While drawing (Build, Slice, Gap, Free Trim), use **right-drag** or the arrow buttons to turn the view.
 
 **Straight cut** squares a line cut to the shape, and makes nearly level cuts exactly level. Untick it to cut along your viewing angle.
 
+## Building rooms and panels
+
+- **Wall:** drag on the floor. Wall ends snap together and angles snap to steps of 15°.
+- **Room:** drag one rectangle to get a floor and four walls.
+- **Floor:** drag a rectangle. Start the drag on top of a wall to lay a roof.
+- **Stick On:** drag on any side of a shape to attach a flat panel.
+- **Glass Window:** drag on a wall to cut a window and fill it with glass. Click an empty opening to fill it.
+- **Top View** looks straight down, like a floor plan.
+
+## Making machine parts
+
+The **Parts** tab has a gear, bolt, hex nut, washer, spacer tube, axle rod, ball bearing, pulley, wheel, flange, mounting plate, link beam, L bracket, spring and motor. Click one and change its **Part Settings** (teeth, holes, widths and so on). Drag a gear close to another and it locks at the right distance with the teeth meshed.
+
+To design your own part:
+
+1. Add the shapes. Mark the ones that should be empty space as **Hole**.
+2. Pick them together (Shift-click) and use the **line up** buttons to center them.
+3. Press **Group**. **Ungroup** splits them again. **Overlap** keeps only the shared space.
+
+Also useful: **Repeat** (copies in a row or circle, handy for bolt holes), **Exact Position**, arrow keys to nudge, Page Up / Page Down to lift, and **Magnet** to switch sticking and gravity off for a shape. Holes start with the magnet off. Holes that are not grouped are left out of downloads.
+
+Changing part settings or resizing a container rebuilds it. After sculpting or cutting, a part keeps its shape but loses its settings, and a group can no longer be ungrouped.
+
+## Camera features
+
+Both run on the student's computer; pictures are not uploaded. They need a webcam and camera permission (Scan also accepts a photo file).
+
+**Sketch Scan:** draw with a thick dark pen on white paper, fill the picture with the paper, and use even light.
+
+- **Outline Part:** draw the edge of a part; closed shapes inside it become holes.
+- **Filled Shape:** color the shape in; white spots become holes.
+- **Floor Plan:** every line becomes a wall.
+
+The blue preview shows what will become solid. Adjust **Darkness** if it looks wrong. **Try a Sample** shows how it works without a camera.
+
+**Hand Control:** move your hand to move the pink cursor. Pinch thumb and first finger to press; keep pinching to drag; open to let go. Pinch empty space and drag to turn the view. Pinch buttons to click them. Typing still needs the keyboard. The first start downloads the hand tracking model (about 25 MB).
 ## Glass and gaps
 
 After cutting a **Gap** or **Window**, add a **Glass Pane**: it resizes itself to fill the newest empty opening. You can also drag any pane or panel onto an opening, or press **Fit into Gap**. A fitted pane resizes along with its shape. Panes are rectangular, so on round shapes the corners stick out a little.
@@ -50,30 +89,17 @@ Start with **Room**, or **Wall** and **Panel / Slab**. Type exact sizes in the W
 - **3D for Slides:** a `.glb` file. In PowerPoint use **Insert → 3D Models**.
 - **Download for 3D Printing:** an `.stl` file. One floor square is 1 cm.
 
-Work is not saved between visits, so download before closing the tab.
+## Saving and accounts
 
-## Accounts
+TechSparx has its own accounts. There is no outside sign-in service, no keys to set up and no server.
 
-Students can build without signing in. Sign-in uses [Firebase Authentication](https://firebase.google.com/docs/auth/web/start) and stays switched off until you add your own project:
+- **Sign In → Create Account:** a username and a password. No email.
+- A **recovery code** is shown once. It is the only way to reset a forgotten password.
+- **Save** (or Ctrl+S) stores the project. After the first save it also saves itself while you work.
+- **Projects** opens or deletes saved work.
+- **Save as File / Open a File** moves a project between computers, and works without an account.
 
-1. In the [Firebase console](https://console.firebase.google.com), create a project and add a **Web app**.
-2. Copy `apiKey`, `authDomain`, `projectId` and `appId` into `auth-config.js`.
-3. Under **Authentication → Sign-in method**, enable the choices you want. Set the others to `false` in `auth-config.js` to hide them.
-4. Under **Authentication → Settings → Authorized domains**, add your site (such as `YOUR-NAME.github.io`). For Live Server, also add `127.0.0.1`.
-
-| Choice | What it needs |
-| --- | --- |
-| Google | Just enable it |
-| Email and password | Just enable it |
-| Yahoo | An app from the [Yahoo Developer Network](https://developer.yahoo.com/apps/); enter its ID and secret in Firebase |
-| Apple ID | A paid Apple Developer account, with a Services ID and key entered in Firebase |
-| Microsoft | An app registration in Microsoft Entra; enter its ID and secret in Firebase |
-
-Enter provider **secrets only in the Firebase console**, never in these files.
-
-An account currently provides sign-in only. Creations are not saved to it.
-
-**Student privacy:** many users may be under 13. Check your school's policy and laws such as COPPA before collecting accounts. School-managed Google accounts may also need an administrator to allow the app.
+**Limits to know about:** accounts and projects live only in that browser on that computer. They do not follow a student to another device, and clearing browser data erases them. Passwords are stored as salted fingerprints, but anyone with full access to the computer and browser can read the saved projects, so these accounts are for keeping work organized, not for protecting secrets. A private window forgets everything when closed. A local server and GitHub Pages are different addresses, so each has its own accounts.
 ## Models
 
 ### Built-in library (no key needed)
@@ -108,6 +134,10 @@ If search cannot reach Poly Pizza (the browser may block direct calls), create a
 - Many downloaded models are not fully solid, so cutting or printing them may need repair in the slicer.
 - Wiggle is an on-screen effect only and is not included in exported files.
 
+## Third-party software
+
+Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apache-2.0) are free to use and load from public CDNs; the hand model downloads from Google's model storage.
+
 ## Files
 
 | File | Contents |
@@ -115,8 +145,12 @@ If search cannot reach Poly Pizza (the browser may block direct calls), create a
 | `index.html` | Page layout |
 | `style.css` | Look and feel |
 | `script.js` | Tools and interface |
+| `machine.js` | Machine parts |
+| `combine.js` | Holes, grouping, placing, part settings |
+| `build.js` | Build tool |
+| `vision.js` | Sketch Scan and Hand Control |
+| `accounts.js` | Accounts and saved projects |
 | `geometry.js` | Shapes and cutting math |
-| `auth.js`, `auth-config.js` | Accounts and their settings |
 | `logo.svg` | The TechSparx logo |
 | `models/` | Model lists and your own `.glb` files |
 | `poly-proxy-worker.js` | Optional Poly Pizza helper |

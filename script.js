@@ -1,7 +1,7 @@
 // TechSparx: a no-code 3D modeling app for students.
 // Sections: icons, scene, objects, gravity + snapping, glass fitting, undo,
 // library, pointer tools, sculpting, knife, resize + rotate, wiggle,
-// inspector, export, UI.
+// inspector, export, UI. Extra features plug in from their own files.
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -15,6 +15,11 @@ import {
   UP, SUBTRACTION, SHAPE_GROUPS, PARAMETRIC, box, csg, tidy, standardize, paintGeometry, centerGeometry,
   weld, sealSeams, subdivide, writeNormals, connectivity, buildGeometry,
 } from './geometry.js';
+import { PARTS, makePart, defaultsFor } from './machine.js';
+import { initCombine } from './combine.js';
+import { initBuild } from './build.js';
+import { initVision } from './vision.js';
+import { initAccounts } from './accounts.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -67,6 +72,25 @@ const ICONS = {
   copy: '<path d="M8 8h12v12H8zM16 8V4H4v12h4"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   cursor: '<path d="M5 3l14 8-6 2-3 6z"/>',
+  build: '<path d="M3 21h18M5 21V10h14v11M5 15h14M10 10v5M15 15v6M9 3l9 4H6z"/>',
+  wall: '<path d="M3 6h18v12H3zM3 12h18M9 6v6M15 12v6"/>',
+  room: '<path d="M3 8l9-5 9 5v9l-9 4-9-4zM3 8l9 4 9-4M12 12v9"/>',
+  slab: '<path d="M2 13l10-5 10 5-10 5zM2 13v3l10 5 10-5v-3"/>',
+  stick: '<path d="M4 4h9v16H4zM16 8h4v8h-4z"/>',
+  glaze: '<path d="M4 4h16v16H4zM12 4v16M4 12h16M6 10l4-4M14 18l4-4"/>',
+  plan: '<path d="M4 4h16v16H4zM4 11h9V4M13 15v5"/>',
+  scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M3 12h18"/>',
+  hand: '<path d="M8 13V5a1.5 1.5 0 0 1 3 0v6-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6c0 4-3 7-7 7s-5-2-8-8c-1-2 1-3 3-1z"/>',
+  save: '<path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/>',
+  folder: '<path d="M3 6h6l2 2h10v11H3z"/>',
+  share: '<path d="M12 15V3M8 7l4-4 4 4M5 12v8h14v-8"/>',
+  group: '<path d="M4 4h10v10H4zM10 10h10v10H10z"/>',
+  ungroup: '<path d="M3 3h8v8H3zM13 13h8v8h-8z"/>',
+  overlap: '<path d="M4 4h10v10H4zM10 10h10v10H10z"/><path d="M10 10h4v4h-4z" fill="currentColor"/>',
+  solid: '<path d="M5 5h14v14H5z" fill="currentColor"/>',
+  void: '<path d="M5 5h14v14H5z" stroke-dasharray="3 2.5"/>',
+  multi: '<path d="M4 4h9v9H4zM11 17h6v-6M15 17l5 4"/>',
+  repeat: '<path d="M3 9h5v5H3zM10 9h5v5h-5zM17 9h4v5h-4z"/>',
 };
 
 function icon(name) {
@@ -160,6 +184,8 @@ const state = {
   gapCount: 0,
   busy: false,
   presenting: false,
+  extra: new Set(),                 // other shapes picked along with `selected`
+  multi: false,                     // "Select More" switched on
 };
 
 let gesture = null;                 // the drag currently in progress
@@ -167,6 +193,15 @@ const lastPointer = { x: 0, y: 0, inside: false };
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const vec = (a) => new THREE.Vector3().fromArray(a);
+
+// Everything the feature files need from the app is shared through this object.
+const app = {
+  $, $$, state, world, scene, camera, controls, renderer, raycaster, FLOOR_SIZE,
+  revision: 0,                      // changes whenever the creation changes
+  pointerTools: {},                 // tools added by other files
+  frameHooks: [], refreshHooks: [], dragHooks: [], closers: [], hiddenInPictures: [],
+};
+
 
 /* ============================================================== objects */
 
@@ -206,9 +241,16 @@ function makeMaterial() {
 }
 
 function applyLook(obj) {
-  const opacity = obj.userData.opacity ?? 1;
+  const hole = !!obj.userData.hole;
+  const opacity = hole ? 0.45 : (obj.userData.opacity ?? 1);
   const material = obj.material;
   const clear = opacity < 0.99;
+  // A hole is drawn as a gray ghost, whatever its color.
+  if (material.vertexColors === hole) {
+    material.vertexColors = !hole;
+    material.color.set(hole ? 0xaab6cc : 0xffffff);
+    material.needsUpdate = true;
+  }
   if (material.transparent !== clear) {
     material.transparent = clear;
     material.side = clear ? THREE.DoubleSide : THREE.FrontSide;
@@ -225,8 +267,10 @@ function addObject(geometry, name, extra = {}) {
   obj.userData = {
     id: state.nextId++, name, own: [0, 0, 0, 1], normal: [0, 1, 0],
     supportId: null, anchor: null, anchorNormal: null,
-    opacity: 1, jiggle: null, kind: null, param: null, gaps: [], fit: null, credit: '', ...extra,
+    opacity: 1, jiggle: null, kind: null, param: null, part: null, hole: false, free: false,
+    gaps: [], fit: null, credit: '', ...extra,
   };
+  obj.parts = null;                  // the shapes a group was made from
   applyLook(obj);
   world.add(obj);
   return obj;
@@ -260,17 +304,47 @@ function replaceGeometry(obj, geometry) {
   if (!geometryInUse(old)) old.dispose();
 }
 
+const highlight = (obj, on = true) => obj.material.emissive.set(on ? 0x0b2a36 : 0x000000);
+
 function select(obj) {
-  if (state.selected) state.selected.material.emissive.set(0x000000);
+  // Picking something already in a multi-selection keeps the others picked.
+  if (obj && state.extra.has(obj)) {
+    state.extra.delete(obj);
+    state.extra.add(state.selected);
+  } else if (obj !== state.selected) {
+    state.extra.forEach((o) => highlight(o, false));
+    state.extra.clear();
+    if (state.selected) highlight(state.selected, false);
+  }
   state.selected = obj;
-  if (obj) obj.material.emissive.set(0x0b2a36);
+  if (obj) highlight(obj);
   syncGizmo();
   refreshInspector();
+}
+
+// Shift-click (or Select More) adds a shape to the selection, or takes it out.
+function toggleSelect(obj) {
+  if (!state.selected) return select(obj);
+  if (obj === state.selected) {
+    const [next] = state.extra;
+    highlight(obj, false);
+    state.extra.delete(next);
+    state.selected = next ?? null;
+  } else if (state.extra.has(obj)) {
+    state.extra.delete(obj);
+    highlight(obj, false);
+  } else {
+    state.extra.add(obj);
+    highlight(obj);
+  }
+  syncGizmo();
+  return refreshInspector();
 }
 
 function removeObject(obj) {
   const orphans = world.children.filter((o) => o.userData.supportId === obj.userData.id);
   if (state.selected === obj) select(null);
+  state.extra.delete(obj);
   world.remove(obj);
   obj.material.dispose();
   orphans.forEach(dropDown);
@@ -403,6 +477,12 @@ function followSupport(support, seen = new Set()) {
 
 // Gravity: land on whatever is directly underneath, or on the floor.
 function dropDown(obj) {
+  // With its magnet off, a shape stays exactly where it was put.
+  if (obj.userData.free) {
+    attach(obj, null);
+    followSupport(obj);
+    return;
+  }
   if (obj.userData.fit) {
     obj.userData.normal = [0, 1, 0];
     setRotation(obj, obj.quaternion.clone());
@@ -437,7 +517,10 @@ function reshape(obj, edit) {
   const riders = ridersOf(obj).map((o) => ({ o, ...anchorWorld(o, obj) }));
   edit();
   obj.updateMatrixWorld();
-  if (obj.userData.supportId === null) {
+  if (obj.userData.free) {
+    keepAboveFloor(obj);
+    obj.updateMatrixWorld();
+  } else if (obj.userData.supportId === null) {
     obj.position.y -= obj.position.y + lowestAlong(obj, UP);
     obj.updateMatrixWorld();
   } else {
@@ -585,6 +668,14 @@ function fitSelected() {
   toast('Fitted into the gap');
 }
 
+function clearWorld() {
+  select(null);
+  for (const o of [...world.children]) {
+    o.material.dispose();
+    world.remove(o);
+  }
+}
+
 /* ================================================================= undo */
 
 const history = [];
@@ -600,11 +691,13 @@ function snapshot() {
       quaternion: o.quaternion.clone(),
       scale: o.scale.clone(),
       userData: structuredClone(o.userData),
+      parts: o.parts,
     })),
   };
 }
 
 function pushUndo(snap = snapshot()) {
+  app.revision++;
   history.push(snap);
   if (history.length > MAX_HISTORY) {
     for (const item of history.shift().items) if (!geometryInUse(item.geometry)) item.geometry.dispose();
@@ -616,14 +709,12 @@ function undo() {
   if (gesture || state.busy) return;
   const snap = history.pop();
   if (!snap) return;
-  select(null);
-  for (const o of [...world.children]) {
-    o.material.dispose();
-    world.remove(o);
-  }
+  app.revision++;
+  clearWorld();
   for (const item of snap.items) {
     const o = addObject(item.geometry, item.userData.name);
     o.userData = structuredClone(item.userData);
+    o.parts = item.parts;
     o.position.copy(item.position);
     o.quaternion.copy(item.quaternion);
     o.scale.copy(item.scale);
@@ -853,6 +944,17 @@ function buildLibrary() {
         () => spawn(entry.make(), entry.name, entry.extra())));
     }
   }
+  const partsGrid = section('parts', 'Machine Parts');
+  for (const [kind, spec] of Object.entries(PARTS)) {
+    const geometry = makePart(kind, {});
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 });
+    const image = thumbnail(new THREE.Mesh(geometry, material));
+    geometry.dispose();
+    material.dispose();
+    partsGrid.append(libraryButton({ name: spec.name, image, tip: spec.tip },
+      () => spawn(makePart(kind, {}), spec.name, { part: { kind, values: defaultsFor(kind), color: spec.color } })));
+  }
+  $('#partsSection').hidden = true;
   section('local', 'Class Models');
   section('library', 'Model Library');
   $('#libraryGrid').before(Object.assign(document.createElement('div'), { id: 'chips' }));
@@ -952,13 +1054,13 @@ function updateNoMatch() {
 
 function filterLibrary() {
   const query = $('#search').value.trim().toLowerCase();
-  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'local']) {
+  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'parts', 'local']) {
     let shown = 0;
     for (const button of $$(`#${id}Grid .item`)) {
       button.hidden = !button.dataset.search.includes(query);
       if (!button.hidden) shown++;
     }
-    $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== 'shapes');
+    $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== (id === 'parts' ? 'parts' : 'shapes'));
   }
   updateNoMatch();
 }
@@ -1046,13 +1148,20 @@ function pick(event, exclude) {
 const isTransformTool = () => ['move', 'resize', 'rotate'].includes(state.tool);
 const isKnife = () => state.tool === 'sculpt' && KNIVES.includes(state.brush);
 
-// Registered on the parent in the capture phase so it runs before the camera.
-viewport.addEventListener('pointerdown', (event) => {
+// Starts whatever a press on the 3D view means. Used by the mouse, touch and hands.
+function press(event) {
   if (event.button !== 0 || gesture || state.presenting) return;
   if (state.busy) { event.stopPropagation(); return; }
-  if (state.tool === 'rotate' && gizmo.axis) { controls.enabled = false; return; }
+  if (state.tool === 'rotate' && gizmo.axis && !event.hand) { controls.enabled = false; return; }
   const start = { x: event.clientX, y: event.clientY, id: event.pointerId, moved: false };
 
+  const custom = app.pointerTools[state.tool];
+  if (custom) {
+    const handler = custom.down(event);
+    if (handler) controls.enabled = false;
+    gesture = handler ? { ...start, ...handler } : { ...start, type: 'view' };
+    return;
+  }
   // The line and free-hand knives may start on empty space, like a drawing app.
   if (isKnife() && state.brush !== 'window') {
     controls.enabled = false;
@@ -1067,6 +1176,11 @@ viewport.addEventListener('pointerdown', (event) => {
   controls.enabled = false;
   const base = { ...start, obj: hit.object };
   if (isTransformTool()) {
+    if (event.shiftKey || state.multi) {
+      toggleSelect(hit.object);
+      gesture = { ...base, type: 'picked' };
+      return;
+    }
     select(hit.object);
     wiggleKick(hit.object);
     gesture = { ...base, type: 'move', before: snapshot() };
@@ -1077,9 +1191,12 @@ viewport.addEventListener('pointerdown', (event) => {
   } else {
     gesture = { ...base, type: 'sculpt', ...startStroke(hit) };
   }
-}, true);
+}
 
-window.addEventListener('pointermove', (event) => {
+// Registered on the parent in the capture phase so it runs before the camera.
+viewport.addEventListener('pointerdown', press, true);
+
+function moveAt(event) {
   lastPointer.x = event.clientX;
   lastPointer.y = event.clientY;
   lastPointer.inside = event.target === renderer.domElement;
@@ -1090,9 +1207,11 @@ window.addEventListener('pointermove', (event) => {
     else if (gesture.type === 'knife') drawKnife(event);
     else if (gesture.type === 'window') dragWindow(event);
     else if (gesture.type === 'resize') dragResize(event);
+    else if (gesture.type === 'custom') gesture.move(event);
   }
   updateIndicators();
-});
+}
+window.addEventListener('pointermove', moveAt);
 
 function endGesture(event, cancelled) {
   if (!gesture || event.pointerId !== gesture.id) return;
@@ -1115,7 +1234,11 @@ function endGesture(event, cancelled) {
     else if (!cancelled) toast(state.brush === 'free' ? 'Draw a loop around the part to remove.' : 'Drag a line across a shape.');
   } else if (g.type === 'window') {
     preview.visible = false;
-    if (!cancelled) finishWindow(g);
+    if (!cancelled) (g.done ? g.done(g) : finishWindow(g));
+  } else if (g.type === 'custom') {
+    g.up(event, cancelled);
+  } else if (g.type === 'picked') {
+    // the selection already changed when the press began
   } else if (g.type === 'resize') {
     finishResize(g);
   } else if (!cancelled && !g.moved) {
@@ -1135,22 +1258,58 @@ renderer.domElement.addEventListener('pointerleave', () => {
 
 function dragMove(event) {
   const obj = gesture.obj;
+  const from = obj.position.clone();
+  moveShape(event, obj);
+  app.dragHooks.forEach((hook) => hook(obj));
+  followSupport(obj);
+  // Other picked shapes travel along, keeping their places relative to this one.
+  const delta = obj.position.clone().sub(from);
+  const riding = new Set(dependentsOf(obj));
+  for (const other of state.extra) {
+    if (riding.has(other) || delta.lengthSq() === 0) continue;
+    attach(other, null);
+    other.position.add(delta);
+    keepAboveFloor(other);
+    other.updateMatrixWorld();
+    followSupport(other);
+  }
+}
+
+function moveShape(event, obj) {
   if (!gesture.lifted) {
     gesture.lifted = true;
     // A fitted pane keeps its shape when pulled out, then stands upright.
     if (obj.userData.fit) attach(obj, null);
+    // Where on a floating shape it was grabbed, so it does not jump.
+    aimAt(gesture.x, gesture.y);
+    gesture.level = new THREE.Plane(UP, -obj.position.y);
+    const grabbed = raycaster.ray.intersectPlane(gesture.level, new THREE.Vector3());
+    gesture.grab = grabbed ? obj.position.clone().sub(grabbed) : new THREE.Vector3();
+    if (gesture.grab.length() > 8) gesture.grab.set(0, 0, 0);
   }
   aim(event);
+  // Magnet off (holes and aligned parts): slide level, passing through things.
+  if (obj.userData.free) {
+    const point = raycaster.ray.intersectPlane(gesture.level, new THREE.Vector3());
+    if (!point) return;
+    point.add(gesture.grab);
+    const limit = FLOOR_SIZE / 2;
+    obj.position.x = THREE.MathUtils.clamp(Math.round(point.x * 10) / 10, -limit, limit);
+    obj.position.z = THREE.MathUtils.clamp(Math.round(point.z * 10) / 10, -limit, limit);
+    obj.updateMatrixWorld();
+    attach(obj, null);
+    return;
+  }
   if (obj.userData.kind === 'panel') {
     const gap = gapUnderPointer(obj);
     if (gap) {
       fitPane(obj, gap.owner, gap.index);
-      followSupport(obj);
       return;
     }
     if (obj.userData.fit) attach(obj, null);
   }
-  const blocked = new Set([obj, ...dependentsOf(obj)]);
+  const picked = [obj, ...state.extra];
+  const blocked = new Set([...picked, ...picked.flatMap(dependentsOf)]);
   const hit = pick(event, blocked);
   if (hit) {
     const normal = surfaceNormal(hit);
@@ -1165,7 +1324,6 @@ function dragMove(event) {
     place(obj, point, UP);
     attach(obj, null);
   }
-  followSupport(obj);
 }
 
 /* ============================================================ sculpting */
@@ -1219,6 +1377,8 @@ function startStroke(hit) {
   obj.updateMatrixWorld();
   if (obj.userData.fit) attach(obj, null);
   obj.userData.param = null;
+  obj.userData.part = null;
+  obj.parts = null;
   for (const r of riders) attach(r.o, obj, r.point, r.normal);
 
   const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), hit.point);
@@ -1413,6 +1573,8 @@ function applyCut(obj, result, gap) {
     }
     if (obj.userData.fit) attach(obj, null);
     obj.userData.param = null;
+    obj.userData.part = null;
+    obj.parts = null;
     replaceGeometry(obj, result);
     obj.scale.set(1, 1, 1);
     obj.position.add(offset.clone().applyQuaternion(obj.quaternion));
@@ -1420,7 +1582,7 @@ function applyCut(obj, result, gap) {
 }
 
 function cut(obj, cutter, { message, gap, otherCutter } = {}) {
-  working('Cutting', () => {
+  return working('Cutting', () => {
     const sized = sizedGeometry(obj);
     const shade = colorOf(obj).multiplyScalar(0.6);      // darker so the cut shows
     const result = carveShape(sized, cutter, shade);
@@ -1766,7 +1928,7 @@ function finishWindow(g) {
     v: g.v.clone().multiplyScalar(Math.abs(g.dv) / 2),
     n: g.normal.clone().multiplyScalar(pane / 2),
   };
-  cut(obj, windowBox(g, 0.08, depth + 0.012), { gap, message: 'Window cut. Add a Glass Pane to fill it.' });
+  return cut(obj, windowBox(g, 0.08, depth + 0.012), { gap, message: 'Window cut. Add a Glass Pane to fill it.' });
 }
 
 /* ------------------------------------------------------------ hole punch */
@@ -1982,7 +2144,7 @@ function finishResize(g) {
 
 // Nothing is allowed to be left hanging in mid-air.
 function settle(obj) {
-  if (obj.userData.fit) return;
+  if (obj.userData.fit || obj.userData.free) return;
   const support = byId(obj.userData.supportId);
   if (!support) {
     if (obj.position.y + lowestAlong(obj, UP) > 0.01) dropDown(obj);
@@ -2087,7 +2249,10 @@ function refreshInspector() {
   const obj = state.selected;
   $('#picked').hidden = !obj;
   $('#nothingPicked').hidden = !!obj;
-  if (!obj) return;
+  if (!obj) {
+    app.refreshHooks.forEach((hook) => hook());
+    return;
+  }
   const size = currentSize(obj).toArray();
   $('#pickedName').textContent = obj.userData.name;
   SIZE_FIELDS.forEach((id, i) => {
@@ -2109,6 +2274,7 @@ function refreshInspector() {
   $('#fitBtn').hidden = obj.userData.kind !== 'panel';
   $('#fitNote').hidden = !obj.userData.fit;
   $('#credit').textContent = obj.userData.credit ? `Model credit: ${obj.userData.credit}` : '';
+  app.refreshHooks.forEach((hook) => hook());
 }
 
 let sliderBusy = false;
@@ -2179,6 +2345,7 @@ function recolor(obj, color) {
   if (data) for (let i = 0; i < data.colors.length; i += 3) c.toArray(data.colors, i);
   paintGeometry(obj.geometry, c);
   if (obj.userData.param) obj.userData.param.color = `#${c.getHexString()}`;
+  if (obj.userData.part) obj.userData.part = { ...obj.userData.part, color: `#${c.getHexString()}` };
 }
 
 liveSlider('#picker', (obj, _, hex) => recolor(obj, hex));
@@ -2194,9 +2361,11 @@ for (const hex of COLORS) {
     const obj = state.selected;
     if (!obj || state.busy) return;
     pushUndo();
-    if (obj.userData.param) obj.userData.param = structuredClone(obj.userData.param);
-    paintedGeometry = null;
-    recolor(obj, hex);
+    for (const target of [obj, ...state.extra]) {
+      if (target.userData.param) target.userData.param = structuredClone(target.userData.param);
+      paintedGeometry = null;
+      recolor(target, hex);
+    }
     paintedGeometry = null;
     refreshInspector();
   });
@@ -2227,6 +2396,7 @@ function putOnTop() {
   const bounds = worldBox(target);
   const center = bounds.getCenter(new THREE.Vector3());
   if (obj.userData.fit) attach(obj, null);
+  obj.userData.free = false;
   place(obj, new THREE.Vector3(center.x, bounds.max.y + 0.5, center.z), UP);
   dropDown(obj);
   wiggleKick(obj);
@@ -2234,23 +2404,51 @@ function putOnTop() {
   toast(`${obj.userData.name} is on top of ${target.userData.name}`);
 }
 
+// An exact twin in the same place.
+function duplicate(source) {
+  const { id, supportId, anchor, anchorNormal, fit, ...data } = structuredClone(source.userData);
+  const obj = addObject(source.geometry, data.name, data);
+  obj.parts = source.parts;
+  obj.position.copy(source.position);
+  obj.quaternion.copy(source.quaternion);
+  obj.scale.copy(source.scale);
+  applyLook(obj);
+  obj.updateMatrixWorld();
+  return obj;
+}
+
 function copySelected() {
   const source = state.selected;
   if (!source || state.busy) return;
   pushUndo();
-  const { name, own, opacity, jiggle, kind, param, gaps, credit } = structuredClone(source.userData);
-  const obj = addObject(source.geometry, name, { own, opacity, jiggle, kind, param, gaps, credit });
-  obj.scale.copy(source.scale);
+  const others = [...state.extra];
+  const obj = duplicate(source);
+  obj.userData.free = false;
   place(obj, new THREE.Vector3(), UP);
   place(obj, findFreeSpot(obj), UP);
+  const delta = obj.position.clone().sub(source.position);
+  const twins = others.map((other) => {
+    const twin = duplicate(other);
+    twin.position.add(delta);
+    keepAboveFloor(twin);
+    twin.updateMatrixWorld();
+    return twin;
+  });
+  // A hole copied alone still floats; everything else rests again.
+  obj.userData.free = source.userData.hole;
+  select(null);
   select(obj);
+  twins.forEach((twin) => { state.extra.add(twin); highlight(twin); });
+  refreshInspector();
   wiggleKick(obj);
 }
 
 function deleteSelected() {
   if (!state.selected || state.busy || gesture) return;
   pushUndo();
-  removeObject(state.selected);
+  const doomed = [state.selected, ...state.extra];
+  select(null);
+  doomed.forEach(removeObject);
   toast('Deleted. Undo brings it back.');
 }
 
@@ -2268,6 +2466,7 @@ function saveFile(data, name, type) {
 function exportGroup(matrix) {
   const group = new THREE.Group();
   for (const obj of world.children) {
+    if (obj.userData.hole) continue;
     obj.updateMatrixWorld();
     const g = obj.geometry.clone().applyMatrix4(obj.matrixWorld).applyMatrix4(matrix);
     const opacity = obj.userData.opacity;
@@ -2285,10 +2484,12 @@ function exportGroup(matrix) {
 const disposeGroup = (group) => group.children.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
 
 function needShapes() {
-  if (world.children.length) return false;
-  toast('Add a shape first.');
+  if (world.children.some((o) => !o.userData.hole)) return false;
+  toast('Add a solid shape first.');
   return true;
 }
+
+const holeWarning = () => (world.children.some((o) => o.userData.hole) ? ' Holes that are not grouped were left out.' : '');
 
 function downloadSTL() {
   if (needShapes()) return;
@@ -2297,6 +2498,7 @@ function downloadSTL() {
     .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)));
   saveFile(new STLExporter().parse(group, { binary: true }), 'my-creation.stl', 'model/stl');
   disposeGroup(group);
+  if (holeWarning()) toast(`Saved my-creation.stl.${holeWarning()}`);
 }
 
 async function downloadGLB() {
@@ -2313,7 +2515,8 @@ async function downloadGLB() {
 // A picture with a see-through background, ready to drop onto a slide.
 function savePicture() {
   if (needShapes()) return;
-  const hidden = [floor, grid, selectionBox, gizmoHelper, preview, brushRing].filter((o) => o.visible);
+  const hidden = [floor, grid, selectionBox, gizmoHelper, preview, brushRing,
+    ...app.hiddenInPictures.flatMap((list) => list()), ...world.children.filter((o) => o.userData.hole)].filter((o) => o.visible);
   hidden.forEach((o) => { o.visible = false; });
   renderer.render(scene, camera);
   const url = renderer.domElement.toDataURL('image/png');
@@ -2323,12 +2526,32 @@ function savePicture() {
   toast('Saved my-creation.png to your downloads');
 }
 
+// A small snapshot of the whole creation, for the project list.
+function sceneThumbnail() {
+  const copy = new THREE.Group();
+  for (const o of world.children) {
+    if (o.userData.hole) continue;
+    const mesh = new THREE.Mesh(o.geometry, new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.55, transparent: o.userData.opacity < 0.99, opacity: o.userData.opacity,
+    }));
+    mesh.position.copy(o.position);
+    mesh.quaternion.copy(o.quaternion);
+    mesh.scale.copy(o.scale);
+    copy.add(mesh);
+  }
+  if (!copy.children.length) return '';
+  const url = thumbnail(copy);
+  copy.children.forEach((m) => m.material.dispose());
+  return url;
+}
+
 function present(on) {
   if (on && needShapes()) return;
   state.presenting = on;
   document.body.classList.toggle('presenting', on);
   controls.autoRotate = on;
   grid.visible = !on;
+  world.children.forEach((o) => { o.visible = !on || !o.userData.hole; });
   hideIndicators();
   if (on) select(null);
   syncGizmo();
@@ -2337,7 +2560,7 @@ function present(on) {
 /* =================================================================== UI */
 
 const HINTS = {
-  move: 'Drag a shape to move it. Drag empty space to look around.',
+  move: 'Drag a shape to move it. Shift-click to pick several. Drag empty space to look around.',
   resize: 'Click a shape, then drag the glowing dots to stretch it.',
   rotate: 'Click a shape, then drag the colored rings to turn it.',
   hole: 'Click any side of a shape to punch a hole.',
@@ -2364,11 +2587,12 @@ function toast(message) {
 function updateToolUI() {
   $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === state.tool));
   $$('.options').forEach((o) => { o.hidden = o.dataset.for !== state.tool; });
+  const custom = app.pointerTools[state.tool];
   $$('#brushChoices .choice, #knifeChoices .choice').forEach((b) => b.classList.toggle('active', b.dataset.brush === state.brush));
   $$('[data-when]').forEach((el) => { el.hidden = !el.dataset.when.split(' ').includes(state.brush); });
-  $('#hint').textContent = HINTS[state.tool === 'sculpt' ? state.brush : state.tool];
-  const knife = isKnife() && state.brush !== 'window';
-  controls.mouseButtons.RIGHT = knife ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+  $('#hint').textContent = custom ? custom.hint() : HINTS[state.tool === 'sculpt' ? state.brush : state.tool];
+  const drawing = (isKnife() && state.brush !== 'window') || !!custom;
+  controls.mouseButtons.RIGHT = drawing ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
   renderer.domElement.style.cursor = isTransformTool() ? 'grab' : 'crosshair';
   hideIndicators();
   syncGizmo();
@@ -2467,20 +2691,25 @@ function setupUI() {
   $('#clearBtn').addEventListener('click', () => {
     if (!world.children.length || state.busy) return;
     pushUndo();
-    select(null);
-    [...world.children].forEach((o) => { o.material.dispose(); world.remove(o); });
+    clearWorld();
     toast('All clear. Undo brings it back.');
   });
+  const shareMenu = (open) => {
+    $('#shareMenu').hidden = !open;
+    $('#shareBtn').setAttribute('aria-expanded', String(open));
+  };
+  $('#shareBtn').addEventListener('click', () => shareMenu($('#shareMenu').hidden));
+  document.addEventListener('click', (e) => { if (!e.target.closest('#shareBtn')) shareMenu(false); });
   $('#viewButtons').addEventListener('click', (e) => {
     const button = e.target.closest('[data-view]');
     if (button) moveView(button.dataset.view);
   });
 
   $('#search').addEventListener('input', onSearchInput);
-  $$('.tab').forEach((tab) => tab.addEventListener('click', () => {
+  $$('#tabs .tab').forEach((tab) => tab.addEventListener('click', () => {
     catalog.tab = tab.dataset.tab;
     catalog.shown = 12;
-    $$('.tab').forEach((t) => t.classList.toggle('active', t === tab));
+    $$('#tabs .tab').forEach((t) => t.classList.toggle('active', t === tab));
     $('#search').value = '';
     onSearchInput();
     $('#library').scrollTop = 0;
@@ -2514,15 +2743,20 @@ function setupUI() {
     if (e.key === 'Escape') {
       if (!$('#welcome').hidden) closeWelcome();
       $('#settings').hidden = true;
+      app.closers.forEach((close) => close());
+      shareMenu(false);
       if (state.presenting) present(false);
     }
-    if (e.target.matches?.('input:not([type="range"]), select') || !$('#welcome').hidden || !$('#settings').hidden || !$('#auth').hidden || state.presenting) return;
+    if (e.target.matches?.('input:not([type="range"]), select') || $$('.overlay').some((o) => !o.hidden) || state.presenting) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
+    if (e.key.startsWith('Page') || (e.key.startsWith('Arrow') && !e.target.matches?.('input'))) {
+      if (!gesture && !state.busy && app.nudge(e.key, e.shiftKey)) e.preventDefault();
+    }
   });
 
   window.addEventListener('beforeunload', (e) => {
-    if (world.children.length) e.preventDefault();
+    if (app.isDirty()) e.preventDefault();
   });
 }
 
@@ -2535,7 +2769,46 @@ function resize() {
 }
 new ResizeObserver(resize).observe(viewport);
 
+Object.assign(app, {
+  pushUndo, snapshot, addObject, applyLook, select, highlight, byId, colorOf, spawn, duplicate, clearWorld,
+  place, dropDown, attach, followSupport, keepAboveFloor, worldBox, setRotation, reshape, replaceGeometry,
+  currentSize, surfaceNormal, axisPair, aim, pick, working, toast, updateToolUI, refreshInspector,
+  startWindow, finishWindow, fitPane, freeGaps, gapInWorld, newestFreeGap, saveFile, sceneThumbnail, press, moveAt,
+  isBusy: () => state.busy || !!gesture,
+  // used by Hand Control, which has no real mouse events
+  releaseAt: (event, cancelled) => endGesture(event, cancelled),
+  gestureType: () => gesture?.type ?? null,
+  cancelGesture: () => { gesture = null; controls.enabled = true; },
+  pressHandle(element, event) {
+    const found = handles.find((h) => h.el === element);
+    if (found) startResize(event, found.axis, found.sign);
+  },
+  hover(event) {
+    lastPointer.inside = event.target === renderer.domElement;
+    lastPointer.x = event.clientX;
+    lastPointer.y = event.clientY;
+    updateIndicators();
+  },
+  orbit(turn, tip) {
+    const offset = camera.position.clone().sub(controls.target);
+    const s = new THREE.Spherical().setFromVector3(offset);
+    s.theta += turn;
+    s.phi = THREE.MathUtils.clamp(s.phi + tip, 0.05, controls.maxPolarAngle);
+    camera.position.copy(controls.target).add(offset.setFromSpherical(s));
+    controls.update();
+  },
+  spin(obj, angle) {
+    if (obj.userData.fit) return;
+    adjust(obj, () => setRotation(obj, new THREE.Quaternion().setFromAxisAngle(UP, angle).multiply(obj.quaternion)));
+    refreshInspector();
+  },
+});
+
 setupUI();
+initCombine(app);
+initBuild(app);
+initVision(app);
+initAccounts(app);
 resize();
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
@@ -2545,6 +2818,7 @@ renderer.setAnimationLoop(() => {
   selectionBox.visible = !!state.selected;
   if (state.selected) selectionBox.box.setFromObject(state.selected);
   updateHandles();
+  app.frameHooks.forEach((hook) => hook());
   renderer.render(scene, camera);
 });
 window.techSparxReady = true;

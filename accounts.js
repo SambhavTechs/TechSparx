@@ -1,0 +1,515 @@
+// TechSparx accounts and saved projects.
+// Self-contained: no outside sign-in service, no keys, no server. Everything is
+// kept in this browser's own storage. Passwords are never stored, only a
+// salted PBKDF2 fingerprint of them.
+
+import * as THREE from 'three';
+import { PARAMETRIC } from './geometry.js';
+import { PARTS } from './machine.js';
+
+const ROUNDS = 210000;
+const SESSION = 'techsparxUser';
+const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';     // no 0/O or 1/I mix-ups
+const AUTOSAVE_MS = 20000;
+
+/* ============================================================== storage */
+
+let database = null;
+
+function openDatabase() {
+  database ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open('techsparx', 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('users', { keyPath: 'key' });
+      request.result.createObjectStore('projects', { keyPath: 'id' }).createIndex('owner', 'owner');
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return database;
+}
+
+async function run(store, mode, action) {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(store, mode);
+    const request = action(transaction.objectStore(store));
+    transaction.oncomplete = () => resolve(request?.result);
+    transaction.onerror = transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+const getUser = (key) => run('users', 'readonly', (s) => s.get(key));
+const putUser = (user) => run('users', 'readwrite', (s) => s.put(user));
+const addUser = (user) => run('users', 'readwrite', (s) => s.add(user));
+const projectsOf = (owner) => run('projects', 'readonly', (s) => s.index('owner').getAll(owner));
+const getProject = (id) => run('projects', 'readonly', (s) => s.get(id));
+const putProject = (project) => run('projects', 'readwrite', (s) => s.put(project));
+const dropProject = (id) => run('projects', 'readwrite', (s) => s.delete(id));
+
+/* ============================================================ passwords */
+
+const random = (length) => crypto.getRandomValues(new Uint8Array(length));
+
+async function fingerprint(secret, salt) {
+  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: ROUNDS }, material, 256);
+  return new Uint8Array(bits);
+}
+
+const same = (a, b) => a.length === b.length && a.reduce((diff, v, i) => diff | (v ^ b[i]), 0) === 0;
+
+function newCode() {
+  const letters = [...random(12)].map((v) => CODE_LETTERS[v % CODE_LETTERS.length]);
+  return [0, 4, 8].map((i) => letters.slice(i, i + 4).join('')).join('-');
+}
+
+const plainCode = (code) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+function checkPassword(password, again) {
+  if (password.length < 6) throw new Error('Use at least 6 characters for the password.');
+  if (again !== undefined && password !== again) throw new Error('The two passwords do not match.');
+}
+
+async function secrets(password) {
+  const salt = random(16), recoverySalt = random(16);
+  const code = newCode();
+  return {
+    code,
+    fields: {
+      salt, hash: await fingerprint(password, salt),
+      recoverySalt, recoveryHash: await fingerprint(plainCode(code), recoverySalt),
+    },
+  };
+}
+
+export const accounts = {
+  async create(name, password, again) {
+    const display = name.trim();
+    if (!/^[A-Za-z0-9_-]{3,20}$/.test(display)) throw new Error('Usernames are 3 to 20 letters, numbers, _ or -.');
+    checkPassword(password, again);
+    const key = display.toLowerCase();
+    if (await getUser(key)) throw new Error('That username is taken on this computer.');
+    const { code, fields } = await secrets(password);
+    const user = { key, display, created: Date.now(), ...fields };
+    await addUser(user);
+    return { user, code };
+  },
+  async signIn(name, password) {
+    const user = await getUser(name.trim().toLowerCase());
+    if (!user || !same(user.hash, await fingerprint(password, user.salt))) {
+      throw new Error('That username and password do not match.');
+    }
+    return user;
+  },
+  async recover(name, code, password, again) {
+    checkPassword(password, again);
+    const user = await getUser(name.trim().toLowerCase());
+    if (!user || !same(user.recoveryHash, await fingerprint(plainCode(code), user.recoverySalt))) {
+      throw new Error('That username and recovery code do not match.');
+    }
+    const next = await secrets(password);
+    Object.assign(user, next.fields);
+    await putUser(user);
+    return { user, code: next.code };
+  },
+  async changePassword(name, current, password, again) {
+    const user = await this.signIn(name, current);
+    checkPassword(password, again);
+    user.salt = random(16);
+    user.hash = await fingerprint(password, user.salt);
+    await putUser(user);
+  },
+  async remove(name, password) {
+    const user = await this.signIn(name, password);
+    for (const project of await projectsOf(user.key)) await dropProject(project.id);
+    await run('users', 'readwrite', (s) => s.delete(user.key));
+  },
+};
+
+/* ============================================================= projects */
+
+const ATTRIBUTES = ['position', 'normal', 'color'];
+
+const packGeometry = (g) => Object.fromEntries(ATTRIBUTES.map((n) => [n, new Float32Array(g.attributes[n].array)]));
+
+function unpackGeometry(data) {
+  const g = new THREE.BufferGeometry();
+  const length = data.position?.length;
+  for (const name of ATTRIBUTES) {
+    const array = data[name];
+    if (!(array instanceof Float32Array) || !length || length % 9 || array.length !== length) {
+      throw new Error('The project file is damaged.');
+    }
+    g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(array), 3));
+  }
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+const packParts = (parts) => parts?.map((p) => ({
+  geometry: packGeometry(p.geometry), matrix: p.matrix, userData: p.userData, parts: packParts(p.parts),
+})) ?? null;
+
+const unpackParts = (parts) => parts?.map((p) => ({
+  geometry: unpackGeometry(p.geometry), matrix: p.matrix, userData: cleanData(p.userData), parts: unpackParts(p.parts),
+})) ?? null;
+
+function cleanData(data) {
+  const clean = { ...data };
+  if (clean.param && !PARAMETRIC[clean.param.kind]) clean.param = null;
+  if (clean.part && !PARTS[clean.part.kind]) clean.part = null;
+  return clean;
+}
+
+export function packWorld(app) {
+  return app.world.children.map((o) => ({
+    geometry: packGeometry(o.geometry),
+    position: o.position.toArray(), quaternion: o.quaternion.toArray(), scale: o.scale.toArray(),
+    userData: structuredClone(o.userData),
+    parts: packParts(o.parts),
+  }));
+}
+
+export function unpackWorld(app, items) {
+  // Read everything first, so a bad file cannot leave the scene half loaded.
+  const ready = items.map((item) => ({
+    ...item, geometry: unpackGeometry(item.geometry), parts: unpackParts(item.parts), userData: cleanData(item.userData),
+  }));
+  app.pushUndo();
+  app.clearWorld();
+  for (const item of ready) {
+    const obj = app.addObject(item.geometry, String(item.userData.name ?? 'Shape'));
+    Object.assign(obj.userData, item.userData);
+    obj.parts = item.parts;
+    obj.position.fromArray(item.position);
+    obj.quaternion.fromArray(item.quaternion);
+    obj.scale.fromArray(item.scale);
+    app.applyLook(obj);
+    obj.updateMatrixWorld();
+  }
+  app.state.nextId = 1 + Math.max(0, ...ready.map((i) => i.userData.id || 0));
+  app.state.gapCount = Math.max(0, ...ready.flatMap((i) => (i.userData.gaps ?? []).map((g) => g.order || 0)));
+}
+
+// Project files are plain text; number lists are stored as base64.
+function toText(value) {
+  return JSON.stringify(value, (key, v) => {
+    if (!(v instanceof Float32Array)) return v;
+    const bytes = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    return { f32: btoa(text) };
+  });
+}
+
+function fromText(text) {
+  return JSON.parse(text, (key, v) => {
+    if (typeof v?.f32 !== 'string') return v;
+    const bytes = Uint8Array.from(atob(v.f32), (c) => c.charCodeAt(0));
+    return new Float32Array(bytes.buffer);
+  });
+}
+
+export const projectText = (app, name) => toText({ format: 'techsparx', version: 1, name, items: packWorld(app) });
+
+export function openText(app, text) {
+  let data;
+  try { data = fromText(text); } catch { throw new Error('That is not a TechSparx project file.'); }
+  if (data?.format !== 'techsparx' || !Array.isArray(data.items)) throw new Error('That is not a TechSparx project file.');
+  unpackWorld(app, data.items);
+  return String(data.name ?? 'Imported project');
+}
+
+/* ================================================================== UI */
+
+export function initAccounts(app) {
+  const { $, $$ } = app;
+  let user = null;
+  let current = null;                 // { id, name } of the open saved project
+  let savedRevision = app.revision;
+  let mode = 'signin';
+
+  app.isDirty = () => app.world.children.length > 0 && app.revision !== savedRevision;
+  const markSaved = () => { savedRevision = app.revision; };
+
+  const message = (id, text, good = false) => {
+    const el = $(id);
+    el.textContent = text;
+    el.classList.toggle('good', good);
+  };
+
+  // Runs a slow action once, showing any problem under the form.
+  let working = false;
+
+  async function attempt(target, action) {
+    if (working) return;
+    working = true;
+    const buttons = $$('#auth button, #projects button');
+    buttons.forEach((b) => { b.disabled = true; });
+    message(target, 'Working...', true);
+    const before = $(target).textContent;
+    try {
+      await action();
+      if ($(target).textContent === before) message(target, '');
+    } catch (error) {
+      if (error?.name !== 'Error') console.error(error);
+      message(target, error?.name === 'Error' ? error.message
+        : 'This browser would not save. Private windows and full storage can cause that.');
+    } finally {
+      working = false;
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  }
+
+  function setUser(next, remember) {
+    if (next?.key !== user?.key) current = null;
+    user = next;
+    if (remember !== undefined) {
+      localStorage.removeItem(SESSION);
+      sessionStorage.removeItem(SESSION);
+      if (user) (remember ? localStorage : sessionStorage).setItem(SESSION, user.key);
+    }
+    $('#accountLabel').textContent = user ? user.display : 'Sign In';
+    $('#avatar').hidden = !user;
+    $('#avatar').textContent = user ? user.display[0].toUpperCase() : '';
+    document.querySelector('#accountBtn svg').parentElement.hidden = !!user;
+  }
+
+  function show(next) {
+    mode = next;
+    $('#authForm').hidden = !['signin', 'create', 'recover'].includes(mode);
+    $('#signedIn').hidden = mode !== 'account';
+    $('#codeStep').hidden = mode !== 'code';
+    $('#authTabs').hidden = !['signin', 'create'].includes(mode);
+    $$('#authTabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.mode === mode));
+    $('#authTitle').textContent = {
+      signin: 'Welcome back', create: 'Create your account', recover: 'Reset your password',
+      account: user?.display ?? '', code: 'Keep this recovery code',
+    }[mode];
+    $('#againRow').hidden = mode === 'signin';
+    $('#codeRow').hidden = mode !== 'recover';
+    $('#createNote').hidden = mode !== 'create';
+    $('#passwordLabel').textContent = mode === 'recover' ? 'New password' : 'Password';
+    $('#password').autocomplete = mode === 'signin' ? 'current-password' : 'new-password';
+    $('#authSubmit span').textContent = { signin: 'Sign in', create: 'Create account', recover: 'Set new password' }[mode] ?? '';
+    $('#forgotLink').hidden = mode !== 'signin';
+    $('#backLink').hidden = mode !== 'recover';
+    message('#authMessage', '');
+  }
+
+  function openAccount() {
+    $('#authForm').reset();
+    $('#passwordForm').reset();
+    $('#deletePassword').value = '';
+    $$('#signedIn details').forEach((d) => { d.open = false; });
+    show(user ? 'account' : 'signin');
+    $('#auth').hidden = false;
+    if (!user) $('#username').focus();
+  }
+
+  const closeAccount = () => {
+    $('#auth').hidden = true;
+    $('#recoveryCode').textContent = '';
+    $('#authForm').reset();
+  };
+
+  function showCode(code) {
+    $('#recoveryCode').textContent = code;
+    show('code');
+  }
+
+  $('#authForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = $('#username').value, password = $('#password').value, again = $('#again').value;
+    const remember = $('#remember').checked;
+    attempt('#authMessage', async () => {
+      if (mode === 'signin') {
+        setUser(await accounts.signIn(name, password), remember);
+        closeAccount();
+        app.toast(`Signed in as ${user.display}`);
+      } else {
+        const made = mode === 'create'
+          ? await accounts.create(name, password, again)
+          : await accounts.recover(name, $('#codeInput').value, password, again);
+        setUser(made.user, remember);
+        $('#authForm').reset();
+        showCode(made.code);
+      }
+    });
+  });
+
+  $('#authTabs').addEventListener('click', (e) => { if (e.target.dataset.mode) show(e.target.dataset.mode); });
+  $('#forgotLink').addEventListener('click', () => show('recover'));
+  $('#backLink').addEventListener('click', () => show('signin'));
+  $('#codeDone').addEventListener('click', closeAccount);
+  $('#authClose').addEventListener('click', closeAccount);
+  $('#accountBtn').addEventListener('click', openAccount);
+  $('#signOutBtn').addEventListener('click', () => {
+    setUser(null, false);
+    closeAccount();
+    app.toast('Signed out');
+  });
+  $('#myProjectsBtn').addEventListener('click', () => { closeAccount(); openProjects(); });
+  $('#passwordForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    attempt('#authMessage', async () => {
+      await accounts.changePassword(user.display, $('#oldPassword').value, $('#newPassword').value, $('#newAgain').value);
+      $('#passwordForm').reset();
+      message('#authMessage', 'Password changed.', true);
+    });
+  });
+  $('#deleteAccountBtn').addEventListener('click', () => attempt('#authMessage', async () => {
+    await accounts.remove(user.display, $('#deletePassword').value);
+    setUser(null, false);
+    closeAccount();
+    app.toast('Account and its saved projects deleted');
+  }));
+
+  /* ---------------------------------------------------------- projects */
+
+  const defaultName = () => `My project ${new Date().toLocaleDateString()}`;
+
+  async function save(name) {
+    if (!app.world.children.length) throw new Error('Add a shape before saving.');
+    const id = current?.id ?? crypto.randomUUID();
+    const revision = app.revision;
+    const project = {
+      id, owner: user.key, name: name.trim() || defaultName(), saved: Date.now(),
+      thumbnail: app.sceneThumbnail(), items: packWorld(app),
+    };
+    await putProject(project);
+    current = { id, name: project.name };
+    savedRevision = revision;
+  }
+
+  function card(project) {
+    const el = document.createElement('div');
+    el.className = 'project';
+    const image = Object.assign(document.createElement('img'), { src: project.thumbnail, alt: '' });
+    const title = Object.assign(document.createElement('b'), { textContent: project.name });
+    const when = Object.assign(document.createElement('small'), { textContent: new Date(project.saved).toLocaleString() });
+    const open = Object.assign(document.createElement('button'), { className: 'btn wide accent', textContent: 'Open' });
+    const remove = Object.assign(document.createElement('button'), { className: 'link danger', textContent: 'Delete' });
+    open.addEventListener('click', () => attempt('#projectMessage', async () => {
+      if (app.isDirty() && open.dataset.sure !== 'yes') {
+        open.dataset.sure = 'yes';
+        open.textContent = 'Unsaved work! Open anyway';
+        return;
+      }
+      const found = await getProject(project.id);
+      if (!found || found.owner !== user.key) throw new Error('That project is no longer there.');
+      unpackWorld(app, found.items);
+      current = { id: found.id, name: found.name };
+      markSaved();
+      closeProjects();
+      app.toast(`Opened ${found.name}`);
+    }));
+    remove.addEventListener('click', () => {
+      if (remove.dataset.sure !== 'yes') {
+        remove.dataset.sure = 'yes';
+        remove.textContent = 'Press again to delete';
+        return;
+      }
+      attempt('#projectMessage', async () => {
+        await dropProject(project.id);
+        if (current?.id === project.id) current = null;
+        await listProjects();
+      });
+    });
+    el.append(image, title, when, open, remove);
+    return el;
+  }
+
+  async function listProjects() {
+    const list = $('#projectList');
+    list.replaceChildren();
+    if (!user) return;
+    const found = (await projectsOf(user.key)).sort((a, b) => b.saved - a.saved);
+    list.append(...found.map(card));
+    if (!found.length) list.append(Object.assign(document.createElement('p'), { className: 'note', textContent: 'Nothing saved yet.' }));
+  }
+
+  function openProjects() {
+    $('#projects').hidden = false;
+    $('#guestSave').hidden = !!user;
+    $('#saveForm').hidden = !user;
+    $('#projectList').hidden = !user;
+    $('#newCopyBtn').hidden = !current;
+    $('#projectName').value = current?.name ?? defaultName();
+    message('#projectMessage', '');
+    attempt('#projectMessage', listProjects);
+  }
+
+  const closeProjects = () => { $('#projects').hidden = true; };
+
+  async function quickSave() {
+    if (!user || !current) { openProjects(); return; }
+    try {
+      await save(current.name);
+      app.toast(`Saved ${current.name}`);
+    } catch (error) {
+      app.toast(error.name === 'Error' ? error.message : 'This browser would not save.');
+    }
+  }
+
+  $('#saveForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    attempt('#projectMessage', async () => {
+      await save($('#projectName').value);
+      $('#newCopyBtn').hidden = false;
+      await listProjects();
+      message('#projectMessage', 'Saved. It now saves itself while you work.', true);
+    });
+  });
+  $('#newCopyBtn').addEventListener('click', () => {
+    current = null;
+    $('#newCopyBtn').hidden = true;
+    $('#projectName').value = defaultName();
+    $('#projectName').select();
+  });
+  $('#projectsClose').addEventListener('click', closeProjects);
+  $('#projectsBtn').addEventListener('click', openProjects);
+  $('#saveBtn').addEventListener('click', quickSave);
+  $('#guestSignIn').addEventListener('click', () => { closeProjects(); openAccount(); });
+  $('#fileSaveBtn').addEventListener('click', () => {
+    if (!app.world.children.length) return message('#projectMessage', 'Add a shape before saving.');
+    const name = current?.name ?? 'my-creation';
+    app.saveFile(projectText(app, name), `${name.replace(/[^\w -]+/g, '-')}.techsparx`, 'application/json');
+    markSaved();
+    return message('#projectMessage', 'Saved to your downloads.', true);
+  });
+  $('#fileOpenBtn').addEventListener('click', () => $('#projectFile').click());
+  $('#projectFile').addEventListener('change', (event) => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    attempt('#projectMessage', async () => {
+      const name = openText(app, await file.text());
+      current = null;
+      closeProjects();
+      app.toast(`Opened ${name}`);
+    });
+  });
+
+  // A project that has been saved once keeps itself up to date.
+  setInterval(() => {
+    if (user && current && app.isDirty() && !app.isBusy()) {
+      save(current.name).catch((error) => console.warn('Could not autosave', error));
+    }
+  }, AUTOSAVE_MS);
+
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if ($('#auth').hidden) quickSave();
+    }
+  });
+
+  app.closers.push(closeAccount, closeProjects);
+  app.saveProject = () => save(current?.name ?? defaultName());
+
+  const remembered = sessionStorage.getItem(SESSION) ?? localStorage.getItem(SESSION);
+  if (remembered) getUser(remembered).then((found) => { if (found) setUser(found); }).catch(() => {});
+}
