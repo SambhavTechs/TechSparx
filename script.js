@@ -19,6 +19,7 @@ import { PARTS, makePart, defaultsFor } from './machine.js';
 import { initCombine } from './combine.js';
 import { initBuild } from './build.js';
 import { initVision } from './vision.js';
+import { initHouse } from './house.js';
 import { initAccounts } from './accounts.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -91,6 +92,9 @@ const ICONS = {
   void: '<path d="M5 5h14v14H5z" stroke-dasharray="3 2.5"/>',
   multi: '<path d="M4 4h9v9H4zM11 17h6v-6M15 17l5 4"/>',
   repeat: '<path d="M3 9h5v5H3zM10 9h5v5h-5zM17 9h4v5h-4z"/>',
+  roof: '<path d="M2 13 12 4l10 9M5 11v9h14v-9"/>',
+  door: '<path d="M6 21V3h12v18M3 21h18M14 12h.01"/>',
+  opening: '<path d="M4 4h16v16H4zM12 4v16M4 12h16"/>',
 };
 
 function icon(name) {
@@ -200,6 +204,7 @@ const app = {
   revision: 0,                      // changes whenever the creation changes
   pointerTools: {},                 // tools added by other files
   frameHooks: [], refreshHooks: [], dragHooks: [], closers: [], hiddenInPictures: [],
+  buildActions: {},                 // extra Build tool modes added by other files
 };
 
 
@@ -324,6 +329,8 @@ function select(obj) {
 
 // Shift-click (or Select More) adds a shape to the selection, or takes it out.
 function toggleSelect(obj) {
+  // Doors and windows belong to their wall, so they are picked one at a time.
+  if (obj.userData.mount || state.selected?.userData.mount) return select(obj);
   if (!state.selected) return select(obj);
   if (obj === state.selected) {
     const [next] = state.extra;
@@ -458,7 +465,8 @@ function anchorWorld(obj, support) {
   return { point, normal };
 }
 
-const ridersOf = (obj) => world.children.filter((o) => o.userData.supportId === obj.userData.id && !o.userData.fit);
+const ridersOf = (obj) => world.children.filter((o) => o.userData.supportId === obj.userData.id
+  && !o.userData.fit && !o.userData.mount && !o.userData.roof);
 const panesOf = (obj) => world.children.filter((o) => o.userData.fit?.owner === obj.userData.id);
 
 // Shapes stuck to `support` ride along when it moves, turns or resizes.
@@ -466,7 +474,9 @@ function followSupport(support, seen = new Set()) {
   seen.add(support);
   for (const child of world.children) {
     if (child.userData.supportId !== support.userData.id || seen.has(child)) continue;
-    if (child.userData.fit) {
+    if (child.userData.mount) {
+      app.seat(child, support);
+    } else if (child.userData.fit) {
       fitPane(child, support, child.userData.fit.gap);
     } else {
       const { point, normal } = anchorWorld(child, support);
@@ -479,6 +489,11 @@ function followSupport(support, seen = new Set()) {
 
 // Gravity: land on whatever is directly underneath, or on the floor.
 function dropDown(obj) {
+  if (obj.userData.mount) {
+    const wall = byId(obj.userData.supportId);
+    if (wall) { app.seat(obj, wall); return; }
+    obj.userData.mount = null;
+  }
   // With its magnet off, a shape stays exactly where it was put.
   if (obj.userData.free) {
     attach(obj, null);
@@ -581,6 +596,7 @@ function makeGap(center, u, v, n) {
 
 // Keep gaps in place when a shape's size gets baked in or it is re-centered.
 function bakeGaps(obj, scale, offset) {
+  app.bakeMounts?.(obj, scale, offset);
   obj.userData.gaps = obj.userData.gaps.map((g) => ({
     ...g,
     c: vec(g.c).multiply(scale).sub(offset).toArray(),
@@ -1182,6 +1198,11 @@ function press(event) {
   const start = { x: event.clientX, y: event.clientY, id: event.pointerId, moved: false };
 
   const custom = app.pointerTools[state.tool];
+  if (!custom && !isTransformTool() && pick(event)?.object.userData.fixture) {
+    toast('Switch to Move to use doors and windows.');
+    gesture = { ...start, type: 'view' };
+    return;
+  }
   if (custom) {
     const handler = custom.down(event);
     if (handler) controls.enabled = false;
@@ -1228,7 +1249,10 @@ function moveAt(event) {
   lastPointer.inside = event.target === renderer.domElement;
   if (gesture && event.pointerId === gesture.id) {
     if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 5) gesture.moved = true;
-    if (gesture.type === 'move' && gesture.moved) {
+    if (gesture.type === 'move' && gesture.moved && gesture.obj.userData.mount) {
+      if (!gesture.warned) toast('Doors and windows stay in their wall. Delete it to put it somewhere else.');
+      gesture.warned = true;
+    } else if (gesture.type === 'move' && gesture.moved) {
       if (gesture.toggle && !gesture.lifted) {
         const { obj } = gesture;
         if (obj !== state.selected && !state.extra.has(obj)) toggleSelect(obj);
@@ -1254,7 +1278,9 @@ function endGesture(event, cancelled) {
   if (g.type === 'view') {
     if (!cancelled && isTransformTool() && Math.hypot(event.clientX - g.x, event.clientY - g.y) < 5) select(null);
   } else if (g.type === 'move') {
-    if (g.moved) {
+    if (g.obj.userData.mount) {
+      if (!g.moved && !cancelled) app.toggleFixture(g.obj);     // a click opens or closes it
+    } else if (g.moved) {
       pushUndo(g.before);
       wiggleKick(g.obj);
       refreshInspector();
@@ -1676,7 +1702,7 @@ function strokeTarget(samples) {
   const found = new Map();
   for (const [x, y] of samples) {
     aimAt(x, y);
-    const hit = raycaster.intersectObjects(world.children, false)[0];
+    const hit = raycaster.intersectObjects(world.children.filter((o) => !o.userData.fixture), false)[0];
     if (!hit) continue;
     if (!found.has(hit.object)) found.set(hit.object, []);
     found.get(hit.object).push({ point: hit.point.clone(), normal: surfaceNormal(hit) });
@@ -1994,6 +2020,7 @@ function hideIndicators() {
 }
 
 function updateIndicators() {
+  if (state.presenting) return;
   const clay = state.tool === 'sculpt' && CLAY.includes(state.brush);
   const holing = state.tool === 'hole';
   const sculpting = gesture?.type === 'sculpt';
@@ -2099,7 +2126,7 @@ function screenPosition(world3) {
 
 function updateHandles() {
   const obj = state.selected;
-  const show = state.tool === 'resize' && obj && !obj.userData.fit && !state.presenting;
+  const show = state.tool === 'resize' && obj && !obj.userData.fit && !obj.userData.mount && !state.presenting;
   $('#handles').hidden = !show;
   if (!show) return;
   const rect = stage.getBoundingClientRect();
@@ -2191,7 +2218,7 @@ function settle(obj) {
 
 function syncGizmo() {
   const obj = state.selected;
-  if (state.tool === 'rotate' && obj && !obj.userData.fit && !state.presenting) gizmo.attach(obj);
+  if (state.tool === 'rotate' && obj && !obj.userData.fit && !obj.userData.mount && !state.presenting) gizmo.attach(obj);
   else gizmo.detach();
 }
 
@@ -2479,8 +2506,9 @@ function copySelected() {
 function deleteSelected() {
   if (!state.selected || state.busy || gesture) return;
   pushUndo();
-  const doomed = [state.selected, ...state.extra];
+  const picked = [state.selected, ...state.extra];
   select(null);
+  const doomed = app.beforeDelete(picked);
   doomed.forEach(removeObject);
   toast('Deleted. Undo brings it back.');
 }
@@ -2509,6 +2537,10 @@ function exportGroup(matrix) {
     }));
     mesh.name = obj.userData.name;
     group.add(mesh);
+    if (obj.children[0]) {                 // the glass in a window
+      const pane = obj.children[0].geometry.clone().applyMatrix4(obj.matrixWorld).applyMatrix4(matrix);
+      group.add(new THREE.Mesh(pane, app.glassMaterial.clone()));
+    }
   }
   group.updateMatrixWorld(true);
   return group;
@@ -2807,6 +2839,8 @@ Object.assign(app, {
   place, dropDown, attach, followSupport, keepAboveFloor, worldBox, setRotation, reshape, replaceGeometry,
   currentSize, surfaceNormal, axisPair, aim, pick, working, toast, updateToolUI, refreshInspector,
   startWindow, finishWindow, fitPane, freeGaps, gapInWorld, newestFreeGap, saveFile, sceneThumbnail, press, moveAt,
+  cut, applyCut, sizedGeometry, thicknessAt, undo, lastPointer,
+  dropUndo: () => { history.pop(); },
   isBusy: () => state.busy || !!gesture,
   // used by Hand Control, which has no real mouse events
   releaseAt: (event, cancelled) => endGesture(event, cancelled),
@@ -2840,6 +2874,7 @@ Object.assign(app, {
 setupUI();
 initCombine(app);
 initBuild(app);
+initHouse(app);
 initVision(app);
 initAccounts(app);
 resize();
@@ -2851,7 +2886,7 @@ renderer.setAnimationLoop(() => {
   selectionBox.visible = !!state.selected;
   if (state.selected) selectionBox.box.setFromObject(state.selected);
   updateHandles();
-  app.frameHooks.forEach((hook) => hook());
+  app.frameHooks.forEach((hook) => hook(dt));
   renderer.render(scene, camera);
 });
 window.techSparxReady = true;

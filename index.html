@@ -132,11 +132,27 @@
             <button class="choice active" data-build="wall" data-tip="Drag on the floor to draw a wall."><i data-icon="wall"></i>Wall</button>
             <button class="choice" data-build="room" data-tip="Drag one rectangle to get a floor and four walls."><i data-icon="room"></i>Room</button>
             <button class="choice" data-build="slab" data-tip="Drag a rectangle for a floor, shelf or roof."><i data-icon="slab"></i>Floor</button>
+            <button class="choice" data-build="roof" data-tip="Click a room or walls and a roof fits itself on top."><i data-icon="roof"></i>Roof</button>
+            <button class="choice" data-build="door" data-tip="Click a wall to put in a door that opens."><i data-icon="door"></i>Door</button>
+            <button class="choice" data-build="window" data-tip="Click a wall to put in a window that opens."><i data-icon="opening"></i>Window</button>
             <button class="choice" data-build="stick" data-tip="Drag on the side of any shape to stick a panel onto it."><i data-icon="stick"></i>Stick On</button>
-            <button class="choice" data-build="glaze" data-tip="Drag on a wall to cut a window and fill it with glass."><i data-icon="glaze"></i>Glass Window</button>
+            <button class="choice" data-build="glaze" data-tip="Drag on a wall to cut a window and fill it with glass."><i data-icon="glaze"></i>Fixed Glass</button>
             <button class="choice" id="planBtn" data-tip="Looks straight down, like a floor plan."><i data-icon="plan"></i>Top View</button>
           </div>
-          <div class="group settings">
+          <div class="group settings" data-mode-of="roof" hidden>
+            <label data-tip="The shape of the roof.">Roof shape
+              <select id="roofStyle"><option value="gable">Pointed</option><option value="hip">Pyramid</option><option value="shed">Slanted</option><option value="flat">Flat</option></select></label>
+            <label data-tip="How high the roof rises.">Roof height <output id="roofRiseOut"></output>
+              <input type="range" id="roofRise" min="0.3" max="5" step="0.1" value="1.4"></label>
+            <label data-tip="How far the roof sticks out past the walls.">Overhang <output id="roofOverOut"></output>
+              <input type="range" id="roofOver" min="0" max="1" step="0.05" value="0.25"></label>
+            <label class="check">Color <input type="color" id="roofColor" value="#b5473a"></label>
+            <button class="btn" id="hideRoofs" data-tip="Lifts the roofs out of sight so you can see inside."><span>Hide Roofs</span></button>
+          </div>
+          <div class="group settings" data-mode-of="door window" hidden>
+            <button class="btn" id="openAllBuild" data-tip="Opens or closes every door and window."><span>Open / Close All</span></button>
+          </div>
+          <div class="group settings" data-mode-of="wall room slab stick glaze">
             <label data-tip="Changes how tall new walls are.">Wall height <output id="buildHeightOut"></output>
               <input type="range" id="buildHeight" min="0.5" max="8" step="0.1" value="2.5"></label>
             <label data-tip="Changes how thick new walls and panels are.">Thickness <output id="buildThickOut"></output>
@@ -176,6 +192,25 @@
           <h3>Part Settings</h3>
           <div id="partFields"></div>
           <p class="note" id="partNote"></p>
+        </div>
+
+        <button class="btn wide accent" id="roofBtn" data-tip="Fits a roof on top. Choose its shape in Build, then Roof." hidden><i data-icon="roof"></i><span>Add Roof</span></button>
+        <p class="note" id="roofEditNote" hidden>To change this roof, open Build, then Roof, and change the settings.</p>
+
+        <div id="fixtureBox" hidden>
+          <button class="btn wide accent" id="openBtn" data-tip="You can also just click it in the scene."><i data-icon="door"></i><span>Open</span></button>
+          <div class="field" data-tip="Slide to open it part of the way.">How far open
+            <input type="range" id="openAmount" min="0" max="100" step="1" aria-label="How far open"></div>
+          <label class="picker">Opens by
+            <select id="fixStyle"><option value="swing">Swinging</option><option value="slide">Sliding</option></select></label>
+          <label class="picker">Hinge or slide side
+            <select id="fixHinge"><option value="left">Left</option><option value="right">Right</option></select></label>
+          <div class="field">Width <output id="fixWidthOut"></output>
+            <input type="range" id="fixWidth" min="0.5" max="4" step="0.1" aria-label="Opening width"></div>
+          <div class="field">Height <output id="fixHeightOut"></output>
+            <input type="range" id="fixHeight" min="0.5" max="4" step="0.1" aria-label="Opening height"></div>
+          <label class="picker">Color <input type="color" id="fixColor"></label>
+          <button class="btn wide" id="openAllBtn"><span>Open / Close All</span></button>
         </div>
 
         <h3>Combine <small id="pickCount"></small></h3>
@@ -276,7 +311,7 @@
         <div class="tip">
           <i data-icon="resize"></i>
           <h4>2 · Build</h4>
-          <p>Move and resize with your cursor, draw walls with Build, or Scan a paper sketch with your camera.</p>
+          <p>Draw walls with Build, then click to add a roof, doors and windows. Click a door to open it.</p>
         </div>
         <div class="tip">
           <i data-icon="sculpt"></i>

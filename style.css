@@ -386,6 +386,13 @@ a { color: var(--cyan); }
 #handCursor { position: fixed; z-index: 50; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 3px solid #f27cc6; border-radius: 50%; box-shadow: 0 0 12px #f27cc6; pointer-events: none; }
 #handCursor.down { background: rgba(242, 124, 198, .55); border-color: #fff; }
 .handed { outline: 2px solid #f27cc6; }
+/* ---------- Roofs, doors and windows ---------- */
+#picked.fixture > :not(#pickedName):not(#fixtureBox):not(.two) { display: none !important; }
+#picked.fixture #copyBtn { display: none; }
+#fixtureBox > .btn { margin-top: 9px; }
+#toolOptions select { display: block; margin-top: 3px; }
+#roofColor { width: 40px; height: 24px; }
+
 /* ---------- Smaller screens ---------- */
 @media (max-width: 1240px) {
   #topbar .btn:not(.primary):not(.square) span { display: none; }

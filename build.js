@@ -12,7 +12,10 @@ const HINTS = {
   room: 'Drag a rectangle to raise a whole room with a floor and four walls.',
   slab: 'Drag a rectangle to lay a floor. Start on top of a wall to lay a roof.',
   stick: 'Drag on any side of a shape to stick a flat panel onto it.',
-  glaze: 'Drag on a wall to add a glass window. Click an empty opening to fill it.',
+  glaze: 'Drag on a wall to cut a fixed pane of glass. Click an empty opening to fill it.',
+  door: 'Click a wall to add a door. Click a door to open or close it.',
+  window: 'Click a wall to add a window. Click a window to open or close it.',
+  roof: 'Point at a room or its walls and click. The blue shape shows the roof.',
 };
 
 export function initBuild(app) {
@@ -288,9 +291,11 @@ export function initBuild(app) {
     };
   }
 
+  app.buildMode = () => mode;
   app.pointerTools.build = {
     hint: () => HINTS[mode],
     down(event) {
+      if (app.buildActions[mode]) return app.buildActions[mode](event);
       if (mode === 'stick') return drawOnFace(event);
       if (mode === 'glaze') return glaze(event);
       return drawOnLevel(event);
@@ -302,6 +307,7 @@ export function initBuild(app) {
     if (!button) return;
     mode = button.dataset.build;
     $$('#buildChoices .choice').forEach((b) => b.classList.toggle('active', b === button));
+    $$('[data-mode-of]').forEach((el) => { el.hidden = !el.dataset.modeOf.split(' ').includes(mode); });
     app.updateToolUI();
   });
   for (const [input, output] of [['#buildHeight', '#buildHeightOut'], ['#buildThick', '#buildThickOut']]) {

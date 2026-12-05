@@ -24,7 +24,7 @@ After updating files, press **Ctrl+F5** to refresh.
 | Move | Drag shapes. They stick to the floor or to the side of another shape. Shift-click (or **Select More**) picks several |
 | Resize | Drag the colored dots to stretch one side, or the square dot to scale everything |
 | Rotate | Drag the rings |
-| Build | Draw walls, rooms, floors, stick-on panels and glass windows |
+| Build | Draw walls, rooms and floors; add roofs, doors, windows and panels |
 | Sculpt → Clay | Pull, Puff Up, Dent, Smudge, Smooth |
 | Sculpt → Slice | Draw a line; the smaller part comes off, or tick **Keep both pieces** |
 | Sculpt → Gap | Draw a line to cut an even gap |
@@ -44,7 +44,10 @@ While drawing (Build, Slice, Gap, Free Trim), use **right-drag** or the arrow bu
 - **Room:** drag one rectangle to get a floor and four walls.
 - **Floor:** drag a rectangle. Start the drag on top of a wall to lay a roof.
 - **Stick On:** drag on any side of a shape to attach a flat panel.
-- **Glass Window:** drag on a wall to cut a window and fill it with glass. Click an empty opening to fill it.
+- **Roof:** point at a room or its walls and click. Choose Pointed, Pyramid, Slanted or Flat, plus height, overhang and color. A selected wall or Room shape also has an **Add Roof** button. **Hide Roofs** lets you look inside.
+- **Door / Window:** click the side of a wall. The opening is cut and fitted automatically.
+- **Opening them:** with Move, click a door or window to open or close it. This also works while presenting. The side panel switches between swinging and sliding, changes the hinge side, size and color, and opens or closes them all. Deleting one fills the wall back in.
+- **Fixed Glass:** drag on a wall to cut a pane that does not open. Click an empty opening to fill it.
 - **Top View** looks straight down, like a floor plan.
 
 ## Making machine parts
@@ -148,6 +151,7 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `machine.js` | Machine parts |
 | `combine.js` | Holes, grouping, placing, part settings |
 | `build.js` | Build tool |
+| `house.js` | Roofs, doors and windows |
 | `vision.js` | Sketch Scan and Hand Control |
 | `accounts.js` | Accounts and saved projects |
 | `geometry.js` | Shapes and cutting math |

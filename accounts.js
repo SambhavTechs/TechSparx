@@ -160,6 +160,7 @@ function cleanData(data) {
   const clean = { ...data };
   if (clean.param && !PARAMETRIC[clean.param.kind]) clean.param = null;
   if (clean.part && !PARTS[clean.part.kind]) clean.part = null;
+  if (clean.fixture && !['door', 'window'].includes(clean.fixture.type)) clean.fixture = clean.mount = null;
   return clean;
 }
 

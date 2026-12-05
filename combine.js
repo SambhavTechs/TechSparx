@@ -150,7 +150,7 @@ export function initCombine(app) {
   }
 
   function moveSelection(delta, lift) {
-    const list = selection();
+    const list = selection().filter((o) => !o.userData.mount);
     if (!list.length || state.busy) return;
     app.pushUndo();
     if (lift) list.forEach((o) => { o.userData.free = true; });
