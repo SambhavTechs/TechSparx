@@ -20,6 +20,7 @@ import { initCombine } from './combine.js';
 import { initBuild } from './build.js';
 import { initVision } from './vision.js';
 import { initHouse } from './house.js';
+import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
 import { initAccounts } from './accounts.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -39,6 +40,7 @@ const KNIVES = ['slice', 'slot', 'window', 'free'];
 const ICONS = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
   undo: '<path d="M9 5 4 10l5 5"/><path d="M4 10h10a6 6 0 0 1 0 12h-3"/>',
+  redo: '<path d="m15 5 5 5-5 5"/><path d="M20 10H10a6 6 0 0 0 0 12h3"/>',
   reset: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/>',
   present: '<path d="M3 4h18v12H3zM12 16v4M8 20h8M10 8l5 2-5 2z"/>',
@@ -272,7 +274,7 @@ function addObject(geometry, name, extra = {}) {
   obj.userData = {
     id: state.nextId++, name, own: [0, 0, 0, 1], normal: [0, 1, 0],
     supportId: null, anchor: null, anchorNormal: null,
-    opacity: 1, jiggle: null, kind: null, param: null, part: null, hole: false, free: false,
+    opacity: 1, jiggle: null, kind: null, param: null, part: null, person: null, hole: false, free: false,
     gaps: [], fit: null, credit: '', ...extra,
   };
   obj.parts = null;                  // the shapes a group was made from
@@ -300,7 +302,7 @@ function dependentsOf(obj) {
 
 function geometryInUse(geometry) {
   return world.children.some((o) => o.geometry === geometry)
-    || history.some((s) => s.items.some((i) => i.geometry === geometry));
+    || [...history, ...future].some((s) => s.items.some((i) => i.geometry === geometry));
 }
 
 function replaceGeometry(obj, geometry) {
@@ -696,7 +698,8 @@ function clearWorld() {
 
 /* ================================================================= undo */
 
-const history = [];
+const history = [];                 // steps that Undo can take back
+const future = [];                  // steps that Redo can bring back
 const MAX_HISTORY = 40;
 
 // Geometry is never edited after it is saved, so snapshots can share it.
@@ -717,16 +720,42 @@ function snapshot() {
 function pushUndo(snap = snapshot()) {
   app.revision++;
   history.push(snap);
-  if (history.length > MAX_HISTORY) {
-    for (const item of history.shift().items) if (!geometryInUse(item.geometry)) item.geometry.dispose();
-  }
-  $('#undoBtn').disabled = false;
+  if (history.length > MAX_HISTORY) forget([history.shift()]);
+  forget(future.splice(0));         // doing something new ends the Redo trail
+  updateHistoryButtons();
 }
 
-function undo() {
-  if (gesture || state.busy) return;
-  const snap = history.pop();
-  if (!snap) return;
+function forget(snaps) {
+  for (const snap of snaps) {
+    for (const item of snap.items) if (!geometryInUse(item.geometry)) item.geometry.dispose();
+  }
+}
+
+function updateHistoryButtons() {
+  $('#undoBtn').disabled = !history.length;
+  $('#redoBtn').disabled = !future.length;
+}
+
+// Takes one step from one trail and leaves the present on the other.
+function travel(from, to, message) {
+  if (gesture || state.busy || !from.length) return;
+  to.push(snapshot());
+  restore(from.pop());
+  updateHistoryButtons();
+  toast(message);
+}
+
+const undo = () => travel(history, future, 'Undone');
+const redo = () => travel(future, history, 'Redone');
+
+// Backs out of an edit that failed, without offering to redo it.
+function rollback() {
+  if (!history.length) return;
+  restore(history.pop());
+  updateHistoryButtons();
+}
+
+function restore(snap) {
   app.revision++;
   clearWorld();
   for (const item of snap.items) {
@@ -740,8 +769,6 @@ function undo() {
     o.updateMatrixWorld();
   }
   select(byId(snap.selectedId) ?? null);
-  $('#undoBtn').disabled = !history.length;
-  toast('Undone');
 }
 
 /* ============================================================== library */
@@ -973,6 +1000,17 @@ function buildLibrary() {
       () => spawn(makePart(kind, {}), spec.name, { part: { kind, values: defaultsFor(kind), color: spec.color } })));
   }
   $('#partsSection').hidden = true;
+  const peopleGrid = section('people', 'People');
+  for (const [kind, spec] of Object.entries(PEOPLE)) {
+    const geometry = makePerson({ kind }, true);
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+    const image = thumbnail(new THREE.Mesh(geometry, material));
+    geometry.dispose();
+    material.dispose();
+    peopleGrid.append(libraryButton({ name: spec.name, image, tip: spec.tip },
+      () => working('Adding', () => spawn(makePerson({ kind }), spec.name, { person: defaultPerson(kind) }))));
+  }
+  $('#peopleSection').hidden = true;
   section('local', 'Class Models');
   section('library', 'Model Library');
   $('#libraryGrid').before(Object.assign(document.createElement('div'), { id: 'chips' }));
@@ -1096,13 +1134,13 @@ function updateNoMatch() {
 
 function filterLibrary() {
   const query = $('#search').value.trim().toLowerCase();
-  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'parts', 'local']) {
+  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'parts', 'people', 'local']) {
     let shown = 0;
     for (const button of $$(`#${id}Grid .item`)) {
       button.hidden = !button.dataset.search.includes(query);
       if (!button.hidden) shown++;
     }
-    $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== (id === 'parts' ? 'parts' : 'shapes'));
+    $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== (['parts', 'people'].includes(id) ? id : 'shapes'));
   }
   updateNoMatch();
 }
@@ -1436,7 +1474,7 @@ function startStroke(hit) {
   obj.updateMatrixWorld();
   if (obj.userData.fit) attach(obj, null);
   obj.userData.param = null;
-  obj.userData.part = null;
+  obj.userData.part = obj.userData.person = null;
   obj.parts = null;
   for (const r of riders) attach(r.o, obj, r.point, r.normal);
 
@@ -1632,7 +1670,7 @@ function applyCut(obj, result, gap) {
     }
     if (obj.userData.fit) attach(obj, null);
     obj.userData.param = null;
-    obj.userData.part = null;
+    obj.userData.part = obj.userData.person = null;
     obj.parts = null;
     replaceGeometry(obj, result);
     obj.scale.set(1, 1, 1);
@@ -2406,6 +2444,7 @@ function recolor(obj, color) {
   paintGeometry(obj.geometry, c);
   if (obj.userData.param) obj.userData.param.color = `#${c.getHexString()}`;
   if (obj.userData.part) obj.userData.part = { ...obj.userData.part, color: `#${c.getHexString()}` };
+  if (obj.userData.person) obj.userData.person = { ...obj.userData.person, paint: `#${c.getHexString()}` };
 }
 
 liveSlider('#picker', (obj, _, hex) => recolor(obj, hex));
@@ -2744,6 +2783,7 @@ function setupUI() {
   }
 
   $('#undoBtn').addEventListener('click', undo);
+  $('#redoBtn').addEventListener('click', redo);
   $('#exportBtn').addEventListener('click', downloadSTL);
   $('#glbBtn').addEventListener('click', downloadGLB);
   $('#pictureBtn').addEventListener('click', savePicture);
@@ -2813,16 +2853,44 @@ function setupUI() {
       if (state.presenting) present(false);
     }
     if (e.target.matches?.('input:not([type="range"]), select') || $$('.overlay').some((o) => !o.hidden) || state.presenting) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      if (e.key.toLowerCase() === 'y' || e.shiftKey) redo(); else undo();
+    }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
     if (e.key.startsWith('Page') || (e.key.startsWith('Arrow') && !e.target.matches?.('input'))) {
       if (!gesture && !state.busy && app.nudge(e.key, e.shiftKey)) e.preventDefault();
     }
   });
 
+  setupLeaveWarning();
+}
+
+// Warns before unsaved work is lost. Refresh keys get our own box, which can
+// also save. The browser's reload and close buttons only allow its own warning.
+function setupLeaveWarning() {
+  let leaving = false;
+  const close = () => { $('#leave').hidden = true; };
+
   window.addEventListener('beforeunload', (e) => {
-    if (app.isDirty()) e.preventDefault();
+    if (leaving || !app.isDirty()) return;
+    e.preventDefault();
+    e.returnValue = '';
   });
+  window.addEventListener('keydown', (e) => {
+    const refresh = e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r');
+    if (!refresh || !app.isDirty()) return;
+    e.preventDefault();
+    $('#leave').hidden = false;
+    $('#leaveStay').focus();
+  });
+  $('#leaveSave').addEventListener('click', () => { close(); app.quickSave(); });
+  $('#leaveStay').addEventListener('click', close);
+  $('#leaveGo').addEventListener('click', () => { leaving = true; location.reload(); });
+  app.closers.push(close);
+
+  // a dot on the Save button shows there is something to save
+  app.frameHooks.push(() => { $('#saveBtn').classList.toggle('unsaved', app.isDirty()); });
 }
 
 function resize() {
@@ -2839,8 +2907,8 @@ Object.assign(app, {
   place, dropDown, attach, followSupport, keepAboveFloor, worldBox, setRotation, reshape, replaceGeometry,
   currentSize, surfaceNormal, axisPair, aim, pick, working, toast, updateToolUI, refreshInspector,
   startWindow, finishWindow, fitPane, freeGaps, gapInWorld, newestFreeGap, saveFile, sceneThumbnail, press, moveAt,
-  cut, applyCut, sizedGeometry, thicknessAt, undo, lastPointer,
-  dropUndo: () => { history.pop(); },
+  cut, applyCut, sizedGeometry, thicknessAt, undo, redo, rollback, lastPointer,
+  dropUndo: () => { history.pop(); updateHistoryButtons(); },
   isBusy: () => state.busy || !!gesture,
   // used by Hand Control, which has no real mouse events
   releaseAt: (event, cancelled) => endGesture(event, cancelled),
@@ -2873,6 +2941,7 @@ Object.assign(app, {
 
 setupUI();
 initCombine(app);
+initPeople(app);
 initBuild(app);
 initHouse(app);
 initVision(app);

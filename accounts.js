@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { PARAMETRIC } from './geometry.js';
 import { PARTS } from './machine.js';
+import { PEOPLE } from './people.js';
 
 const ROUNDS = 210000;
 const SESSION = 'techsparxUser';
@@ -160,6 +161,7 @@ function cleanData(data) {
   const clean = { ...data };
   if (clean.param && !PARAMETRIC[clean.param.kind]) clean.param = null;
   if (clean.part && !PARTS[clean.part.kind]) clean.part = null;
+  if (clean.person && !PEOPLE[clean.person.kind]) clean.person = null;
   if (clean.fixture && !['door', 'window'].includes(clean.fixture.type)) clean.fixture = clean.mount = null;
   return clean;
 }
@@ -510,6 +512,7 @@ export function initAccounts(app) {
 
   app.closers.push(closeAccount, closeProjects);
   app.saveProject = () => save(current?.name ?? defaultName());
+  app.quickSave = quickSave;
 
   const remembered = sessionStorage.getItem(SESSION) ?? localStorage.getItem(SESSION);
   if (remembered) getUser(remembered).then((found) => { if (found) setUser(found); }).catch(() => {});

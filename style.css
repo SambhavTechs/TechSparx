@@ -123,8 +123,8 @@ input[type="password"], input[type="url"], input[type="text"] { width: 100%; mar
 .item .name { font-size: 11.5px; font-weight: 500; }
 .item small { font-size: 10px; color: var(--muted); }
 
-#tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3px; margin-top: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
-.tab { padding: 6px 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-family: var(--head); font-weight: 600; font-size: 12px; letter-spacing: .04em; }
+#tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin-top: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
+.tab { padding: 6px 2px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-family: var(--head); font-weight: 600; font-size: 12px; letter-spacing: .04em; }
 .tab:hover { color: var(--text); }
 .tab.active { background: var(--cyan-soft); color: var(--cyan); }
 #chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 9px; }
@@ -393,10 +393,18 @@ a { color: var(--cyan); }
 #toolOptions select { display: block; margin-top: 3px; }
 #roofColor { width: 40px; height: 24px; }
 
+/* ---------- People and unsaved work ---------- */
+#skins { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; margin-top: 5px; }
+#skins .swatch.chosen { outline: 2px solid var(--cyan); outline-offset: 2px; }
+#personBox select { min-width: 110px; }
+#saveBtn { position: relative; }
+#saveBtn.unsaved::after { content: ''; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: #f27cc6; box-shadow: 0 0 6px #f27cc6; }
+#leave p { margin: 10px 0 16px; }
+
 /* ---------- Smaller screens ---------- */
-@media (max-width: 1240px) {
+@media (max-width: 1360px) {
   #topbar .btn:not(.primary):not(.square) span { display: none; }
-  #topbar #undoBtn span { display: inline; }
+  #topbar #undoBtn span, #topbar #redoBtn span { display: inline; }
 }
 @media (max-width: 1150px) {
   main { grid-template-columns: 216px 1fr 220px; }

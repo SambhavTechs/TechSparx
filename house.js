@@ -531,7 +531,7 @@ export function initHouse(app) {
     const hit = raycaster.intersectObject(wall, false)[0];
     const plan = planOpening(hit, f.type, size);
     if (!plan || plan.error) {
-      app.undo();
+      app.rollback();
       app.toast(plan?.error ?? 'That size does not fit there.');
       return;
     }

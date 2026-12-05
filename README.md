@@ -36,6 +36,8 @@ After updating files, press **Ctrl+F5** to refresh.
 
 While drawing (Build, Slice, Gap, Free Trim), use **right-drag** or the arrow buttons to turn the view.
 
+**Undo** takes back a step and **Redo** brings it back (Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z).
+
 **Straight cut** squares a line cut to the shape, and makes nearly level cuts exactly level. Untick it to cut along your viewing angle.
 
 ## Building rooms and panels
@@ -63,6 +65,10 @@ To design your own part:
 Also useful: **Repeat** (copies in a row or circle, handy for bolt holes), **Exact Position**, arrow keys to nudge, Page Up / Page Down to lift, and **Magnet** to switch sticking and gravity off for a shape. Holes start with the magnet off. Holes that are not grouped are left out of downloads.
 
 Changing part settings or resizing a container rebuilds it. After sculpting or cutting, a part keeps its shape but loses its settings, and a group can no longer be ungrouped.
+
+## People
+
+The **People** tab has a person, a person in a dress, a child, a student, a builder and a scientist. Click one, then change **Pose** (standing, walking, running, waving, cheering, pointing, arms out, sitting), **Hair**, and the skin, hair and clothes colors in the side panel. A swatch under **Color** paints the whole figure, like a statue. After sculpting or cutting, a figure keeps its shape but loses these settings.
 
 ## Camera features
 
@@ -101,6 +107,7 @@ TechSparx has its own accounts. There is no outside sign-in service, no keys to 
 - **Save** (or Ctrl+S) stores the project. After the first save it also saves itself while you work.
 - **Projects** opens or deletes saved work.
 - **Save as File / Open a File** moves a project between computers, and works without an account.
+- **Unsaved work:** a pink dot on **Save** means there are changes to save. Pressing F5 or Ctrl+R then asks first and offers to save. The browser's own reload and close buttons show the browser's standard warning.
 
 **Limits to know about:** accounts and projects live only in that browser on that computer. They do not follow a student to another device, and clearing browser data erases them. Passwords are stored as salted fingerprints, but anyone with full access to the computer and browser can read the saved projects, so these accounts are for keeping work organized, not for protecting secrets. A private window forgets everything when closed. A local server and GitHub Pages are different addresses, so each has its own accounts.
 ## Models
@@ -152,6 +159,7 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `combine.js` | Holes, grouping, placing, part settings |
 | `build.js` | Build tool |
 | `house.js` | Roofs, doors and windows |
+| `people.js` | Human figures |
 | `vision.js` | Sketch Scan and Hand Control |
 | `accounts.js` | Accounts and saved projects |
 | `geometry.js` | Shapes and cutting math |

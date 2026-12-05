@@ -24,6 +24,7 @@
   <header id="topbar">
     <div class="logo"><img src="logo.svg" alt=""><span>Tech<b>Sparx</b></span></div>
     <button class="btn" id="undoBtn" data-tip="Takes back the last thing you did." disabled><i data-icon="undo"></i><span>Undo</span></button>
+    <button class="btn" id="redoBtn" data-tip="Brings back what you just undid." disabled><i data-icon="redo"></i><span>Redo</span></button>
     <button class="btn" id="clearBtn" data-tip="Clears everything so you can start a new creation."><i data-icon="reset"></i><span>Start Over</span></button>
     <div class="spacer"></div>
     <button class="btn" id="helpBtn" data-tip="Shows the quick start tips again."><i data-icon="help"></i><span>How to Start</span></button>
@@ -52,6 +53,7 @@
       <div id="tabs">
         <button class="tab active" data-tab="shapes" data-tip="Shapes you can build with.">Shapes</button>
         <button class="tab" data-tab="parts" data-tip="Gears, bolts, wheels and other parts for building machines.">Parts</button>
+        <button class="tab" data-tab="people" data-tip="People you can pose and dress.">People</button>
         <button class="tab" data-tab="models" data-tip="Hundreds of ready 3D models like furniture, food and buildings.">Models</button>
       </div>
       <div id="sections"></div>
@@ -194,6 +196,17 @@
           <p class="note" id="partNote"></p>
         </div>
 
+        <div id="personBox" hidden>
+          <h3>Person</h3>
+          <label class="picker" data-tip="Chooses what the person is doing.">Pose <select id="pose"></select></label>
+          <label class="picker">Hair <select id="hairStyle"></select></label>
+          <div class="field">Skin color</div>
+          <div id="skins"></div>
+          <label class="picker">Hair color <input type="color" id="hairColor"></label>
+          <label class="picker">Top color <input type="color" id="shirtColor"></label>
+          <label class="picker">Bottom color <input type="color" id="pantsColor"></label>
+        </div>
+
         <button class="btn wide accent" id="roofBtn" data-tip="Fits a roof on top. Choose its shape in Build, then Roof." hidden><i data-icon="roof"></i><span>Add Roof</span></button>
         <p class="note" id="roofEditNote" hidden>To change this roof, open Build, then Roof, and change the settings.</p>
 
@@ -311,12 +324,12 @@
         <div class="tip">
           <i data-icon="resize"></i>
           <h4>2 · Build</h4>
-          <p>Draw walls with Build, then click to add a roof, doors and windows. Click a door to open it.</p>
+          <p>Draw walls with Build, then click to add a roof, doors and windows. Add people from the People tab.</p>
         </div>
         <div class="tip">
           <i data-icon="sculpt"></i>
           <h4>3 · Create</h4>
-          <p>Make machine parts by grouping Solid and Hole shapes, or mold and cut in Sculpt. Undo fixes mistakes.</p>
+          <p>Make machine parts by grouping Solid and Hole shapes, or mold and cut in Sculpt. Undo and Redo fix mistakes.</p>
         </div>
       </div>
       <button class="btn primary big-btn" id="welcomeClose"><span>Start Building</span></button>
@@ -452,6 +465,18 @@
         <button class="btn" id="fileOpenBtn" data-tip="Opens a project file."><i data-icon="folder"></i><span>Open a File</span></button>
       </div>
       <input type="file" id="projectFile" accept=".techsparx,application/json" hidden>
+    </div>
+  </div>
+
+  <div class="overlay" id="leave" hidden>
+    <div class="card narrow" role="alertdialog" aria-labelledby="leaveTitle" aria-describedby="leaveText">
+      <h2 id="leaveTitle">You have unsaved work</h2>
+      <p id="leaveText">If you refresh the page now, your changes will be lost.</p>
+      <button class="btn wide primary" id="leaveSave"><i data-icon="save"></i><span>Save my work</span></button>
+      <div class="two">
+        <button class="btn wide" id="leaveStay"><span>Keep working</span></button>
+        <button class="btn wide danger" id="leaveGo"><span>Refresh without saving</span></button>
+      </div>
     </div>
   </div>
 

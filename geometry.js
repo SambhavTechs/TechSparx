@@ -331,15 +331,29 @@ export function writeNormals(points, tris, pointFaces, positions, normals) {
     raw[f * 3] = nx; raw[f * 3 + 1] = ny; raw[f * 3 + 2] = nz;
     unit[f * 3] = nx / len; unit[f * 3 + 1] = ny / len; unit[f * 3 + 2] = nz / len;
   }
-  for (let i = 0; i < tris.length; i++) {
-    const p = tris[i], f = (i / 3) | 0;
+  const blend = (p, f) => {
     let nx = 0, ny = 0, nz = 0;
     for (const g of pointFaces[p]) {
       const dot = unit[f * 3] * unit[g * 3] + unit[f * 3 + 1] * unit[g * 3 + 1] + unit[f * 3 + 2] * unit[g * 3 + 2];
       if (dot > 0.65) { nx += raw[g * 3]; ny += raw[g * 3 + 1]; nz += raw[g * 3 + 2]; }
     }
     const len = Math.hypot(nx, ny, nz) || 1;
-    normals[i * 3] = nx / len; normals[i * 3 + 1] = ny / len; normals[i * 3 + 2] = nz / len;
+    return [nx / len, ny / len, nz / len];
+  };
+  // Mesh repair can fan thousands of faces out of one point. Faces there that
+  // point the same way share one answer, which keeps this from crawling.
+  const busy = new Map();
+  for (let i = 0; i < tris.length; i++) {
+    const p = tris[i], f = (i / 3) | 0;
+    let normal;
+    if (pointFaces[p].length > 32) {
+      const key = `${p},${Math.round(unit[f * 3] * 200)},${Math.round(unit[f * 3 + 1] * 200)},${Math.round(unit[f * 3 + 2] * 200)}`;
+      normal = busy.get(key);
+      if (!normal) busy.set(key, normal = blend(p, f));
+    } else {
+      normal = blend(p, f);
+    }
+    normals[i * 3] = normal[0]; normals[i * 3 + 1] = normal[1]; normals[i * 3 + 2] = normal[2];
     positions[i * 3] = points[p * 3];
     positions[i * 3 + 1] = points[p * 3 + 1];
     positions[i * 3 + 2] = points[p * 3 + 2];
