@@ -86,7 +86,7 @@ function allowedOrigin(request, env) {
   return DEFAULT_ORIGINS.includes(origin) || extra.includes(origin) || LOCAL_ORIGIN.test(origin) ? origin : null;
 }
 
-const reply = (body, status, origin) => new Response(JSON.stringify(body), {
+const reply = (body, status, origin) => new Response(status === 204 ? null : JSON.stringify(body), {
   status,
   headers: {
     'Content-Type': 'application/json',
