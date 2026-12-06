@@ -311,6 +311,103 @@ const ELECTRONICS = {
   },
 };
 
+const MORE = {
+  capacitor: {
+    name: 'Capacitor', color: '#2563eb', tip: 'Stores a little charge. It fills slowly through a resistor, so lights fade in and out.',
+    settings: [setting('uf', 'Capacitance', 1, 1000, 1, 100, 'µF')],
+    tinted: true,
+    make(v, color) {
+      const stripe = paint(new THREE.CylinderGeometry(0.508, 0.508, 1.3, 16, 1, false, 0.3, 0.9).translate(0, 1.0, 0), '#e5e7eb');
+      return merge([
+        leg(-0.25, 0, 0.35), leg(0.25, 0, 0.35),
+        lathe([[0, 0.3], [0.5, 0.3], [0.5, 1.6], [0.43, 1.72], [0, 1.72]], color, 36),
+        stripe,
+        block(0.5, 0.02, 0.05, 0, 1.73, 0, '#9aa3ad'), block(0.05, 0.02, 0.5, 0, 1.73, 0, '#9aa3ad'),
+      ]);
+    },
+  },
+
+  npn: {
+    name: 'NPN Transistor', color: '#23272f', tip: 'A switch controlled by electricity. A small current into the base lets a big current flow from collector to emitter.',
+    settings: [],
+    make(v, color) {
+      return merge([
+        leg(-0.5, 0, 0.5), leg(0, 0, 0.5), leg(0.5, 0, 0.5),
+        paint(new THREE.CylinderGeometry(0.46, 0.46, 1.2, 24, 1, false, Math.PI / 2, Math.PI).translate(0, 1.1, 0), color),
+        block(0.92, 1.2, 0.02, 0, 1.1, 0, '#3a404b'),
+        block(0.5, 0.05, 0.03, 0, 1.2, 0.03, '#9aa3ad'),
+      ]);
+    },
+  },
+
+  mosfet: {
+    name: 'Power MOSFET', color: '#1c2028', tip: 'A switch with no control current. A voltage above about 2.5 V on the gate turns it on.',
+    settings: [],
+    make(v, color) {
+      return merge([
+        leg(-0.5, 0, 0.6), leg(0, 0, 0.6), leg(0.5, 0, 0.6),
+        block(1.6, 1.2, 0.55, 0, 1.2, 0, color),
+        block(1.6, 1.0, 0.08, 0, 2.1, -0.2, '#c3c9d1'),
+        paint(new THREE.CylinderGeometry(0.17, 0.17, 0.1, 16).rotateX(Math.PI / 2).translate(0, 2.35, -0.2), '#6b7280'),
+        block(0.9, 0.04, 0.3, 0, 1.2, 0.28, '#3a404b'),
+      ]);
+    },
+  },
+
+  relay: {
+    name: 'Relay', color: '#2b6cb0', tip: 'A switch moved by a coil. A small current in the coil clicks the contacts over, so it can control a bigger circuit.',
+    settings: [],
+    tinted: true,
+    make(v, color) {
+      return merge([
+        leg(-1, -0.5, 0.35), leg(1, -0.5, 0.35), leg(-1, 0.5, 0.35), leg(0, 0.5, 0.35), leg(1, 0.5, 0.35),
+        block(2.9, 1.7, 1.8, 0, 1.15, 0, color),
+        block(2.4, 0.04, 1.3, 0, 2.02, 0, '#e5e7eb'),
+        block(0.5, 0.05, 0.5, 0.7, 2.06, 0.2, '#1f2937'),
+      ]);
+    },
+  },
+
+  buzzer: {
+    name: 'Buzzer', color: '#16181d', tip: 'Makes a beep when it is powered. Turn Sound on in the Circuit panel.',
+    settings: [],
+    make(v, color) {
+      return merge([
+        leg(-0.5, 0, 0.35), leg(0.5, 0, 0.35),
+        lathe([[0, 0.3], [0.95, 0.3], [0.95, 1.25], [0.85, 1.35], [0, 1.35]], color, 40),
+        rod(0.16, 1.34, 1.37, 0, 0, '#050607', 16),
+        block(0.2, 0.02, 0.06, 0.55, 1.36, 0, '#f1f3f5'), block(0.06, 0.02, 0.2, 0.55, 1.36, 0, '#f1f3f5'),
+      ]);
+    },
+  },
+
+  ntc: {
+    name: 'Temperature Sensor', color: '#e07a1f', tip: 'Its resistance falls as it gets warmer. Drag it up and down while the circuit runs to heat or cool it.',
+    settings: [setting('temp', 'Temperature', -10, 100, 1, 25, '°C')],
+    tinted: true,
+    make(v, color) {
+      return merge([
+        leg(-0.25, 0, 0.55), leg(0.25, 0, 0.55),
+        paint(new THREE.SphereGeometry(0.28, 20, 14).translate(0, 0.72, 0), color),
+        paint(new THREE.SphereGeometry(0.1, 12, 8).translate(0, 0.85, 0.15), '#ffe3b8'),
+      ]);
+    },
+  },
+};
+Object.assign(ELECTRONICS, MORE);
+
+Object.assign(TERMINALS, {
+  capacitor: () => [{ name: '+ (long leg)', p: [-0.25, 0, 0] }, { name: '− (short leg)', p: [0.25, 0, 0] }],
+  npn: () => [{ name: 'collector', p: [0.5, 0, 0] }, { name: 'base', p: [0, 0, 0] }, { name: 'emitter', p: [-0.5, 0, 0] }],
+  mosfet: () => [{ name: 'drain', p: [0, 0, 0] }, { name: 'gate', p: [-0.5, 0, 0] }, { name: 'source', p: [0.5, 0, 0] }],
+  relay: () => [
+    { name: 'coil A', p: [-1, 0, -0.5] }, { name: 'coil B', p: [1, 0, -0.5] },
+    { name: 'common', p: [-1, 0, 0.5] }, { name: 'normally open', p: [0, 0, 0.5] }, { name: 'normally closed', p: [1, 0, 0.5] },
+  ],
+  buzzer: () => [{ name: '+', p: [-0.5, 0, 0] }, { name: '−', p: [0.5, 0, 0] }],
+  ntc: () => [{ name: 'A', p: [-0.25, 0, 0] }, { name: 'B', p: [0.25, 0, 0] }],
+});
+
 for (const [kind, spec] of Object.entries(ELECTRONICS)) PARTS[kind] = { ...spec, group: 'electronics' };
 
 export const ELECTRONIC_KINDS = Object.keys(ELECTRONICS);

@@ -82,7 +82,8 @@ Changing part settings or resizing a container rebuilds it. After sculpting or c
 
 Open the **Parts** tab for the **Electronics and Circuits** section, then press **Circuit** on the tool bar.
 
-- **Parts:** Battery, Resistor (with real color bands), LED (any color), Diode, Light Bulb, Switch, Push Button, Potentiometer, Light Sensor, Breadboard and an Arduino Board. The Motor also has two contacts.
+- **Parts:** Battery, Resistor (with real color bands), LED (any color), Diode, Light Bulb, Switch, Push Button, Potentiometer, Light Sensor, Temperature Sensor, Capacitor, NPN Transistor, Power MOSFET, Relay, Buzzer, Breadboard and an Arduino Board. The Motor also has two contacts.
+- **How they behave:** a capacitor charges over time (a 10 kΩ resistor with 100 µF takes about a second), a transistor lets a small current switch a bigger one, a MOSFET turns on above about 2.5 V on its gate, a relay clicks over when its coil gets about 3.5 V, and a buzzer beeps when powered (untick **Sound on** to mute). Drag a Temperature Sensor up or down while running to heat or cool it.
 - **Joining things:** legs dropped near a breadboard snap into its holes (holes in a column are joined, like the real thing). Or press **Wire**, click one leg or pin, then another. Click a wire to remove it. Pick a wire color first.
 - **Run:** press **Run**. A small solver finds the voltage everywhere, so LEDs and bulbs glow by the right amount and blue dots show the current flowing. Click a switch or hold a push button while it runs. Drag a potentiometer knob sideways, or a light sensor up and down.
 - **Real mistakes:** an LED with no resistor burns out, and a wire straight across a battery shows a short circuit warning.

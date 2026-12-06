@@ -10,8 +10,16 @@ import { terminalsOf, glowsOf, prettyOhms } from './electronics.js';
 const CONTACT = 0.16;                   // legs closer than this are touching
 const WIRE_G = 20;                      // a wire is a tiny 0.05 ohm resistor
 const GMIN = 1e-9;
+const BASE_R = 500;                     // transistor base resistance
+const GAIN_G = 100 / BASE_R;            // current gain of 100
 const WIRE_COLORS = ['#e63946', '#1d1d24', '#2563eb', '#2ecc71', '#f4c20d', '#ffffff'];
 const LED_DROP = { red: 1.9, yellow: 2.0, green: 2.1, white: 3.0, blue: 3.0 };
+// Parts you can drag while the circuit runs: which setting changes and which way to drag.
+const DRAGGABLE = {
+  pot: { key: 'turn', min: 0, max: 100, sideways: true },
+  ldr: { key: 'light', min: 0, max: 100, sideways: false },
+  ntc: { key: 'temp', min: -10, max: 100, sideways: false },
+};
 const PIN_CHOICES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 const DEFAULT_PROGRAM = [{ pin: 13, mode: 'blink', n: 1 }];
 const MODES = [
@@ -65,6 +73,9 @@ export function initCircuit(app) {
   const { $, state, world, scene, camera } = app;
   const cache = new WeakMap();
   const diodeOn = new Map();
+  const capV = new Map();               // voltage each capacitor has stored
+  const qState = new Map();             // transistor: 0 off, 1 amplifying, 2 fully on
+  const relayOn = new Map();
   const burnt = new Set();
   const stress = new Map();
   const held = new Set();
@@ -183,7 +194,7 @@ export function initCircuit(app) {
     const g = (a, b, value) => G.push({ a, b, g: value });
     const src = (a, b, I) => S.push({ a, b, I });
 
-    const motors = [], lamps = [], leds = [], boards = [], batteries = [];
+    const motors = [], lamps = [], leds = [], boards = [], batteries = [], Q = [], caps = [], relays = [], buzzers = [];
 
     for (const p of nets.parts) {
       const T = p.terms;
@@ -212,6 +223,28 @@ export function initCircuit(app) {
           break;
         }
         case 'ldr': g(node(T[0]), node(T[1]), 1 / (500 + (1 - p.v.light / 100) ** 2 * 150000)); break;
+        case 'capacitor': {
+          const e = { a: node(T[0]), b: node(T[1]), p, id: p.id };
+          const gc = p.v.uf * 1e-6 / Math.max(dt, 0.001);
+          g(e.a, e.b, gc); src(e.a, e.b, gc * (capV.get(p.id) ?? 0));
+          caps.push(e);
+          break;
+        }
+        case 'npn': Q.push({ kind: 'npn', c: node(T[0]), b: node(T[1]), e: node(T[2]), p, id: p.id }); break;
+        case 'mosfet': Q.push({ kind: 'mosfet', d: node(T[0]), gt: node(T[1]), s: node(T[2]), p, id: p.id }); break;
+        case 'relay': {
+          const e = { A: node(T[0]), B: node(T[1]), com: node(T[2]), no: node(T[3]), nc: node(T[4]), p, id: p.id };
+          const on = relayOn.get(p.id) ?? false;
+          g(e.A, e.B, 1 / 100); g(e.com, e.no, on ? 100 : GMIN); g(e.com, e.nc, on ? GMIN : 100);
+          relays.push(e);
+          break;
+        }
+        case 'buzzer': { const e = { a: node(T[0]), b: node(T[1]), p }; g(e.a, e.b, 1 / 800); buzzers.push(e); break; }
+        case 'ntc': {
+          const kelvin = p.v.temp + 273.15;
+          g(node(T[0]), node(T[1]), 1 / Math.max(20, 10000 * Math.exp(3950 * (1 / kelvin - 1 / 298.15))));
+          break;
+        }
         case 'motor': { const e = { a: node(T[0]), b: node(T[1]), p }; g(e.a, e.b, 1 / 12); motors.push(e); break; }
         case 'arduino': {
           const gnd = node(by('GND'));
@@ -251,6 +284,10 @@ export function initCircuit(app) {
     const find = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
     for (const e of [...G, ...S]) up[find(e.a)] = find(e.b);
     for (const d of D) up[find(d.a)] = find(d.k);
+    for (const q of Q) {
+      const [x, y, z] = q.kind === 'npn' ? [q.c, q.b, q.e] : [q.d, q.gt, q.s];
+      up[find(x)] = find(z); up[find(y)] = find(z);
+    }
     const reference = new Map();
     for (const gr of grounds.sort((x, y) => x.rank - y.rank)) if (!reference.has(find(gr.n))) reference.set(find(gr.n), gr.n);
     const unknown = new Int32Array(count).fill(-1);
@@ -259,6 +296,7 @@ export function initCircuit(app) {
 
     const voltages = new Float64Array(count);
     const states = D.map((d) => diodeOn.get(d.id) ?? false);
+    const qs = Q.map((q) => qState.get(q.id) ?? 0);
     for (let pass = 0; pass < 30 && m; pass++) {
       const A = Array.from({ length: m }, () => new Float64Array(m));
       const b = new Float64Array(m);
@@ -270,10 +308,22 @@ export function initCircuit(app) {
         if (i >= 0 && j >= 0) { A[i][j] -= value; A[j][i] -= value; }
       };
       const inject = (x, y, I) => { if (unknown[x] >= 0) b[unknown[x]] += I; if (unknown[y] >= 0) b[unknown[y]] -= I; };
+      const cell = (r, c, value) => { if (unknown[r] >= 0 && unknown[c] >= 0) A[unknown[r]][unknown[c]] += value; };
+      const rhs = (r, value) => { if (unknown[r] >= 0) b[unknown[r]] += value; };
       for (const e of G) stamp(e.a, e.b, e.g);
       for (const e of S) inject(e.a, e.b, e.I);
       D.forEach((d, i) => {
         if (states[i]) { stamp(d.a, d.k, 1 / d.Rs); inject(d.a, d.k, d.Vf / d.Rs); } else stamp(d.a, d.k, GMIN);
+      });
+      Q.forEach((q, i) => {
+        if (q.kind === 'npn') {
+          if (qs[i] === 0) { stamp(q.b, q.e, GMIN); stamp(q.c, q.e, GMIN); return; }
+          stamp(q.b, q.e, 1 / BASE_R); inject(q.b, q.e, 0.7 / BASE_R);
+          if (qs[i] === 1) {
+            cell(q.c, q.b, GAIN_G); cell(q.c, q.e, -GAIN_G); cell(q.e, q.b, -GAIN_G); cell(q.e, q.e, GAIN_G);
+            rhs(q.c, GAIN_G * 0.7); rhs(q.e, -GAIN_G * 0.7);
+          } else stamp(q.c, q.e, 1 / 4);
+        } else stamp(q.d, q.s, qs[i] ? 1 : GMIN);
       });
       const x = gauss(A, b, m);
       for (let i = 0; i < count; i++) voltages[i] = unknown[i] >= 0 ? x[unknown[i]] : 0;
@@ -283,9 +333,18 @@ export function initCircuit(app) {
         const next = drop > d.Vf;
         if (next !== states[i]) { states[i] = next; changed = true; }
       });
+      Q.forEach((q, i) => {
+        let next;
+        if (q.kind === 'npn') {
+          const vbe = voltages[q.b] - voltages[q.e], vce = voltages[q.c] - voltages[q.e];
+          next = vbe > 0.7 ? (qs[i] === 2 ? (vce > 0.7 ? 1 : 2) : (vce < 0.25 ? 2 : 1)) : 0;
+        } else next = voltages[q.gt] - voltages[q.s] > 2.5 ? 1 : 0;
+        if (next !== qs[i]) { qs[i] = next; changed = true; }
+      });
       if (!changed) break;
     }
     D.forEach((d, i) => diodeOn.set(d.id, states[i]));
+    Q.forEach((q, i) => qState.set(q.id, qs[i]));
 
     const v = new Map();
     const volt = (t) => { const k = nodeOf.get(nets.find(t.n)); return k === undefined ? 0 : voltages[k]; };
@@ -310,6 +369,28 @@ export function initCircuit(app) {
     for (const bt of batteries) {
       const V = voltages[bt.a] - voltages[bt.b];
       out.batteries.push({ obj: bt.p.obj, I: (bt.p.v.volts - V) / 0.3 });
+    }
+    out.caps = new Map(); out.relays = new Map(); out.transistors = new Map(); out.buzz = 0;
+    for (const c of caps) {
+      const V = voltages[c.a] - voltages[c.b];
+      out.caps.set(c.p.obj, { V });
+      if (dt > 0) capV.set(c.id, V);
+    }
+    for (const r of relays) {
+      const V = Math.abs(voltages[r.A] - voltages[r.B]);
+      const on = V > 3.5 ? true : V < 1.5 ? false : (relayOn.get(r.id) ?? false);
+      relayOn.set(r.id, on);
+      out.relays.set(r.p.obj, { on, V });
+    }
+    Q.forEach((q, i) => {
+      const I = q.kind === 'npn'
+        ? (qs[i] === 1 ? GAIN_G * (voltages[q.b] - voltages[q.e] - 0.7) : qs[i] === 2 ? (voltages[q.c] - voltages[q.e]) / 4 : 0)
+        : (qs[i] ? (voltages[q.d] - voltages[q.s]) : 0);
+      out.transistors.set(q.p.obj, { state: qs[i], I });
+    });
+    for (const z of buzzers) {
+      const V = Math.abs(voltages[z.a] - voltages[z.b]);
+      if (V > 1.5) out.buzz = Math.max(out.buzz, Math.min(1, V / 4));
     }
     out.wires = wireElements.map((w) => ({ ...w, I: (voltages[w.a] - voltages[w.b]) * WIRE_G }));
 
@@ -662,7 +743,7 @@ export function initCircuit(app) {
     if (!running || wireMode || !onCanvas(event) || event.button !== 0) return null;
     const hit = app.pick(event);
     const obj = hit?.object;
-    return ['switch', 'button', 'pot', 'ldr'].includes(obj?.userData.part?.kind) ? obj : null;
+    return ['switch', 'button', ...Object.keys(DRAGGABLE)].includes(obj?.userData.part?.kind) ? obj : null;
   };
 
   window.addEventListener('pointerdown', (event) => {
@@ -673,14 +754,14 @@ export function initCircuit(app) {
     const kind = obj.userData.part.kind;
     if (kind === 'switch') { refit(obj, { on: obj.userData.part.values.on ? 0 : 1 }); return; }
     if (kind === 'button') { held.add(obj); return; }
-    drag = { obj, kind, x: event.clientX, y: event.clientY, value: valuesOf(obj.userData.part)[kind === 'pot' ? 'turn' : 'light'] };
+    drag = { obj, kind, x: event.clientX, y: event.clientY, value: valuesOf(obj.userData.part)[DRAGGABLE[kind].key] };
   }, true);
 
   window.addEventListener('pointermove', (event) => {
     if (!drag) return;
-    const delta = drag.kind === 'pot' ? event.clientX - drag.x : drag.y - event.clientY;
-    const value = Math.max(0, Math.min(100, Math.round(drag.value + delta / 2)));
-    const key = drag.kind === 'pot' ? 'turn' : 'light';
+    const { key, min, max, sideways } = DRAGGABLE[drag.kind];
+    const delta = sideways ? event.clientX - drag.x : drag.y - event.clientY;
+    const value = Math.max(min, Math.min(max, Math.round(drag.value + delta / 2)));
     if (valuesOf(drag.obj.userData.part)[key] !== value) refit(drag.obj, { [key]: value });
   });
   const release = () => { held.clear(); drag = null; };
@@ -710,7 +791,7 @@ export function initCircuit(app) {
 
   function run() {
     if (running) return stop();
-    burnt.clear(); stress.clear(); diodeOn.clear();
+    burnt.clear(); stress.clear(); diodeOn.clear(); capV.clear(); qState.clear(); relayOn.clear();
     time = 0;
     running = true;
     notified = false;
@@ -727,10 +808,33 @@ export function initCircuit(app) {
     return true;
   }
 
+  // The buzzer: one square wave, louder with more voltage.
+  let audio = null;
+  function sound(level) {
+    const wanted = $('#soundToggle').checked ? level : 0;
+    if (!audio) {
+      if (!wanted) return;
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context) return;
+      const ctx = new Context();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = 2300;
+      gain.gain.value = 0;
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      audio = { ctx, gain };
+    }
+    if (wanted && audio.ctx.state === 'suspended') audio.ctx.resume();
+    audio.gain.gain.setTargetAtTime(wanted * 0.03, audio.ctx.currentTime, 0.02);
+  }
+
   function stop() {
     running = false;
     held.clear();
     dark();
+    sound(0);
     flow.count = 0;
     if (startedMotion) app.motion?.end();
     startedMotion = false;
@@ -835,6 +939,11 @@ export function initCircuit(app) {
     const obj = state.selected;
     const mine = obj && (result.leds.get(obj) ?? result.lamps.get(obj) ?? result.motors.get(obj));
     if (mine) lines.push(`Picked part: ${(Math.abs(mine.I) * 1000).toFixed(1)} mA${mine.V !== undefined ? `, ${mine.V.toFixed(2)} V` : ''}.`);
+    const extra = obj && (result.caps.get(obj) ? `Capacitor holds ${result.caps.get(obj).V.toFixed(2)} V.`
+      : result.relays.get(obj) ? `Relay is ${result.relays.get(obj).on ? 'clicked on' : 'off'}.`
+        : result.transistors.get(obj) ? `Transistor is ${['off', 'turning up the current', 'fully on'][result.transistors.get(obj).state]}.` : '');
+    if (extra) lines.push(extra);
+    if (result.buzz > 0) lines.push('Buzzing.');
     if (obj?.userData.part?.kind === 'resistor') lines.push(`Picked resistor: ${prettyOhms(valuesOf(obj.userData.part).ohms)}.`);
     if (burnt.size) lines.push(`${burnt.size} LED${burnt.size === 1 ? '' : 's'} burned out. Add a resistor and press Run again.`);
     return lines.join(' ') || 'Running. Nothing is powered yet. Check that the wires make a full loop.';
@@ -872,6 +981,7 @@ export function initCircuit(app) {
         drawWires(model);
         glowAll(result);
         drawFlow(result.wires, dt);
+        sound(result.buzz);
       } else {
         model = nets;
         drawWires(nets);
