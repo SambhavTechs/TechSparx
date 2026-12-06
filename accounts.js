@@ -286,14 +286,50 @@ function fromText(text) {
   });
 }
 
+// Online projects are gzipped (prefix "gz:") so big machines fit; older plain ones still open.
+async function squeeze(text) {
+  if (typeof CompressionStream === 'undefined') return text;
+  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  let raw = '';
+  for (let i = 0; i < bytes.length; i += 32768) raw += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return 'gz:' + btoa(raw);
+}
+
+async function unsqueeze(text) {
+  if (!text.startsWith('gz:')) return text;
+  const bytes = Uint8Array.from(atob(text.slice(3)), (c) => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream).text();
+}
+
+// A small picture is enough for the project card.
+function shrinkPicture(url) {
+  if (!url) return Promise.resolve(url);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 360 / Math.max(img.width, img.height));
+      const c = Object.assign(document.createElement('canvas'), {
+        width: Math.max(1, Math.round(img.width * scale)), height: Math.max(1, Math.round(img.height * scale)),
+      });
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/webp', 0.8));
+    };
+    img.onerror = () => resolve(url);
+    img.src = url;
+  });
+}
+
 const store = CLOUD ? {
   list: async () => (await call('projects')).projects,
   get: async (id) => {
     const found = await call('open', { id });
-    return { id: found.id, name: found.name, saved: found.saved, items: fromText(found.body).items };
+    return { id: found.id, name: found.name, saved: found.saved, items: fromText(await unsqueeze(found.body)).items };
   },
-  put: (p) => call('save', {
-    id: p.id, name: p.name, thumbnail: p.thumbnail, body: toText({ format: 'techsparx', version: 1, name: p.name, items: p.items }),
+  put: async (p) => call('save', {
+    id: p.id, name: p.name, thumbnail: await shrinkPicture(p.thumbnail),
+    body: await squeeze(toText({ format: 'techsparx', version: 1, name: p.name, items: p.items })),
   }),
   drop: (id) => call('erase', { id }),
 } : {
