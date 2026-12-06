@@ -58,7 +58,15 @@ While drawing (Build, Slice, Gap, Free Trim), use **right-drag** or the arrow bu
 
 ## Making machine parts
 
-The **Parts** tab has a gear, bolt, hex nut, washer, spacer tube, axle rod, ball bearing, pulley, wheel, flange, mounting plate, link beam, L bracket, spring and motor. Click one and change its **Part Settings** (teeth, holes, widths and so on). Drag a gear close to another and it locks at the right distance with the teeth meshed.
+The **Parts** tab has a gear, bolt, hex nut, washer, spacer tube, axle rod, ball bearing, pulley, wheel, flange, mounting plate, link beam, L bracket, spring and motor. Click one and change its **Part Settings** (teeth, holes, widths and so on).
+
+Gears come as Spur Gear (8 to 60 teeth, hub, bore, lightening holes), Double Gear, Gear Rack and Ring Gear, all with real involute teeth.
+
+- **Floating parts.** New parts float where you drop them, so you can lift them into the air. Drag, or use the lift arrow, or scroll the mouse wheel while dragging. Untick *New shapes stick to things* to make every new shape float.
+- **Snapping.** Drag a gear near another and it locks at the exact distance with the teeth meshed (also a small gear inside a ring gear, or a gear on a rack). Drag a gear onto an axle or the motor shaft and it slides on.
+- **Attach and Detach.** Parts that snap together become one group that moves together. Use **Attach** or **Detach** in the side panel to change that.
+- **HyperMotion.** Press **Motion** to run the machine. The motor turns the gears, speed and direction follow the tooth counts, racks slide, and a jammed train is shown in red. Editing anything stops it and puts everything back.
+- **Dive In.** Press **Dive In** to stand inside a room or container. W A S D to walk, drag to look, click an item on the left to put it where the cross points. Press Exit to come back.
 
 To design your own part:
 
@@ -162,6 +170,8 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `machine.js` | Machine parts |
 | `combine.js` | Holes, grouping, placing, part settings |
 | `build.js` | Build tool |
+| `motion.js` | HyperMotion (running machines) and the lift arrow |
+| `walk.js` | Dive In (walk inside a room) |
 | `house.js` | Roofs, doors and windows |
 | `people.js` | Human figures |
 | `vision.js` | Sketch Scan and Hand Control |

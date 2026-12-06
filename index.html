@@ -74,6 +74,7 @@
         <button class="tab" data-tab="people" data-tip="People you can pose and dress.">People</button>
         <button class="tab" data-tab="models" data-tip="Hundreds of ready 3D models like furniture, food and buildings.">Models</button>
       </div>
+      <label class="check sticky" data-tip="On: new shapes rest on the floor and on each other. Off: they stay exactly where you put them. Machine parts always float."><input type="checkbox" id="stickyNew" checked> New shapes stick to things</label>
       <div id="sections"></div>
       <p class="note" id="noMatch" hidden>No built-in or library models match that word.</p>
     </aside>
@@ -96,6 +97,9 @@
         <span class="divider"></span>
         <button class="action" id="scanBtn" data-tip="Draw on paper and the camera turns it into a 3D part or walls."><i data-icon="scan"></i>Scan</button>
         <button class="action" id="handBtn" data-tip="Point and pinch in front of the camera to move and build."><i data-icon="hand"></i>Hands</button>
+        <span class="divider"></span>
+        <button class="action motion" id="motionBtn" data-tip="HyperMotion: make your machine run. Gears turn each other at the right speed."><i data-icon="motion"></i>Motion</button>
+        <button class="action motion" id="diveBtn" data-tip="Step inside your room or container and look around at eye level."><i data-icon="dive"></i>Dive In</button>
       </nav>
 
       <div id="handPanel" hidden>
@@ -103,6 +107,25 @@
         <p id="handState" role="status">Starting the camera</p>
         <button class="btn wide" id="handStop"><span>Turn off</span></button>
       </div>
+
+      <div id="motionPanel" hidden>
+        <h4>HyperMotion</h4>
+        <div class="seg">
+          <button class="btn primary" id="motionPlay" data-tip="Starts the machine. A motor on a gear shaft drives it, or pick a gear to turn by hand."><i data-icon="motion"></i><span>Play</span></button>
+          <button class="btn" id="motionReverse" data-tip="Turns everything the other way."><span>Reverse</span></button>
+        </div>
+        <label class="field" data-tip="How fast the first gear turns.">Speed <output id="motionSpeedOut"></output>
+          <input type="range" id="motionSpeed" min="5" max="120" step="1" value="30" aria-label="Speed"></label>
+        <label class="check"><input type="checkbox" id="motionLinks" checked> Show connections</label>
+        <p class="note" id="motionInfo" role="status"></p>
+        <div class="seg">
+          <button class="btn" id="motionStop" data-tip="Puts every part back where it was." hidden><span>Back to start</span></button>
+          <button class="btn" id="motionClose"><span>Close</span></button>
+        </div>
+      </div>
+      <button id="liftHandle" class="lift" hidden aria-label="Lift" data-tip="Drag up or down to lift this part into the air. The mouse wheel does it while you drag."><i data-icon="up"></i></button>
+      <div id="crosshair" hidden></div>
+      <button class="btn" id="walkExit" hidden><i data-icon="close"></i><span>Leave the room</span></button>
 
       <div id="viewButtons">
         <button data-view="left" aria-label="Look left" data-tip="Spins your view to the left."><i data-icon="left"></i></button>
@@ -256,6 +279,11 @@
           <button class="btn" id="multiBtn" data-tip="Switch on, then click shapes to pick several. Shift-click does the same."><i data-icon="multi"></i><span>Select More</span></button>
           <button class="btn" id="groupBtn" data-tip="Joins the picked shapes into one. Holes cut into the solids."><i data-icon="group"></i><span>Group</span></button>
         </div>
+        <div class="seg">
+          <button class="btn" id="attachBtn" data-tip="Joins the picked parts so they move together. Parts dropped onto an axle attach themselves."><i data-icon="group"></i><span>Attach</span></button>
+          <button class="btn" id="detachBtn" data-tip="Lets the picked part move on its own again."><i data-icon="ungroup"></i><span>Detach</span></button>
+        </div>
+        <p class="note" id="linkNote" hidden></p>
         <div class="seg">
           <button class="btn" id="overlapBtn" data-tip="Keeps only the space where the picked shapes overlap."><i data-icon="overlap"></i><span>Overlap</span></button>
           <button class="btn" id="ungroupBtn" data-tip="Splits a group back into its shapes."><i data-icon="ungroup"></i><span>Ungroup</span></button>

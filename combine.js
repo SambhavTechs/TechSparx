@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { ADDITION, SUBTRACTION, INTERSECTION, UP, csg, weld, sealSeams, buildGeometry, centerGeometry, standardize } from './geometry.js';
-import { PARTS, GEAR_MODULE, makePart } from './machine.js';
+import { PARTS, GEAR_MODULE, makePart, gearInfo, gearDims, rotorInfo } from './machine.js';
 
 const GEAR_PULL = 0.45;       // how close a dragged gear must be before it locks on
 
@@ -240,42 +240,258 @@ export function initCombine(app) {
 
   /* ------------------------------------------------------------- gears */
 
-  const yawOnly = (obj) => Math.abs(new THREE.Vector3(0, 1, 0).applyQuaternion(obj.quaternion).y) > 0.999;
-  const isGear = (obj) => obj.userData.part?.kind === 'gear' && yawOnly(obj);
-  const pitchRadius = (obj) => GEAR_MODULE * obj.userData.part.values.teeth / 2 * obj.scale.x;
-  const yaw = (obj) => 2 * Math.atan2(obj.quaternion.y, obj.quaternion.w);
+  const TAU = Math.PI * 2;
+  const mod = (value, step) => ((value % step) + step) % step;
+  const partOf = (obj) => obj.userData.part;
+  const meshInfo = (obj) => (partOf(obj) && !obj.userData.hole ? gearInfo(partOf(obj)) : null);
+  const direction = (obj, local) => new THREE.Vector3(...local).applyQuaternion(obj.quaternion).normalize();
+  const gearAxis = (obj) => direction(obj, [0, 1, 0]);
+  const pitchOf = (teeth, obj) => gearDims(teeth).pitch * obj.scale.x;
+
+  // Where a direction points around a gear, measured from its first tooth.
+  function angleIn(obj, v) {
+    const x = direction(obj, [1, 0, 0]);
+    const z = direction(obj, [0, 0, 1]);
+    return Math.atan2(-v.dot(z), v.dot(x));
+  }
+
+  const turnAbout = (obj, axis, angle) => obj.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, angle));
+
+  // Line up one shaft with another, flipping the part over if it points the wrong way.
+  function alignAxes(obj, from, to, flipAbout) {
+    if (from().dot(to) < 0) {
+      obj.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...flipAbout), Math.PI));
+    }
+    obj.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(from(), to));
+  }
+
+  // Two round gears (or a pinion and a ring gear) on parallel shafts.
+  function matchGears(obj, mine, other, theirs) {
+    const a = gearAxis(obj), b = gearAxis(other);
+    if (Math.abs(a.dot(b)) < 0.9) return null;
+    const d = obj.position.clone().sub(other.position);
+    const along = d.dot(b);
+    const sideways = d.clone().addScaledVector(b, -along);
+    const distance = sideways.length();
+    if (distance < 0.05) return null;
+    const sign = Math.sign(a.dot(b));
+    let best = null;
+    for (const ra of mine.rows) {
+      for (const rb of theirs.rows) {
+        if (ra.internal && rb.internal) continue;
+        const pa = pitchOf(ra.teeth, obj), pb = pitchOf(rb.teeth, other);
+        const wanted = ra.internal || rb.internal ? Math.abs(pa - pb) : pa + pb;
+        const midA = along + sign * (ra.y0 + ra.y1) / 2 * obj.scale.y;
+        const midB = (rb.y0 + rb.y1) / 2 * other.scale.y;
+        const reach = ((ra.y1 - ra.y0) * obj.scale.y + (rb.y1 - rb.y0) * other.scale.y) / 2;
+        const error = Math.abs(distance - wanted);
+        if (Math.abs(midA - midB) > reach + 0.15 || error >= GEAR_PULL) continue;
+        if (!best || error < best.error) best = { ra, rb, pa, pb, wanted, error, midA, midB };
+      }
+    }
+    if (!best) return null;
+    return {
+      error: best.error,
+      apply() {
+        const { ra, rb, pa, pb, wanted, midA, midB } = best;
+        alignAxes(obj, () => gearAxis(obj), b, [1, 0, 0]);
+        const away = sideways.clone().normalize();
+        let shift = along;
+        if (Math.abs(midA - midB) < 0.3) shift -= midA - midB;
+        obj.position.copy(other.position).addScaledVector(away, wanted).addScaledVector(b, shift);
+        obj.updateMatrixWorld();
+        const stepMine = TAU / ra.teeth, stepTheirs = TAU / rb.teeth;
+        let target, current;
+        if (rb.internal) {                         // a small gear inside a ring gear
+          const arc = TAU * pa / ra.teeth;
+          target = mod((pb * angleIn(other, away) - arc / 2) / pa, stepMine);
+          current = angleIn(obj, away);
+        } else if (ra.internal) {                  // the ring gear is being moved
+          const arc = TAU * pb / rb.teeth;
+          const inward = away.clone().negate();
+          target = mod((pb * angleIn(other, inward) + arc / 2) / pa, stepMine);
+          current = angleIn(obj, inward);
+        } else {
+          target = (0.5 - mod(angleIn(other, away) / stepTheirs, 1)) * stepMine;
+          current = angleIn(obj, away.clone().negate());
+        }
+        turnAbout(obj, b, current - target);
+      },
+    };
+  }
+
+  // A gear and a straight rack. The tooth line of the rack is its pitch line.
+  function matchRack(obj, mine, other, theirs) {
+    const rackObj = mine.rack ? obj : other;
+    const gearObj = mine.rack ? other : obj;
+    const rack = (mine.rack ?? theirs.rack);
+    const rows = (mine.rack ? theirs : mine).rows;
+    if (!rows) return null;
+    const rackY = () => direction(rackObj, [0, 1, 0]);
+    if (Math.abs(gearAxis(gearObj).dot(rackY())) < 0.9) return null;
+    const frame = () => ({ x: direction(rackObj, [1, 0, 0]), y: rackY(), z: direction(rackObj, [0, 0, 1]) });
+    const f = frame();
+    const rel = gearObj.position.clone().sub(rackObj.position);
+    const px = rel.dot(f.x), py = rel.dot(f.y), pz = rel.dot(f.z);
+    let best = null;
+    for (const row of rows) {
+      if (row.internal) continue;
+      const pitch = pitchOf(row.teeth, gearObj);
+      const target = rack.z0 * rackObj.scale.z - pitch;
+      const error = Math.abs(pz - target);
+      const reach = ((row.y1 - row.y0) * gearObj.scale.y + (rack.y1 - rack.y0) * rackObj.scale.y) / 2;
+      const middle = (row.y0 + row.y1) / 2 * gearObj.scale.y;
+      if (error < GEAR_PULL && Math.abs(py + middle) <= reach + 0.15 && Math.abs(px) < rack.length * rackObj.scale.x / 2 + pitch) {
+        if (!best || error < best.error) best = { row, pitch, target, error, middle };
+      }
+    }
+    if (!best) return null;
+    return {
+      error: best.error,
+      apply() {
+        const { row, pitch, target, middle } = best;
+        if (obj === gearObj) alignAxes(obj, () => gearAxis(obj), rackY(), [1, 0, 0]);
+        else alignAxes(obj, rackY, gearAxis(gearObj), [0, 0, 1]);
+        obj.updateMatrixWorld();
+        const g = frame();
+        const rel2 = gearObj.position.clone().sub(rackObj.position);
+        const x0 = rel2.dot(g.x);
+        const along = Math.abs(rel2.dot(g.y) + middle) < 0.3 ? -middle : rel2.dot(g.y);
+        const axis = gearAxis(gearObj);
+        const sign = Math.sign(axis.dot(g.y)) || 1;
+        // Slide along the bar until a tooth of the gear meets a gap of the rack.
+        const gap = rack.pitch * rackObj.scale.x;
+        const reading = x0 - Math.sign(axis.clone().cross(g.z).dot(g.x)) * angleIn(gearObj, g.z) * pitch;
+        const space = mod(1 - rack.teeth / 2, 1) * gap;
+        let shift = mod(space - reading + gap / 2, gap) - gap / 2;
+        void sign;
+        const finalX = x0 + shift;
+        const offset = g.x.clone().multiplyScalar(finalX).addScaledVector(g.y, along).addScaledVector(g.z, target);
+        if (obj === gearObj) obj.position.copy(rackObj.position).add(offset);
+        else obj.position.copy(gearObj.position).sub(offset);
+      },
+    };
+  }
 
   // While dragging a gear near another one, set the exact spacing and tooth angle.
   function lockGear(obj) {
-    if (!isGear(obj)) return false;
+    obj.userData.axleOf = null;
+    const mine = meshInfo(obj);
+    if (!mine) return false;
     let best = null;
     for (const other of world.children) {
-      if (other === obj || state.extra.has(other) || !isGear(other)) continue;
-      const dx = obj.position.x - other.position.x;
-      const dz = obj.position.z - other.position.z;
-      const distance = Math.hypot(dx, dz);
-      const wanted = pitchRadius(obj) + pitchRadius(other);
-      const error = Math.abs(distance - wanted);
-      if (distance > 0.05 && error < GEAR_PULL && (!best || error < best.error)) best = { other, dx, dz, distance, wanted, error };
+      if (other === obj || state.extra.has(other)) continue;
+      const theirs = meshInfo(other);
+      if (!theirs || (mine.rack && theirs.rack)) continue;
+      const found = mine.rack || theirs.rack ? matchRack(obj, mine, other, theirs) : matchGears(obj, mine, other, theirs);
+      if (found && (!best || found.error < best.error)) best = found;
     }
     if (!best) return false;
-    const { other, dx, dz, distance, wanted } = best;
-    obj.position.x = other.position.x + dx / distance * wanted;
-    obj.position.z = other.position.z + dz / distance * wanted;
-    obj.position.y = other.position.y;
-    const toward = Math.atan2(-dz, dx);                       // direction from `other` to `obj`
-    const pitchA = Math.PI * 2 / other.userData.part.values.teeth;
-    const pitchB = Math.PI * 2 / obj.userData.part.values.teeth;
-    const phase = THREE.MathUtils.euclideanModulo((toward - yaw(other)) / pitchA, 1);
-    const turn = toward + Math.PI - (0.5 - phase) * pitchB;
+    best.apply();
     obj.userData.normal = [0, 1, 0];
-    app.setRotation(obj, new THREE.Quaternion().setFromAxisAngle(UP, turn));
+    app.setRotation(obj, obj.quaternion.clone());
     obj.userData.free = true;
     app.attach(obj, null);
     obj.updateMatrixWorld();
     return true;
   }
 
+  /* ---------------------------------------------------- shafts and axles */
+
+  const LINE_PULL = 0.6;
+  const roleOf = (obj) => {
+    const info = partOf(obj) && !obj.userData.hole ? rotorInfo(partOf(obj)) : null;
+    if (!info) return null;
+    return { info, kind: partOf(obj).kind, rider: info.turns && partOf(obj).kind !== 'axle', local: info.axis };
+  };
+
+  // A wheel or gear dragged near an axle (or motor shaft) slips onto it. An axle
+  // dragged through a gear's center does the same. Parts on one shaft turn together.
+  function lockShaft(obj) {
+    const mine = roleOf(obj);
+    if (!mine || state.extra.has(obj)) return false;
+    let best = null;
+    for (const other of world.children) {
+      if (other === obj || state.extra.has(other)) continue;
+      const theirs = roleOf(other);
+      if (!theirs) continue;
+      const fits = (mine.rider && !theirs.rider) || (!mine.rider && theirs.rider)
+        || (mine.kind === 'axle' && theirs.kind === 'motor') || (mine.kind === 'motor' && theirs.kind === 'axle');
+      if (!fits) continue;
+      const line = direction(other, theirs.local);
+      const d = obj.position.clone().sub(other.position);
+      const along = d.dot(line);
+      const off = d.clone().addScaledVector(line, -along).length();
+      const scale = Math.abs(other.scale.x);
+      let inside = true;
+      if (!theirs.rider) inside = along >= (theirs.info.lo - 0.3) * scale && along <= (theirs.info.hi + 0.3) * scale;   // on the axle
+      else if (mine.kind === 'axle' || mine.kind === 'motor') inside = Math.abs(along) <= mine.info.hi * obj.scale.x + 0.3;
+      if (off < LINE_PULL && inside && (!best || off < best.off)) best = { other, theirs, line, along, off };
+    }
+    if (!best) return false;
+    const { other, theirs, line, along } = best;
+    const current = () => direction(obj, mine.local);
+    if (current().dot(line) < 0) obj.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...(mine.local[1] ? [1, 0, 0] : [0, 0, 1])), Math.PI));
+    obj.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(current(), line));
+    let slide = along;
+    if (!theirs.rider) {
+      const lo = theirs.info.lo * Math.abs(other.scale.x), hi = theirs.info.hi * Math.abs(other.scale.x);
+      const half = (mine.info.hi - mine.info.lo) / 2 * obj.scale.x;
+      slide = THREE.MathUtils.clamp(along, lo + Math.min(half, (hi - lo) / 2), hi - Math.min(half, (hi - lo) / 2));
+    } else if (mine.kind === 'axle' || mine.kind === 'motor') {
+      const reach = mine.info.hi * obj.scale.x - 0.2;
+      if (mine.kind === 'axle') slide = THREE.MathUtils.clamp(along, -reach, reach);
+    }
+    obj.position.copy(other.position).addScaledVector(line, slide);
+    obj.userData.normal = [0, 1, 0];
+    app.setRotation(obj, obj.quaternion.clone());
+    obj.userData.free = true;
+    app.attach(obj, null);
+    obj.userData.axleOf = other.userData.id;
+    obj.updateMatrixWorld();
+    return true;
+  }
+
+  // Parts that were dropped onto a shaft are attached to it.
+  function settle(obj) {
+    const id = obj.userData.axleOf;
+    obj.userData.axleOf = null;
+    const other = id ? app.byId(id) : null;
+    if (other) join([obj, other]);
+  }
+
+  /* ---------------------------------------------------- attaching parts */
+
+  function join(list) {
+    const old = new Set(list.map((o) => o.userData.link).filter(Boolean));
+    const id = [...old][0] ?? Math.random().toString(36).slice(2, 8);
+    for (const o of world.children) if (old.has(o.userData.link)) o.userData.link = id;
+    list.forEach((o) => { o.userData.link = id; });
+  }
+
+  function attachParts() {
+    const list = selection().filter((o) => !o.userData.mount);
+    if (list.length < 2) {
+      app.toast('Pick two or more parts first: hold Shift and click, or switch on Select More.');
+      return;
+    }
+    app.pushUndo();
+    join(list);
+    app.refreshInspector();
+    app.toast('Attached. They move together now.');
+  }
+
+  function detachParts() {
+    const list = selection();
+    if (!list.some((o) => o.userData.link)) return;
+    app.pushUndo();
+    list.forEach((o) => { o.userData.link = null; });
+    for (const o of world.children) {
+      if (o.userData.link && world.children.filter((x) => x.userData.link === o.userData.link).length < 2) o.userData.link = null;
+    }
+    app.refreshInspector();
+    app.toast('Detached');
+  }
   /* ----------------------------------------------------- part settings */
 
   let shownPart = null;
@@ -358,6 +574,11 @@ export function initCombine(app) {
     $('#pickCount').textContent = many ? `${state.extra.size + 1} shapes picked` : '';
     $('#groupBtn').disabled = $('#overlapBtn').disabled = !many;
     $('#ungroupBtn').disabled = !obj.parts;
+    $('#attachBtn').disabled = !many;
+    $('#detachBtn').disabled = !obj.userData.link;
+    const mates = obj.userData.link ? world.children.filter((o) => o !== obj && o.userData.link === obj.userData.link).length : 0;
+    $('#linkNote').hidden = !mates;
+    $('#linkNote').textContent = `Attached to ${mates} other part${mates === 1 ? '' : 's'}. They move together.`;
     $('#alignBox').hidden = !many;
     const box = app.worldBox(obj);
     for (const [id, value] of [['#posX', obj.position.x], ['#posZ', obj.position.z], ['#posY', box.min.y]]) {
@@ -391,6 +612,9 @@ export function initCombine(app) {
     });
   }
 
-  app.dragHooks.push(lockGear);
-  Object.assign(app, { nudge, combine, ungroup, setHole, align });
+  app.dragHooks.push((obj) => lockGear(obj) || lockShaft(obj));
+  app.dropHooks.push(settle);
+  $('#attachBtn').addEventListener('click', attachParts);
+  $('#detachBtn').addEventListener('click', detachParts);
+  Object.assign(app, { nudge, combine, ungroup, setHole, align, attachParts, detachParts, linkParts: join });
 }

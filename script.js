@@ -20,6 +20,8 @@ import { initCombine } from './combine.js';
 import { initBuild } from './build.js';
 import { initVision } from './vision.js';
 import { initHouse } from './house.js';
+import { initMotion } from './motion.js';
+import { initWalk } from './walk.js';
 import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
 import { initAccounts } from './accounts.js';
 
@@ -40,6 +42,8 @@ const KNIVES = ['slice', 'slot', 'window', 'free'];
 const ICONS = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
   undo: '<path d="M9 5 4 10l5 5"/><path d="M4 10h10a6 6 0 0 1 0 12h-3"/>',
+  motion: '<circle cx="12" cy="12" r="9"/><path d="M10 8.500 16 12l-6 3.500z"/>',
+  dive: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   redo: '<path d="m15 5 5 5-5 5"/><path d="M20 10H10a6 6 0 0 0 0 12h3"/>',
   reset: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/>',
@@ -205,7 +209,7 @@ const app = {
   $, $$, state, world, scene, camera, controls, renderer, raycaster, FLOOR_SIZE,
   revision: 0,                      // changes whenever the creation changes
   pointerTools: {},                 // tools added by other files
-  frameHooks: [], refreshHooks: [], dragHooks: [], closers: [], hiddenInPictures: [],
+  frameHooks: [], refreshHooks: [], dragHooks: [], dropHooks: [], closers: [], hiddenInPictures: [],
   buildActions: {},                 // extra Build tool modes added by other files
 };
 
@@ -381,10 +385,17 @@ function spawn(geometry, name, extra) {
   if (!isTransformTool()) setTool('move');
   pushUndo();
   const gap = extra?.kind === 'panel' && extra.opacity < 1 ? newestFreeGap() : null;
-  const obj = addObject(geometry, name, extra);
+  // Machine parts stay where you put them, so they can float and be stacked in the air.
+  const floating = extra?.part || !$('#stickyNew').checked;
+  const obj = addObject(geometry, name, floating ? { ...extra, free: true } : extra);
+  const spot = app.spawnSpot?.(obj);
   if (gap) {
     fitPane(obj, gap.owner, gap.index);
     toast(`${name} fitted into the gap`);
+  } else if (spot) {
+    place(obj, spot.point, spot.normal);
+    if (!obj.userData.free) attach(obj, spot.support, spot.point, spot.normal);
+    toast(`Added ${name} where you are looking`);
   } else {
     place(obj, new THREE.Vector3(), UP);
     place(obj, findFreeSpot(obj), UP);
@@ -1319,6 +1330,7 @@ function endGesture(event, cancelled) {
     if (g.obj.userData.mount) {
       if (!g.moved && !cancelled) app.toggleFixture(g.obj);     // a click opens or closes it
     } else if (g.moved) {
+      app.dropHooks.forEach((hook) => hook(g.obj));
       pushUndo(g.before);
       wiggleKick(g.obj);
       refreshInspector();
@@ -1353,6 +1365,12 @@ renderer.domElement.addEventListener('pointerleave', () => {
   hideIndicators();
 });
 
+// Parts attached together move as one.
+function linkedOf(obj) {
+  const id = obj.userData.link;
+  return id ? world.children.filter((o) => o !== obj && o.userData.link === id && !o.userData.mount) : [];
+}
+
 function dragMove(event) {
   const obj = gesture.obj;
   const from = obj.position.clone();
@@ -1362,7 +1380,7 @@ function dragMove(event) {
   // Other picked shapes travel along, keeping their places relative to this one.
   const delta = obj.position.clone().sub(from);
   const riding = new Set(dependentsOf(obj));
-  for (const other of state.extra) {
+  for (const other of new Set([...state.extra, ...linkedOf(obj)])) {
     if (riding.has(other) || delta.lengthSq() === 0) continue;
     attach(other, null);
     other.position.add(delta);
@@ -2535,6 +2553,7 @@ function putOnTop() {
 // An exact twin in the same place.
 function duplicate(source) {
   const { id, supportId, anchor, anchorNormal, fit, ...data } = structuredClone(source.userData);
+  data.link = null;
   const obj = addObject(source.geometry, data.name, data);
   obj.parts = source.parts;
   obj.position.copy(source.position);
@@ -2563,10 +2582,11 @@ function copySelected() {
     return twin;
   });
   // A hole copied alone still floats; everything else rests again.
-  obj.userData.free = source.userData.hole;
+  obj.userData.free = source.userData.hole || !!source.userData.part;
   select(null);
   select(obj);
   twins.forEach((twin) => { state.extra.add(twin); highlight(twin); });
+  if (source.userData.link && twins.length) app.linkParts([obj, ...twins]);
   refreshInspector();
   wiggleKick(obj);
 }
@@ -2989,6 +3009,7 @@ Object.assign(app, {
   startWindow, finishWindow, fitPane, freeGaps, gapInWorld, newestFreeGap, saveFile, sceneThumbnail, press, moveAt,
   cut, applyCut, sizedGeometry, thicknessAt, undo, redo, rollback, lastPointer,
   dropUndo: () => { history.pop(); updateHistoryButtons(); },
+  linkedOf, walking: false,
   isBusy: () => state.busy || !!gesture,
   // used by Hand Control, which has no real mouse events
   releaseAt: (event, cancelled) => endGesture(event, cancelled),
@@ -3024,6 +3045,8 @@ initCombine(app);
 initPeople(app);
 initBuild(app);
 initHouse(app);
+initMotion(app);
+initWalk(app);
 initVision(app);
 initAccounts(app);
 rememberToolDefaults();
@@ -3031,7 +3054,7 @@ resize();
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 1 / 30);
-  controls.update();
+  if (!app.walking) controls.update();
   updateWiggle(dt, clock.elapsedTime);
   selectionBox.visible = !!state.selected;
   if (state.selected) selectionBox.box.setFromObject(state.selected);

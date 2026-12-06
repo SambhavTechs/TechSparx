@@ -84,33 +84,230 @@ const plain = (geometry, color) => tidy(standardize(geometry, color));
 const setting = (key, label, min, max, step, value, unit = 'cm') => ({ key, label, min, max, step, value, unit });
 const fit = (value, limit) => Math.min(value, limit);
 
+/* -------------------------------------------------------------- gears */
+
+// Every gear shares one tooth size and the standard 20 degree tooth angle, so
+// any two of them can mesh. The tooth sides are true involute curves.
+const PRESSURE = Math.PI / 9;
+const involute = (a) => Math.tan(a) - a;
+const polar = (angle, r) => [Math.cos(angle) * r, Math.sin(angle) * r];
+
+export function gearDims(teeth) {
+  const pitch = GEAR_MODULE * teeth / 2;
+  return {
+    pitch, base: pitch * Math.cos(PRESSURE), tip: pitch + GEAR_MODULE, root: Math.max(pitch - 1.25 * GEAR_MODULE, 0.04),
+  };
+}
+
+// Half the width of a tooth, as an angle, at radius r.
+function toothAngle(teeth, r) {
+  const { base } = gearDims(teeth);
+  const alpha = Math.acos(Math.min(1, base / Math.max(r, base)));
+  return Math.PI / (2 * teeth) + involute(PRESSURE) - involute(alpha) - 0.03 / teeth;   // a little play
+}
+
+const ramp = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1));
+
+// The tooth outline as {a, r} points in turning order. Teeth are centered on
+// angles i * step. They point outward, or inward for a ring gear.
+function gearOutline(teeth, internal = false) {
+  const { pitch, tip, root } = gearDims(teeth);
+  const step = TAU / teeth;
+  const top = internal ? pitch - GEAR_MODULE : tip;
+  const bottom = internal ? pitch + 1.25 * GEAR_MODULE : root;
+  const half = internal
+    ? (r) => Math.PI / (2 * teeth) + (r - pitch) * Math.tan(PRESSURE) / r - 0.03 / teeth
+    : (r) => toothAngle(teeth, r);
+  const points = [];
+  for (let i = 0; i < teeth; i++) {
+    const c = i * step;
+    for (const r of ramp(bottom, top, 6)) points.push({ a: c - half(r), r });
+    points.push({ a: c, r: top });
+    for (const r of ramp(top, bottom, 6)) points.push({ a: c + half(r), r });
+    const a0 = c + half(bottom), a1 = c + step - half(bottom);
+    for (const f of [0.25, 0.5, 0.75]) points.push({ a: a0 + (a1 - a0) * f, r: bottom });
+  }
+  return points;
+}
+
+function pathFrom(points) {
+  const path = new THREE.Path();
+  points.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
+  path.closePath();
+  return path;
+}
+
+// Radius of a round hole with a small key slot at the top, like a real shaft bore.
+function boreRadius(radius, a) {
+  if (radius < 0.12) return radius;
+  const key = Math.min(radius * 0.32, 0.14), depth = Math.min(radius * 0.28, 0.1);
+  const slot = Math.cos(a - Math.PI / 2) > 0 && Math.abs(Math.sin(a - Math.PI / 2) * radius) < key / 2;
+  return radius + (slot ? depth : 0);
+}
+
+// Where a ray from the middle at angle `a` leaves an outline.
+function radiusAt(outline, a) {
+  const n = outline.length, first = outline[0].a;
+  const turn = ((a - first) % TAU + TAU) % TAU + first;
+  let lo = 0, hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (outline[mid].a <= turn) lo = mid; else hi = mid - 1;
+  }
+  const p = outline[lo], q = outline[(lo + 1) % n];
+  const qa = lo + 1 < n ? q.a : q.a + TAU;
+  if (qa - p.a < 1e-9) return p.r;
+  const [ax, ay] = polar(p.a, p.r), [bx, by] = polar(qa, q.r);
+  const dx = Math.cos(turn), dy = Math.sin(turn);
+  const cross = (ux, uy, vx, vy) => ux * vy - uy * vx;
+  const s = -cross(ax, ay, dx, dy) / (cross(bx - ax, by - ay, dx, dy) || 1e-9);
+  const k = Math.min(1, Math.max(0, s));
+  return Math.hypot(ax + (bx - ax) * k, ay + (by - ay) * k);
+}
+
+// A closed solid built round the middle: each sample is an angle, and each
+// profile step gives a [radius, height] there. Watertight, and quick to make.
+function loft(samples, profile) {
+  const rings = samples.map((s) => profile.map((at) => {
+    const [r, y] = at(s);
+    return [r * Math.cos(s.a), y, -r * Math.sin(s.a)];
+  }));
+  const out = [];
+  const n = samples.length, m = profile.length;
+  for (let j = 0; j < n; j++) {
+    const k = (j + 1) % n;
+    for (let i = 0; i < m; i++) {
+      const l = (i + 1) % m;
+      out.push(rings[j][i], rings[k][i], rings[k][l], rings[j][i], rings[k][l], rings[j][l]);
+    }
+  }
+  let volume = 0;
+  const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  for (let i = 0; i < out.length; i += 3) {
+    a.fromArray(out[i]); b.fromArray(out[i + 1]); c.fromArray(out[i + 2]);
+    volume += a.dot(b.cross(c));
+  }
+  const flat = [];
+  for (let i = 0; i < out.length; i += 3) {
+    const tri = volume < 0 ? [out[i], out[i + 2], out[i + 1]] : [out[i], out[i + 1], out[i + 2]];
+    tri.forEach((v) => flat.push(...v));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(flat, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function spurGear({ teeth, thickness, bore, hub = 0 }, color) {
+  const { root } = gearDims(teeth);
+  const hole = Math.min(bore, root * 1.2) / 2;
+  const hubR = Math.max(hole * 1.7, root * 0.3);
+  const raised = hub > 0.02 && hole > 0.05 && hubR < root - 0.06;
+  const t = thickness / 2, h = (thickness + (raised ? hub : 0)) / 2;
+  const inner = (s) => (hole > 0.03 ? boreRadius(hole, s.a) : 0);
+  const samples = gearOutline(teeth);
+  const profile = raised
+    ? [(s) => [inner(s), -h], () => [hubR, -h], () => [hubR, -t], (s) => [s.r, -t], (s) => [s.r, t], () => [hubR, t], () => [hubR, h], (s) => [inner(s), h]]
+    : [(s) => [inner(s), -t], (s) => [s.r, -t], (s) => [s.r, t], (s) => [inner(s), t]];
+  return tidy(standardize(loft(samples, profile), color));
+}
+
+// With lightening holes the plate is not round any more, so it is extruded flat.
+function drilledGear({ teeth, thickness, bore, spokes }, color) {
+  const { root } = gearDims(teeth);
+  const shape = polygon(gearOutline(teeth).map(({ a, r }) => polar(a, r)));
+  const hole = Math.min(bore, root * 1.2) / 2;
+  const hubR = Math.max(hole * 1.7, root * 0.3);
+  if (hole > 0.03) shape.holes.push(pathFrom(Array.from({ length: 40 }, (_, i) => polar(i / 40 * TAU, boreRadius(hole, i / 40 * TAU)))));
+  const room = root - 0.09 - hubR;
+  if (room > 0.2) {
+    const middle = hubR + room / 2, size = room / 2 * 0.82;
+    for (let i = 0; i < spokes; i++) shape.holes.push(circle(...polar((i + 0.5) / spokes * TAU, middle), size, 20));
+  }
+  return plain(slab(shape, thickness), color);
+}
+
+// A big gear with a smaller one stacked on the same shaft, as one solid.
+function doubleGear({ teeth, small, thickness, bore }, color) {
+  const rootBig = gearDims(teeth).root;
+  const little = Math.max(8, Math.min(small, teeth - 6));
+  const big = gearOutline(teeth), lit = gearOutline(little);
+  const hole = Math.min(bore, gearDims(little).root * 1.2) / 2;
+  const samples = [
+    ...big.map(({ a, r }) => ({ a, big: r, little: radiusAt(lit, a) })),
+    ...lit.map(({ a, r }) => ({ a, little: r, big: radiusAt(big, a) })),
+  ].sort((u, v) => u.a - v.a);
+  const first = samples[0].a;
+  samples.forEach((s) => { s.a = ((s.a - first) % TAU + TAU) % TAU + first; });
+  const inner = (s) => (hole > 0.03 ? boreRadius(hole, s.a) : 0);
+  const t = thickness;
+  void rootBig;
+  return tidy(standardize(loft(samples, [
+    (s) => [inner(s), -t], (s) => [s.big, -t], (s) => [s.big, 0], (s) => [s.little, 0],
+    (s) => [s.little, t], (s) => [inner(s), t],
+  ]), color));
+}
+
 export const PARTS = {
   gear: {
-    name: 'Gear', color: '#ffb703', tip: 'Adds a gear. Drag two gears close and their teeth lock together.',
+    name: 'Spur Gear', color: '#ffb703', tip: 'Adds a gear. Drag two gears close and their teeth lock together.',
     settings: [
-      setting('teeth', 'Teeth', 8, 48, 1, 16, ''),
+      setting('teeth', 'Teeth', 8, 60, 1, 16, ''),
       setting('thickness', 'Thickness', 0.1, 2, 0.05, 0.4),
       setting('bore', 'Center hole', 0, 2, 0.05, 0.5),
+      setting('hub', 'Raised hub', 0, 1, 0.05, 0.2),
+      setting('spokes', 'Lightening holes', 0, 8, 1, 0, ''),
     ],
-    make({ teeth, thickness, bore }, color) {
-      const pitch = GEAR_MODULE * teeth / 2;
-      const root = pitch - GEAR_MODULE * 1.25;
-      const tip = pitch + GEAR_MODULE;
-      const step = TAU / teeth;
-      const points = [];
-      for (let i = 0; i < teeth; i++) {
-        for (const [f, r] of [[-0.3, root], [-0.14, tip], [0.14, tip], [0.3, root], [0.5, root]]) {
-          const a = (i + f) * step;
-          points.push([Math.cos(a) * r, Math.sin(a) * r]);
-        }
-      }
-      const shape = polygon(points);
-      const hole = fit(bore, root * 1.6) / 2;
-      if (hole > 0.02) shape.holes.push(circle(0, 0, hole));
-      return plain(slab(shape, thickness), color);
+    make(values, color) {
+      return values.spokes >= 3 ? drilledGear(values, color) : spurGear(values, color);
     },
   },
 
+  compound: {
+    name: 'Double Gear', color: '#fb8500', tip: 'Adds a big and a small gear on one shaft, for gear trains.',
+    settings: [
+      setting('teeth', 'Big gear teeth', 14, 48, 1, 24, ''),
+      setting('small', 'Small gear teeth', 8, 30, 1, 12, ''),
+      setting('thickness', 'Thickness of each', 0.1, 1.5, 0.05, 0.3),
+      setting('bore', 'Center hole', 0, 2, 0.05, 0.5),
+    ],
+    make: doubleGear,
+  },
+
+  rack: {
+    name: 'Gear Rack', color: '#ffd166', tip: 'Adds a straight gear bar. Gears push it along as they turn.',
+    settings: [
+      setting('teeth', 'Teeth', 3, 30, 1, 10, ''),
+      setting('thickness', 'Thickness', 0.1, 2, 0.05, 0.4),
+      setting('depth', 'Bar depth', 0.3, 2, 0.05, 0.6),
+    ],
+    make({ teeth, thickness, depth }, color) {
+      const p = Math.PI * GEAR_MODULE, m = GEAR_MODULE, length = teeth * p;
+      const half = (y) => p / 4 - y * Math.tan(PRESSURE) - 0.006;
+      const points = [[0, -1.25 * m - depth], [length, -1.25 * m - depth]];
+      for (let i = teeth - 1; i >= 0; i--) {
+        const c = (i + 0.5) * p;
+        points.push([c + half(-1.25 * m), -1.25 * m], [c + half(m), m], [c - half(m), m], [c - half(-1.25 * m), -1.25 * m]);
+      }
+      return plain(slab(polygon(points), thickness), color);
+    },
+  },
+
+  ring: {
+    name: 'Ring Gear', color: '#e9c46a', tip: 'Adds a gear with its teeth on the inside. Small gears turn inside it.',
+    settings: [
+      setting('teeth', 'Teeth', 24, 72, 1, 36, ''),
+      setting('thickness', 'Thickness', 0.1, 2, 0.05, 0.4),
+      setting('rim', 'Rim width', 0.2, 1.5, 0.05, 0.5),
+    ],
+    make({ teeth, thickness, rim }, color) {
+      const outer = gearDims(teeth).pitch + 1.25 * GEAR_MODULE + rim;
+      const t = thickness / 2;
+      return tidy(standardize(loft(gearOutline(teeth, true), [
+        (s) => [s.r, -t], () => [outer, -t], () => [outer, t], (s) => [s.r, t],
+      ]), color));
+    },
+  },
   bolt: {
     name: 'Bolt', color: '#adb5bd', tip: 'Adds a bolt with a six-sided head.',
     settings: [
@@ -395,4 +592,50 @@ export const defaultsFor = (kind) => Object.fromEntries(PARTS[kind].settings.map
 
 export function makePart(kind, values, color = PARTS[kind].color) {
   return PARTS[kind].make({ ...defaultsFor(kind), ...values }, color);
+}
+
+/* ---------------------------------------------- how parts move and mesh */
+
+// The line a part turns about, in its own space (gears lie flat, so it is Y).
+const AXES = { wheel: [0, 0, 1], axle: [1, 0, 0], motor: [1, 0, 0] };
+const TURNERS = ['gear', 'compound', 'ring', 'pulley', 'wheel', 'flange', 'axle'];
+
+const settingsOf = (part) => ({ ...defaultsFor(part.kind), ...part.values });
+
+// Teeth rows (for meshing) or the rack's tooth line, all in the part's own space.
+export function gearInfo(part) {
+  const v = settingsOf(part);
+  if (part.kind === 'gear') return { rows: [{ teeth: v.teeth, y0: -v.thickness / 2, y1: v.thickness / 2 }] };
+  if (part.kind === 'compound') {
+    return { rows: [{ teeth: v.teeth, y0: -v.thickness, y1: 0.02 }, { teeth: v.small, y0: 0, y1: v.thickness }] };
+  }
+  if (part.kind === 'ring') return { rows: [{ teeth: v.teeth, y0: -v.thickness / 2, y1: v.thickness / 2, internal: true }] };
+  if (part.kind === 'rack') {
+    const pitch = Math.PI * GEAR_MODULE;
+    return {
+      rack: {
+        teeth: v.teeth, pitch, length: v.teeth * pitch, z0: -(0.25 * GEAR_MODULE + v.depth) / 2,
+        y0: -v.thickness / 2, y1: v.thickness / 2,
+      },
+    };
+  }
+  return null;
+}
+
+// Which way a part turns and how far along that line it reaches.
+export function rotorInfo(part) {
+  const v = settingsOf(part);
+  const axis = AXES[part.kind] ?? [0, 1, 0];
+  let lo = -0.2, hi = 0.2;
+  switch (part.kind) {
+    case 'gear': hi = v.thickness / 2 + (v.hub > 0.02 ? v.hub / 2 : 0); lo = -hi; break;
+    case 'compound': lo = -v.thickness; hi = v.thickness; break;
+    case 'ring': hi = v.thickness / 2; lo = -hi; break;
+    case 'pulley': case 'wheel': hi = v.thickness / 2; lo = -hi; break;
+    case 'flange': hi = v.thickness * 1.5; lo = -hi; break;
+    case 'axle': hi = v.length / 2; lo = -hi; break;
+    case 'motor': lo = v.size * 0.7 - 0.1 - v.shaft / 2; hi = v.size * 0.7 + v.shaft / 2; break;
+    default: return null;
+  }
+  return { axis, lo, hi, turns: TURNERS.includes(part.kind), shaft: part.kind === 'motor' };
 }

@@ -393,6 +393,23 @@ a { color: var(--cyan); }
 #toolOptions select { display: block; margin-top: 3px; }
 #roofColor { width: 40px; height: 24px; }
 
+/* ---------- Machines: HyperMotion, lift arrow, Dive In ---------- */
+.sticky { display: flex; align-items: center; gap: 7px; margin: 9px 2px 0; font-size: 11.5px; color: var(--muted); cursor: pointer; }
+.action.motion { color: #7fe7ff; }
+#motionPanel { position: absolute; z-index: 6; left: 12px; bottom: 52px; width: 236px; padding: 11px; border: 1px solid rgba(62, 230, 255, .55); border-radius: 12px; background: rgba(13, 19, 32, .94); box-shadow: 0 0 24px rgba(62, 230, 255, .12); }
+#motionPanel h4 { margin: 0 0 8px; font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--cyan); }
+#motionPanel .field, #motionPanel .check { margin: 8px 0; }
+#motionPanel .note.bad { color: #ff7b8c; }
+.lift { position: absolute; z-index: 5; display: grid; place-items: center; width: 30px; height: 30px; margin: -15px 0 0 -15px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: #f27cc6; color: #1b0b19; box-shadow: 0 0 12px rgba(242, 124, 198, .8); cursor: ns-resize; touch-action: none; }
+.lift svg { width: 18px; height: 18px; }
+.lift:hover { background: #ff9ad8; }
+#crosshair { position: absolute; z-index: 4; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none; }
+#crosshair::before, #crosshair::after { content: ''; position: absolute; background: rgba(255, 255, 255, .85); box-shadow: 0 0 3px #000; }
+#crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+#crosshair::after { top: 8px; left: 0; height: 2px; width: 18px; }
+#walkExit { position: absolute; z-index: 6; top: 14px; right: 14px; }
+.walking #tools .tool:not([data-tool="move"]) { opacity: .45; }
+
 /* ---------- People and unsaved work ---------- */
 #skins { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; margin-top: 5px; }
 #skins .swatch.chosen { outline: 2px solid var(--cyan); outline-offset: 2px; }
