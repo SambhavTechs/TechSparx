@@ -485,6 +485,12 @@
         </div>
       </form>
 
+      <div id="socialBox" hidden>
+        <p class="or"><span>or</span></p>
+        <div id="socialButtons"></div>
+        <p class="note">Signing in with one of these makes a made-up username for you. TechSparx never sees your name or email.</p>
+      </div>
+
       <div id="codeStep" hidden>
         <p>If you forget your password, this code is the only way back in. Write it down. It is shown once.</p>
         <p id="recoveryCode"></p>
@@ -494,7 +500,12 @@
       <div id="signedIn" hidden>
         <button class="btn wide accent" id="myProjectsBtn"><i data-icon="folder"></i><span>My Projects</span></button>
         <button class="btn wide" id="signOutBtn"><span>Sign out</span></button>
-        <details>
+        <details id="linkBox" hidden>
+          <summary>Linked sign-ins</summary>
+          <p class="note">Link Google, GitHub or Microsoft to sign in with one click next time.</p>
+          <div id="linkList"></div>
+        </details>
+        <details id="passwordBox">
           <summary>Change password</summary>
           <form id="passwordForm">
             <label>Current password <input type="password" id="oldPassword" required autocomplete="current-password"></label>
@@ -506,7 +517,7 @@
         <details>
           <summary>Delete this account</summary>
           <p class="note">This also deletes its saved projects. It cannot be undone.</p>
-          <label>Type your password to confirm <input type="password" id="deletePassword" autocomplete="off"></label>
+          <label id="deletePasswordRow">Type your password to confirm <input type="password" id="deletePassword" autocomplete="off"></label>
           <button type="button" class="btn wide danger" id="deleteAccountBtn"><span>Delete account and projects</span></button>
         </details>
       </div>

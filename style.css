@@ -487,3 +487,10 @@ body.blueprint #measure, body.blueprint #handPanel { background: rgba(255, 255, 
 body.blueprint #wireColors .swatch { border-color: rgba(18, 48, 90, .35); }
 body.blueprint #circuitRun.running { color: #fff; }
 body.blueprint .tool.active, body.blueprint .choice.active { border-color: rgba(31, 111, 235, .55); }
+/* "Continue with ..." sign-in */
+#socialBox { margin-top: 4px; }
+.or { display: flex; align-items: center; gap: 10px; margin: 12px 0 10px; color: var(--muted, #8a97ab); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: currentColor; opacity: .3; }
+#socialButtons { display: grid; gap: 8px; }
+.btn.social { justify-content: center; }
+.link-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }

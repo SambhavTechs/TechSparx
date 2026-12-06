@@ -426,6 +426,96 @@ export function initAccounts(app) {
     $('#forgotLink').hidden = mode !== 'signin';
     $('#backLink').hidden = mode !== 'recover';
     message('#authMessage', '');
+    drawSocial();
+  }
+
+  /* ------------------------------------------- Google / GitHub / Microsoft */
+
+  let services = [];            // buttons the server has been set up for
+  let linked = [];              // services linked to the signed-in account
+  let socialBusy = false;
+
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const hex32 = () => [...random(16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+  function drawSocial() {
+    const signingIn = ['signin', 'create'].includes(mode);
+    $('#socialBox').hidden = !(signingIn && services.length);
+    $('#socialButtons').replaceChildren(...services.map((s) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn wide social', textContent: `Continue with ${s.label}` });
+      b.addEventListener('click', () => useService(s));
+      return b;
+    }));
+    const account = mode === 'account';
+    $('#linkBox').hidden = !(account && services.length);
+    $('#passwordBox').hidden = user?.hasPassword === false;
+    $('#deletePasswordRow').hidden = user?.hasPassword === false;
+    $('#linkList').replaceChildren(...services.map((s) => {
+      const row = Object.assign(document.createElement('div'), { className: 'link-row' });
+      const on = linked.includes(s.id);
+      const name = Object.assign(document.createElement('span'), { textContent: `${s.label}${on ? ' (linked)' : ''}` });
+      const b = Object.assign(document.createElement('button'), {
+        type: 'button', className: on ? 'btn' : 'btn accent', textContent: on ? 'Unlink' : 'Link',
+      });
+      b.addEventListener('click', () => (on ? unlinkService(s) : useService(s)));
+      row.append(name, b);
+      return row;
+    }));
+  }
+
+  // The sign-in happens in a small pop-up so your unsaved work stays put.
+  async function useService(service) {
+    if (socialBusy) return;
+    socialBusy = true;
+    const linking = !!user;
+    const popup = window.open('', 'techsparxSocial', 'width=520,height=700');
+    try {
+      if (!popup) throw new Error('Your browser blocked the pop-up. Allow pop-ups for this site and try again.');
+      message('#authMessage', `Waiting for ${service.label}...`, true);
+      const nonce = hex32();
+      const ticket = linking ? (await call('socialticket', { provider: service.id })).ticket : '';
+      popup.location = `${CLOUD}/social/start?${new URLSearchParams({ provider: service.id, nonce, ticket })}`;
+      let result = null;
+      for (let waited = 0; !result && waited < 5 * 60 * 1000; waited += 1500) {
+        await pause(1500);
+        const closed = popup.closed;
+        const r = await call('socialpoll', { nonce });
+        if (r.done) result = r;
+        else if (closed) throw new Error('Sign-in was cancelled.');
+      }
+      if (!result) throw new Error('That took too long. Please try again.');
+      popup.close();
+      if (result.error) throw new Error(result.error);
+      if (result.linked) {
+        linked = (await call('identities')).linked;
+        message('#authMessage', `${service.label} is linked.`, true);
+        drawSocial();
+      } else {
+        setUser({ key: result.key, display: result.display, token: result.token, hasPassword: result.hasPassword }, $('#remember').checked);
+        closeAccount();
+        app.toast(result.isNew ? `Welcome! Your username is ${result.display}` : `Signed in as ${result.display}`);
+      }
+    } catch (error) {
+      try { popup?.close(); } catch { /* already closed */ }
+      message('#authMessage', error?.name === 'Error' ? error.message : 'Sign-in did not work. Try again.');
+    } finally {
+      socialBusy = false;
+    }
+  }
+
+  async function unlinkService(service) {
+    try {
+      await call('unlink', { provider: service.id });
+      linked = linked.filter((id) => id !== service.id);
+      message('#authMessage', `${service.label} is unlinked.`, true);
+      drawSocial();
+    } catch (error) {
+      message('#authMessage', error.message);
+    }
+  }
+
+  if (CLOUD) {
+    call('providers').then((r) => { services = r.providers ?? []; drawSocial(); }).catch(() => {});
   }
 
   function openAccount() {
@@ -434,6 +524,9 @@ export function initAccounts(app) {
     $('#deletePassword').value = '';
     $$('#signedIn details').forEach((d) => { d.open = false; });
     show(user ? 'account' : 'signin');
+    if (user && CLOUD) {
+      call('identities').then((r) => { linked = r.linked; user.hasPassword = r.hasPassword; drawSocial(); }).catch(() => {});
+    }
     $('#auth').hidden = false;
     if (!user) $('#username').focus();
   }
@@ -491,7 +584,8 @@ export function initAccounts(app) {
     });
   });
   $('#deleteAccountBtn').addEventListener('click', () => attempt('#authMessage', async () => {
-    await accounts.remove(user.display, $('#deletePassword').value);
+    if (user.hasPassword === false) await call('remove');
+    else await accounts.remove(user.display, $('#deletePassword').value);
     setUser(null, false);
     closeAccount();
     app.toast('Account and its saved projects deleted');
@@ -639,7 +733,7 @@ export function initAccounts(app) {
 
   if (CLOUD) {
     $('#createNote').textContent += ' Your account is saved online, so it works on any computer.';
-    const where = [...document.querySelectorAll('#signedIn .note')].find((n) => /only in this browser/.test(n.textContent));
+    const where = [...document.querySelectorAll('#auth .note')].find((n) => /only in this browser/.test(n.textContent));
     if (where) where.textContent = 'Your account and projects are saved online. Sign in on any computer to find them.';
   }
 
@@ -652,7 +746,7 @@ export function initAccounts(app) {
     try {
       const old = JSON.parse(remembered);
       cloudToken = old.token;
-      call('me').then((me) => setUser({ ...old, key: me.key, display: me.display })).catch((error) => {
+      call('me').then((me) => setUser({ ...old, key: me.key, display: me.display, hasPassword: me.hasPassword })).catch((error) => {
         cloudToken = null;
         // Only forget the sign-in if the server said it ran out; a bad connection keeps it.
         if (/sign in/i.test(error.message)) { localStorage.removeItem(SESSION); sessionStorage.removeItem(SESSION); }

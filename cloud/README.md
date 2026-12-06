@@ -19,6 +19,24 @@ How it fits together: the website talks to a small Worker. Only the Worker knows
 
 The tables are created automatically the first time someone signs up.
 
+## Sign in with Google, GitHub or Microsoft (optional)
+
+Each service is separate: set up any one, two or all three. A "Continue with ..." button only appears for a service that has both of its secrets. Signed-out students get a made-up username (like `Maker4821`), and signed-in students can **link** a service to their existing account. The Worker keeps no name, email or picture, only the service's private ID number.
+
+Use this **callback address** below (replace the host with your Worker's address): `https://techsparx-api.sambhavc2013.workers.dev/social/callback/NAME`, where NAME is `google`, `github` or `microsoft`.
+
+For each service, add two **Secrets** in the Worker's **Settings → Variables and Secrets** (names in capitals), then **Deploy**:
+
+| Service | Create the app at | Secrets |
+|---|---|---|
+| Google | <https://console.cloud.google.com/apis/credentials> → *Create credentials* → *OAuth client ID* → *Web application*. Add the callback as an **Authorized redirect URI**. (First time: fill in the *OAuth consent screen*, type **External**.) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| GitHub | <https://github.com/settings/developers> → *OAuth Apps* → *New OAuth App*. Homepage: your site. **Authorization callback URL**: the callback. Then *Generate a new client secret*. | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` |
+| Microsoft | <https://entra.microsoft.com> → *App registrations* → *New registration*. Supported account types: **any organizational directory and personal Microsoft accounts**. Redirect URI type **Web** = the callback. Then *Certificates & secrets* → *New client secret* (copy the **Value**). The client ID is the *Application (client) ID*. | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` |
+
+Optional: add a secret `STATE_SECRET` (any long random text) to sign the sign-in links. Without it the Worker uses the database secret.
+
+Redeploy the Worker with the new `cloud/worker.js` first, since the buttons come from it. The new tables and columns are added automatically.
+
 ## Notes
 
 - Allowed websites: `https://sambhavtechs.github.io`, plus `localhost` and `127.0.0.1` for testing. To allow another site, add a plain variable `ALLOWED_ORIGINS` (comma separated) in the Worker settings.

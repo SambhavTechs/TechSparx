@@ -56,6 +56,12 @@ async function prepare(env) {
       id text PRIMARY KEY, owner text NOT NULL REFERENCES users(key) ON DELETE CASCADE,
       name text NOT NULL, saved bigint NOT NULL, thumbnail text NOT NULL, body text NOT NULL)` },
     { query: 'CREATE INDEX IF NOT EXISTS projects_owner ON projects (owner)' },
+    { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS has_password boolean NOT NULL DEFAULT true' },
+    { query: `CREATE TABLE IF NOT EXISTS identities (
+      provider text NOT NULL, subject text NOT NULL, owner text NOT NULL REFERENCES users(key) ON DELETE CASCADE,
+      created bigint NOT NULL, PRIMARY KEY (provider, subject))` },
+    { query: 'CREATE INDEX IF NOT EXISTS identities_owner ON identities (owner)' },
+    { query: 'CREATE TABLE IF NOT EXISTS social_results (nonce text PRIMARY KEY, outcome text NOT NULL, expires bigint NOT NULL)' },
   ]);
   ready = true;
 }
@@ -154,6 +160,152 @@ async function signedIn(request, env) {
   return { user: row, hash: await sha256(token) };
 }
 
+/* ------------------------------------------------------- "Continue with ..." */
+
+// Each service needs a client ID and secret (see cloud/README.md). Only the ones
+// that have both set as Worker secrets show up as buttons. The Worker keeps no
+// name, email or picture from them: only the service's own private ID number.
+const PROVIDERS = {
+  google: {
+    label: 'Google', scope: 'openid', extra: { prompt: 'select_account' },
+    auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token',
+    who: async (access) => (await getJson('https://openidconnect.googleapis.com/v1/userinfo', access)).sub,
+  },
+  github: {
+    label: 'GitHub', scope: '',
+    auth: 'https://github.com/login/oauth/authorize', token: 'https://github.com/login/oauth/access_token',
+    who: async (access) => (await getJson('https://api.github.com/user', access)).id,
+  },
+  microsoft: {
+    label: 'Microsoft', scope: 'openid', extra: { prompt: 'select_account' },
+    auth: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', token: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
+    who: async (access) => (await getJson('https://graph.microsoft.com/oidc/userinfo', access)).sub,
+  },
+};
+
+const configured = (env, id) => !!(env[`${id.toUpperCase()}_CLIENT_ID`] && env[`${id.toUpperCase()}_CLIENT_SECRET`]);
+
+async function getJson(url, access) {
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${access}`, Accept: 'application/json', 'User-Agent': 'TechSparx' } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Problem('That service would not say who you are.', 502);
+  return data;
+}
+
+// Signed notes (so nobody can forge a "link me to this account" request).
+async function hmac(env, text) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STATE_SECRET || env.DATABASE_URL || 'techsparx'),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text)));
+}
+const pack = async (env, data) => { const body = btoa(JSON.stringify(data)); return `${body}.${await hmac(env, body)}`; };
+async function unpack(env, text) {
+  const [body, sig] = String(text || '').split('.');
+  if (!body || !sig || !same(sig, await hmac(env, body))) throw new Problem('That sign-in link is not valid.', 400);
+  let data;
+  try { data = JSON.parse(atob(body)); } catch { throw new Problem('That sign-in link is not valid.', 400); }
+  if (!(data.exp > Date.now())) throw new Problem('That sign-in took too long. Please try again.', 400);
+  return data;
+}
+
+const page = (title, text) => new Response(
+  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TechSparx</title>
+<body style="font:18px system-ui,sans-serif;background:#0f1722;color:#e8eef8;display:grid;place-items:center;height:100vh;margin:0;text-align:center">
+<div><h1 style="margin:0 0 8px">${title}</h1><p>${text}</p></div><script>setTimeout(()=>window.close(),1200)</script>`,
+  { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } },
+);
+
+const finish = (env, nonce, outcome) => sql(env, {
+  query: `INSERT INTO social_results (nonce, outcome, expires) VALUES ($1,$2,$3)
+          ON CONFLICT (nonce) DO UPDATE SET outcome = $2, expires = $3`,
+  params: [nonce, JSON.stringify(outcome), Date.now() + 5 * 60 * 1000],
+});
+
+async function newSocialUser(env) {
+  for (let tries = 0; tries < 8; tries++) {
+    const display = `Maker${String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000))}`;
+    if (await findUser(env, display)) continue;
+    const a = await lock(randomHex(32)), b = await lock(randomHex(32));
+    await sql(env, {
+      query: 'INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, has_password) VALUES ($1,$2,$3,$4,$5,$6,$7,false)',
+      params: [display.toLowerCase(), display, a.salt, a.hash, b.salt, b.hash, Date.now()],
+    });
+    return { key: display.toLowerCase(), display };
+  }
+  throw new Problem('Could not make a username. Try again.', 500);
+}
+
+async function social(url, env) {
+  const [, , step, id] = url.pathname.split('/');
+  const provider = PROVIDERS[id || url.searchParams.get('provider')];
+  const name = id || url.searchParams.get('provider');
+  if (!provider || !configured(env, name)) return page('Not set up', 'This sign-in has not been turned on yet.');
+  const redirect = `${url.origin}/social/callback/${name}`;
+  const clientId = env[`${name.toUpperCase()}_CLIENT_ID`];
+
+  if (step === 'start') {
+    const nonce = url.searchParams.get('nonce') || '';
+    if (!/^[0-9a-f]{32}$/.test(nonce)) return page('Oops', 'That sign-in link is not valid.');
+    let owner = null;
+    const ticket = url.searchParams.get('ticket');
+    if (ticket) {
+      const note = await unpack(env, ticket);
+      if (note.provider !== name) throw new Problem('That sign-in link is not valid.', 400);
+      owner = note.owner;
+    }
+    const state = await pack(env, { p: name, nonce, owner, exp: Date.now() + 10 * 60 * 1000 });
+    const params = new URLSearchParams({
+      client_id: clientId, redirect_uri: redirect, response_type: 'code', state, ...(provider.scope ? { scope: provider.scope } : {}), ...provider.extra,
+    });
+    return Response.redirect(`${provider.auth}?${params}`, 302);
+  }
+
+  // step === 'callback'
+  const note = await unpack(env, url.searchParams.get('state'));
+  if (note.p !== name) throw new Problem('That sign-in link is not valid.', 400);
+  const fail = async (message) => { await finish(env, note.nonce, { error: message }); return page('Not signed in', message); };
+  const code = url.searchParams.get('code');
+  if (!code) return fail(`${provider.label} did not sign you in.`);
+  try {
+    const exchange = await fetch(provider.token, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', 'User-Agent': 'TechSparx' },
+      body: new URLSearchParams({
+        client_id: clientId, client_secret: env[`${name.toUpperCase()}_CLIENT_SECRET`], code, redirect_uri: redirect, grant_type: 'authorization_code',
+      }),
+    });
+    const tokens = await exchange.json().catch(() => ({}));
+    if (!tokens.access_token) return fail(`${provider.label} would not sign you in.`);
+    const subject = String(await provider.who(tokens.access_token));
+    if (!subject || subject === 'undefined') return fail(`${provider.label} would not say who you are.`);
+
+    const [found] = await sql(env, { query: 'SELECT owner FROM identities WHERE provider = $1 AND subject = $2', params: [name, subject] });
+    if (note.owner) {
+      if (found && found.owner !== note.owner) return fail(`That ${provider.label} account is already linked to a different TechSparx account.`);
+      if (!found) {
+        await sql(env, { query: 'INSERT INTO identities (provider, subject, owner, created) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', params: [name, subject, note.owner, Date.now()] });
+      }
+      await finish(env, note.nonce, { linked: name });
+      return page('Linked!', `${provider.label} is now linked. You can close this window.`);
+    }
+
+    let user, isNew = false;
+    if (found) [user] = await sql(env, { query: 'SELECT * FROM users WHERE key = $1', params: [found.owner] });
+    if (!user) {
+      user = await newSocialUser(env);
+      isNew = true;
+      await sql(env, { query: 'INSERT INTO identities (provider, subject, owner, created) VALUES ($1,$2,$3,$4)', params: [name, subject, user.key, Date.now()] });
+    }
+    await finish(env, note.nonce, {
+      key: user.key, display: user.display, token: await newSession(env, user.key), isNew, hasPassword: user.has_password !== false && !isNew,
+    });
+    return page('Signed in!', 'You can close this window and go back to TechSparx.');
+  } catch (error) {
+    if (!(error instanceof Problem)) console.error(error);
+    return fail(error instanceof Problem ? error.message : 'Something went wrong. Please try again.');
+  }
+}
+
 /* -------------------------------------------------------------------- routes */
 
 const ROUTES = {
@@ -191,7 +343,45 @@ const ROUTES = {
 
   async me(body, env, request) {
     const { user } = await signedIn(request, env);
-    return { key: user.key, display: user.display };
+    return { key: user.key, display: user.display, hasPassword: user.has_password !== false };
+  },
+
+  // Which "Continue with ..." buttons this server has been set up for.
+  async providers(body, env) {
+    return { providers: Object.entries(PROVIDERS).filter(([id]) => configured(env, id)).map(([id, p]) => ({ id, label: p.label })) };
+  },
+
+  async identities(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const rows = await sql(env, { query: 'SELECT provider FROM identities WHERE owner = $1', params: [user.key] });
+    return { linked: rows.map((r) => r.provider), hasPassword: user.has_password !== false };
+  },
+
+  // A short-lived signed note that says "this pop-up is linking to that account".
+  async socialticket(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const provider = need(body, 'provider');
+    if (!PROVIDERS[provider] || !configured(env, provider)) throw new Problem('That sign-in is not set up.', 404);
+    return { ticket: await pack(env, { owner: user.key, provider, exp: Date.now() + 5 * 60 * 1000 }) };
+  },
+
+  async unlink(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const provider = need(body, 'provider');
+    const rows = await sql(env, { query: 'SELECT provider FROM identities WHERE owner = $1', params: [user.key] });
+    if (!rows.some((r) => r.provider === provider)) return {};
+    if (user.has_password === false && rows.length < 2) {
+      throw new Problem('This is the only way into this account. Link another sign-in first.', 400);
+    }
+    await sql(env, { query: 'DELETE FROM identities WHERE owner = $1 AND provider = $2', params: [user.key, provider] });
+    return {};
+  },
+
+  // The website asks "is the pop-up finished?" with a secret it made itself.
+  async socialpoll(body, env) {
+    const nonce = need(body, 'nonce', /^[0-9a-f]{32}$/);
+    const [row] = await sql(env, { query: 'DELETE FROM social_results WHERE nonce = $1 AND expires > $2 RETURNING outcome', params: [nonce, Date.now()] });
+    return row ? { done: true, ...JSON.parse(row.outcome) } : { done: false };
   },
 
   async signout(body, env, request) {
@@ -213,7 +403,7 @@ const ROUTES = {
 
   async remove(body, env, request) {
     const { user } = await signedIn(request, env);
-    await check(env, user, need(body, 'proof', PROOF));
+    if (user.has_password !== false) await check(env, user, need(body, 'proof', PROOF));
     await sql(env, { query: 'DELETE FROM users WHERE key = $1', params: [user.key] });
     return {};
   },
@@ -267,6 +457,17 @@ const ROUTES = {
 
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+    // The pop-up pages are opened by the browser itself, so they carry no Origin.
+    if (request.method === 'GET' && url.pathname.startsWith('/social/')) {
+      try {
+        await prepare(env);
+        return await social(url, env);
+      } catch (error) {
+        if (!(error instanceof Problem)) console.error(error);
+        return page('Oops', error instanceof Problem ? error.message : 'Something went wrong. Please try again.');
+      }
+    }
     const origin = allowedOrigin(request, env);
     if (request.method === 'OPTIONS') return reply({}, 204, origin);
     if (!origin) return reply({ message: 'This website is not allowed to use this server.' }, 403, null);
