@@ -78,6 +78,20 @@ Also useful: **Repeat** (copies in a row or circle, handy for bolt holes), **Exa
 
 Changing part settings or resizing a container rebuilds it. After sculpting or cutting, a part keeps its shape but loses its settings, and a group can no longer be ungrouped.
 
+## Circuits and physical computing
+
+Open the **Parts** tab for the **Electronics and Circuits** section, then press **Circuit** on the tool bar.
+
+- **Parts:** Battery, Resistor (with real color bands), LED (any color), Diode, Light Bulb, Switch, Push Button, Potentiometer, Light Sensor, Breadboard and an Arduino Board. The Motor also has two contacts.
+- **Joining things:** legs dropped near a breadboard snap into its holes (holes in a column are joined, like the real thing). Or press **Wire**, click one leg or pin, then another. Click a wire to remove it. Pick a wire color first.
+- **Run:** press **Run**. A small solver finds the voltage everywhere, so LEDs and bulbs glow by the right amount and blue dots show the current flowing. Click a switch or hold a push button while it runs. Drag a potentiometer knob sideways, or a light sensor up and down.
+- **Real mistakes:** an LED with no resistor burns out, and a wire straight across a battery shows a short circuit warning.
+- **Arduino:** pick the board and write rules without code, such as "Pin 13 blinks every 1 s", "Pin 9 fades", or "Pin 11 copies pin 12" (a button turning an LED on).
+- **Motors and HyperMotion:** wire a battery, a switch and a Motor, and the machine on its shaft starts turning when the circuit runs. Drag any joined gear by hand to turn the whole machine, then let go and it keeps spinning.
+
+## Blueprint view
+
+The **2D** button on the right switches to a flat, light Blueprint plan for wiring and layout. Every part gets an ink outline and a value label. Press it again for the 3D view.
 ## People
 
 The **People** tab has a person, a person in a dress, a child, a student, a builder and a scientist. Click one, then change **Pose** (standing, walking, running, waving, cheering, pointing, arms out, sitting), **Hair**, and the skin, hair and clothes colors in the side panel. A swatch under **Color** paints the whole figure, like a statue. After sculpting or cutting, a figure keeps its shape but loses these settings.
@@ -170,7 +184,10 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `machine.js` | Machine parts |
 | `combine.js` | Holes, grouping, placing, part settings |
 | `build.js` | Build tool |
-| `motion.js` | HyperMotion (running machines) and the lift arrow |
+| `motion.js` | HyperMotion (running machines), hand crank and the lift arrow |
+| `electronics.js` | Electronic parts and their terminals |
+| `circuit.js` | Wires, circuit solver, glow and Arduino rules |
+| `look.js` | Glossy finish, reflections and the Blueprint view |
 | `walk.js` | Dive In (walk inside a room) |
 | `house.js` | Roofs, doors and windows |
 | `people.js` | Human figures |

@@ -100,6 +100,7 @@
         <span class="divider"></span>
         <button class="action motion" id="motionBtn" data-tip="HyperMotion: make your machine run. Gears turn each other at the right speed."><i data-icon="motion"></i>Motion</button>
         <button class="action motion" id="diveBtn" data-tip="Step inside your room or container and look around at eye level."><i data-icon="dive"></i>Dive In</button>
+        <button class="action motion" id="circuitBtn" data-tip="Circuits: wire up batteries, LEDs, switches and an Arduino, then press Run to power them."><i data-icon="circuit"></i>Circuit</button>
       </nav>
 
       <div id="handPanel" hidden>
@@ -117,6 +118,7 @@
         <label class="field" data-tip="How fast the first gear turns.">Speed <output id="motionSpeedOut"></output>
           <input type="range" id="motionSpeed" min="5" max="120" step="1" value="30" aria-label="Speed"></label>
         <label class="check"><input type="checkbox" id="motionLinks" checked> Show connections</label>
+        <label class="check" data-tip="Drag any gear that is joined to others and the whole machine turns, like a hand crank."><input type="checkbox" id="motionHand" checked> Drag a gear to turn the machine</label>
         <p class="note" id="motionInfo" role="status"></p>
         <div class="seg">
           <button class="btn" id="motionStop" data-tip="Puts every part back where it was." hidden><span>Back to start</span></button>
@@ -124,6 +126,22 @@
         </div>
       </div>
       <button id="liftHandle" class="lift" hidden aria-label="Lift" data-tip="Drag up or down to lift this part into the air. The mouse wheel does it while you drag."><i data-icon="up"></i></button>
+      <div id="circuitPanel" hidden>
+        <h4>Circuit</h4>
+        <div class="seg">
+          <button class="btn primary" id="circuitRun" data-tip="Powers up the circuit. LEDs glow, motors turn, and mistakes show up for real."><i data-icon="motion"></i><span>Run</span></button>
+          <button class="btn" id="wireBtn" data-tip="Click one leg or pin, then another, to join them with a wire. Click a wire to remove it."><i data-icon="circuit"></i><span>Wire</span></button>
+        </div>
+        <div class="field">Wire color<div id="wireColors" class="swatches"></div></div>
+        <label class="check"><input type="checkbox" id="flowToggle" checked> Show current flow</label>
+        <div id="boardEditor" hidden>
+          <h5>Arduino program</h5>
+          <div id="boardRules"></div>
+          <button class="btn wide" id="addRule" type="button"><span>Add a rule</span></button>
+        </div>
+        <p class="note" id="circuitInfo" role="status"></p>
+        <button class="btn wide" id="circuitClose"><span>Close</span></button>
+      </div>
       <div id="crosshair" hidden></div>
       <button class="btn" id="walkExit" hidden><i data-icon="close"></i><span>Leave the room</span></button>
 
@@ -135,6 +153,7 @@
         <button data-view="in" aria-label="Zoom in" data-tip="Zooms in closer."><i data-icon="plus"></i></button>
         <button data-view="out" aria-label="Zoom out" data-tip="Zooms out farther."><i data-icon="minus"></i></button>
         <button data-view="home" aria-label="Reset view" data-tip="Puts the view back to where it started."><i data-icon="home"></i></button>
+        <button id="blueprintBtn" aria-label="Blueprint view" data-tip="Switch between the 3D view and a flat light Blueprint plan, great for wiring."><b>2D</b></button>
       </div>
 
       <div id="toolOptions">

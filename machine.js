@@ -583,7 +583,9 @@ export const PARTS = {
       const tabShape = polygon([[-s * 0.25, -s * 0.85], [s * 0.25, -s * 0.85], [s * 0.25, s * 0.85], [-s * 0.25, s * 0.85]]);
       for (const z of [-1, 1]) tabShape.holes.push(circle(0, z * s * 0.68, s * 0.09, 24));
       const tabs = standardize(slab(tabShape, s * 0.14).translate(0, -s * 0.43, 0), '#6c757d');
-      return tidy(fuse([body, collar, rod, tabs]));
+      // two small contacts on the back, where wires from a circuit connect
+      const lugs = [-1, 1].map((z) => standardize(box(s * 0.16, s * 0.1, s * 0.12).translate(-s * 0.78, 0, z * s * 0.25), '#d9b24c'));
+      return tidy(fuse([body, collar, rod, tabs, ...lugs]));
     },
   },
 };
@@ -639,3 +641,5 @@ export function rotorInfo(part) {
   }
   return { axis, lo, hi, turns: TURNERS.includes(part.kind), shaft: part.kind === 'motor' };
 }
+// Small building blocks that other part files (such as electronics) reuse.
+export { circle, polygon, slab, roundedRect, spun, cappedTube, plain, setting };

@@ -438,3 +438,52 @@ a { color: var(--cyan); }
   aside { overflow: visible; border: 0; }
   .tips { grid-template-columns: 1fr; }
 }
+
+
+/* ============================================================ circuits */
+
+#circuitPanel { position: absolute; z-index: 6; right: 56px; bottom: 52px; width: 262px; max-height: calc(100% - 140px); overflow: auto; padding: 11px; border: 1px solid rgba(255, 79, 163, .55); border-radius: 12px; background: rgba(13, 19, 32, .94); box-shadow: 0 0 24px rgba(255, 79, 163, .12); }
+#circuitPanel h4 { margin: 0 0 8px; font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: #ff7cc0; }
+#circuitPanel h5 { margin: 10px 0 6px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+#circuitPanel .field, #circuitPanel .check { margin: 8px 0; }
+#circuitPanel .note { margin: 8px 0; }
+#circuitPanel .note.bad { color: #ff7b8c; }
+#circuitRun.running { background: linear-gradient(135deg, #ff5c7a, #ff9a5c); }
+#wireBtn.active { border-color: #ff4fa3; color: #ff9ad0; box-shadow: 0 0 12px rgba(255, 79, 163, .35); }
+#wireColors { display: flex; gap: 6px; margin-top: 6px; }
+#wireColors .swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .25); cursor: pointer; padding: 0; }
+#wireColors .swatch.on { border-color: #fff; box-shadow: 0 0 0 2px #ff4fa3; }
+#boardRules { display: grid; gap: 6px; margin-bottom: 6px; }
+.rule { display: grid; grid-template-columns: 62px 1fr 48px 22px; gap: 4px; align-items: center; }
+.rule select, .rule input { min-width: 0; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--text); font-size: 12px; }
+.rule input[hidden] { display: none; }
+.rule .link { padding: 0; }
+body.wiring #viewport canvas { cursor: crosshair; }
+#termTip { position: absolute; z-index: 7; padding: 3px 8px; border-radius: 6px; background: rgba(8, 12, 20, .92); border: 1px solid #ff4fa3; color: #ffd6ec; font-size: 12px; pointer-events: none; white-space: nowrap; }
+#blueprintBtn b { font: 700 12px var(--head); letter-spacing: .04em; }
+#blueprintBtn.active { background: var(--cyan-soft); color: var(--cyan); }
+
+/* ===================================================== blueprint theme */
+
+body.blueprint {
+  --bg: #e9f1fc; --panel: #ffffff; --raised: #f1f6fd; --line: #bfd2ec; --text: #12305a; --muted: #5a76a0;
+  --cyan: #1f6feb; --cyan-soft: rgba(31, 111, 235, .12); --red: #d6204a;
+}
+body.blueprint #stage { background: linear-gradient(180deg, #f4f8ff, #e3edfb); }
+body.blueprint #topbar, body.blueprint aside, body.blueprint #tools, body.blueprint .options, body.blueprint #viewButtons { box-shadow: 0 1px 8px rgba(30, 80, 160, .12); }
+body.blueprint #motionPanel, body.blueprint #circuitPanel, body.blueprint #termTip { background: rgba(255, 255, 255, .96); color: #12305a; }
+body.blueprint #motionPanel h4 { color: #1f6feb; }
+body.blueprint #circuitPanel h4 { color: #c2185b; }
+body.blueprint .action.motion { color: #1f6feb; }
+.plan-label { position: absolute; z-index: 3; transform: translateX(-50%); padding: 1px 6px; border-radius: 4px; background: rgba(255, 255, 255, .88); border: 1px solid #1d4f9f; color: #1d4f9f; font: 600 11px var(--body); pointer-events: none; white-space: nowrap; }
+#motionPanel label.check, #circuitPanel label.check { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+#motionPanel label.check input, #circuitPanel label.check input { flex: none; }
+
+body.blueprint #tools, body.blueprint .options, body.blueprint #viewButtons { background: rgba(255, 255, 255, .92); box-shadow: 0 4px 16px rgba(30, 80, 160, .16); }
+body.blueprint .item { background: linear-gradient(180deg, #ffffff, #e8f0fb); }
+body.blueprint #toast, body.blueprint #busy { background: rgba(255, 255, 255, .97); color: #12305a; }
+body.blueprint #hint { background: rgba(255, 255, 255, .85); color: #12305a; }
+body.blueprint #measure, body.blueprint #handPanel { background: rgba(255, 255, 255, .95); color: #12305a; }
+body.blueprint #wireColors .swatch { border-color: rgba(18, 48, 90, .35); }
+body.blueprint #circuitRun.running { color: #fff; }
+body.blueprint .tool.active, body.blueprint .choice.active { border-color: rgba(31, 111, 235, .55); }

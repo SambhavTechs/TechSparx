@@ -22,6 +22,8 @@ import { initVision } from './vision.js';
 import { initHouse } from './house.js';
 import { initMotion } from './motion.js';
 import { initWalk } from './walk.js';
+import { initCircuit } from './circuit.js';
+import { initLook, giveFinish } from './look.js';
 import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
 import { initAccounts } from './accounts.js';
 
@@ -43,6 +45,7 @@ const ICONS = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
   undo: '<path d="M9 5 4 10l5 5"/><path d="M4 10h10a6 6 0 0 1 0 12h-3"/>',
   motion: '<circle cx="12" cy="12" r="9"/><path d="M10 8.500 16 12l-6 3.500z"/>',
+  circuit: '<path d="M3 12h4l2-5 3 10 2-5h7"/>',
   dive: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   redo: '<path d="m15 5 5 5-5 5"/><path d="M20 10H10a6 6 0 0 0 0 12h3"/>',
   reset: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>',
@@ -132,8 +135,8 @@ controls.maxPolarAngle = Math.PI * 0.49;
 controls.autoRotateSpeed = 1.6;
 controls.update();
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x59627a, 1.7));
-const sun = new THREE.DirectionalLight(0xffffff, 1.7);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x59627a, 0.8));
+const sun = new THREE.DirectionalLight(0xffffff, 2.3);
 sun.position.set(6, 14, 8);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -218,7 +221,7 @@ const app = {
 
 // The wiggle effect runs on the graphics card, so the real shape never changes.
 function makeMaterial() {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.08 });
+  const material = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.08, clearcoat: 0.7, clearcoatRoughness: 0.14 });
   const uniforms = {
     uMode: { value: 0 }, uTime: { value: 0 }, uEnergy: { value: 0 },
     uOffset: { value: new THREE.Vector3() }, uCenter: { value: new THREE.Vector3() }, uHalf: { value: new THREE.Vector3(1, 1, 1) },
@@ -252,6 +255,7 @@ function makeMaterial() {
 }
 
 function applyLook(obj) {
+  giveFinish(obj);
   const hole = !!obj.userData.hole;
   const opacity = hole ? 0.45 : (obj.userData.opacity ?? 1);
   const material = obj.material;
@@ -1001,16 +1005,18 @@ function buildLibrary() {
     }
   }
   const partsGrid = section('parts', 'Machine Parts');
+  const electronicsGrid = section('electronics', 'Electronics and Circuits');
   for (const [kind, spec] of Object.entries(PARTS)) {
     const geometry = makePart(kind, {});
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 });
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: spec.group === 'electronics' ? 0.05 : 0.3 });
     const image = thumbnail(new THREE.Mesh(geometry, material));
     geometry.dispose();
     material.dispose();
-    partsGrid.append(libraryButton({ name: spec.name, image, tip: spec.tip },
+    (spec.group === 'electronics' ? electronicsGrid : partsGrid).append(libraryButton({ name: spec.name, image, tip: spec.tip },
       () => spawn(makePart(kind, {}), spec.name, { part: { kind, values: defaultsFor(kind), color: spec.color } })));
   }
   $('#partsSection').hidden = true;
+  $('#electronicsSection').hidden = true;
   const peopleGrid = section('people', 'People');
   for (const [kind, spec] of Object.entries(PEOPLE)) {
     const geometry = makePerson({ kind }, true);
@@ -1145,13 +1151,13 @@ function updateNoMatch() {
 
 function filterLibrary() {
   const query = $('#search').value.trim().toLowerCase();
-  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'parts', 'people', 'local']) {
+  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'parts', 'electronics', 'people', 'local']) {
     let shown = 0;
     for (const button of $$(`#${id}Grid .item`)) {
       button.hidden = !button.dataset.search.includes(query);
       if (!button.hidden) shown++;
     }
-    $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== (['parts', 'people'].includes(id) ? id : 'shapes'));
+    $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== ({ parts: 'parts', electronics: 'parts', people: 'people' }[id] ?? 'shapes'));
   }
   updateNoMatch();
 }
@@ -2486,6 +2492,15 @@ function recolor(obj, color) {
     obj.geometry = paintedGeometry = obj.geometry.clone();
     if (data) sculptCache.set(paintedGeometry, { ...data, colors: data.colors.slice() });
   }
+  const spec = obj.userData.part && PARTS[obj.userData.part.kind];
+  if (spec?.tinted) {            // multi-colored parts only change their own tint
+    const fresh = makePart(obj.userData.part.kind, obj.userData.part.values, `#${c.getHexString()}`);
+    obj.geometry.attributes.color.array.set(fresh.attributes.color.array);
+    obj.geometry.attributes.color.needsUpdate = true;
+    fresh.dispose();
+    obj.userData.part = { ...obj.userData.part, color: `#${c.getHexString()}` };
+    return;
+  }
   const data = sculptCache.get(obj.geometry);
   if (data) for (let i = 0; i < data.colors.length; i += 3) c.toArray(data.colors, i);
   paintGeometry(obj.geometry, c);
@@ -2554,6 +2569,7 @@ function putOnTop() {
 function duplicate(source) {
   const { id, supportId, anchor, anchorNormal, fit, ...data } = structuredClone(source.userData);
   data.link = null;
+  data.wires = null;
   const obj = addObject(source.geometry, data.name, data);
   obj.parts = source.parts;
   obj.position.copy(source.position);
@@ -3003,7 +3019,7 @@ function resize() {
 new ResizeObserver(resize).observe(viewport);
 
 Object.assign(app, {
-  pushUndo, snapshot, addObject, applyLook, select, highlight, byId, colorOf, spawn, duplicate, clearWorld,
+  floor, grid, sun, pushUndo, snapshot, addObject, applyLook, select, highlight, byId, colorOf, spawn, duplicate, clearWorld,
   place, dropDown, attach, followSupport, keepAboveFloor, worldBox, setRotation, reshape, replaceGeometry,
   currentSize, surfaceNormal, axisPair, aim, pick, working, toast, updateToolUI, refreshInspector,
   startWindow, finishWindow, fitPane, freeGaps, gapInWorld, newestFreeGap, saveFile, sceneThumbnail, press, moveAt,
@@ -3045,8 +3061,10 @@ initCombine(app);
 initPeople(app);
 initBuild(app);
 initHouse(app);
+initLook(app);
 initMotion(app);
 initWalk(app);
+initCircuit(app);
 initVision(app);
 initAccounts(app);
 rememberToolDefaults();

@@ -110,7 +110,7 @@ export function initMotion(app) {
   const find = (parent, i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
 
   // Works out what turns what. Speeds are for a driver turning at 1 radian a second.
-  function analyse() {
+  function analyse(grab = null) {
     const parts = collect();
     const turners = parts.map((p, i) => (p.rotor ? i : -1)).filter((i) => i >= 0);
     const parent = parts.map((_, i) => i);
@@ -138,9 +138,13 @@ export function initMotion(app) {
 
     // Who drives: any motor shaft, or else the part you picked.
     const drivers = [];
-    for (const i of turners) if (parts[i].rotor.shaft) drivers.push({ root: find(parent, i), axis: parts[i].axis.clone(), motor: parts[i].obj });
+    if (!grab) for (const i of turners) if (parts[i].rotor.shaft) drivers.push({ root: find(parent, i), axis: parts[i].axis.clone(), motor: parts[i].obj });
     let driven = 'motor';
-    if (!drivers.length) {
+    const grabbed = grab ? parts.findIndex((p) => p.obj === grab && p.rotor?.turns) : -1;
+    if (grabbed >= 0) {
+      drivers.push({ root: find(parent, grabbed), axis: parts[grabbed].axis.clone(), motor: null });
+      driven = 'hand';
+    } else if (!drivers.length) {
       const picked = parts.findIndex((p) => p.obj === state.selected && p.rotor?.turns);
       if (picked >= 0) { drivers.push({ root: find(parent, picked), axis: parts[picked].axis.clone(), motor: null }); driven = 'hand'; }
       else driven = 'none';
@@ -186,7 +190,7 @@ export function initMotion(app) {
     });
     const slides = new Map();
     slide.forEach((v, i) => slides.set(parts[i].obj, { v, frame: rackFrame(parts[i]), limit: Math.max(0.5, parts[i].gear.rack.length * parts[i].obj.scale.x / 2 - 0.4) }));
-    return { parts, edges, shafts, racks, spins, slides, jam, driven, drivers };
+    return { parts, edges, shafts, racks, spins, slides, jam, driven, drivers, grabbed: grabbed >= 0 ? parts[grabbed] : null };
   }
 
   /* --------------------------------------------------------- the panel */
@@ -297,22 +301,24 @@ export function initMotion(app) {
   $('#motionLinks').addEventListener('change', () => { links.visible = open && $('#motionLinks').checked; });
   $('#motionSpeed').addEventListener('input', () => { $('#motionSpeedOut').textContent = `${rpm()} turns a minute`; });
   $('#motionSpeedOut').textContent = `${rpm()} turns a minute`;
-  app.closers.push(() => toggle(false));
+  app.closers.push(() => { finishCrank(); toggle(false); });
 
   // Touching the model, or pressing a key, stops the machine and puts the parts back first.
   window.addEventListener('pointerdown', (event) => {
-    if (!active || event.target.closest?.('#motionPanel, #viewButtons')) return;
+    if (!active || event.target.closest?.('#motionPanel, #viewButtons, #circuitPanel')) return;
+    if (app.circuit?.interactive?.(event)) return;
     if (event.target === app.renderer.domElement && !app.pick(event)) return;
     end();
   }, true);
   window.addEventListener('keydown', (event) => {
-    if (!active || event.target.closest?.('#motionPanel') || ['Shift', 'Control', 'Alt', 'Meta', 'Escape'].includes(event.key)) return;
+    if (!active || event.target.closest?.('#motionPanel, #circuitPanel') || ['Shift', 'Control', 'Alt', 'Meta', 'Escape'].includes(event.key)) return;
     end();
   }, true);
 
   app.frameHooks.push((dt) => {
     if (running) {
-      const factor = radians() * sign * bounce;
+      const drive = app.circuit?.motorDrive?.();
+      const factor = radians() * sign * bounce * (drive ?? 1);
       for (const [obj, { spin, axis }] of graph.spins) {
         const angle = turned.get(obj) + spin * factor * dt;
         turned.set(obj, angle);
@@ -329,10 +335,102 @@ export function initMotion(app) {
         obj.position.copy(base.get(obj).position).addScaledVector(frame.x, distance);
         obj.updateMatrixWorld();
       }
-    } else if (open && !active && !app.gestureType?.()) {
+    } else if (open && !active && !crank && !app.gestureType?.()) {
       scanned += dt;
       if (scanned > 0.5) { scanned = 0; refresh(); }
     }
+  });
+
+  /* ------------------------------------------------- turn it by hand */
+
+  // Drag any gear or wheel that is joined to others and the whole machine turns with it.
+  let crank = null;
+
+  function applyCrank(c) {
+    const theta = c.theta;
+    for (const [obj, { spin, axis }] of c.graph.spins) {
+      obj.quaternion.copy(c.base.get(obj).quaternion).premultiply(new THREE.Quaternion().setFromAxisAngle(axis, spin * theta));
+      obj.updateMatrixWorld();
+    }
+    for (const [obj, { v, frame }] of c.graph.slides) {
+      obj.position.copy(c.base.get(obj).position).addScaledVector(frame.x, v * theta);
+      obj.updateMatrixWorld();
+    }
+  }
+
+  function finishCrank() {
+    if (!crank) return;
+    const done = crank;
+    crank = null;
+    if (done.moved) { app.pushUndo(done.before); app.refreshInspector(); }
+    refresh();
+  }
+
+  window.addEventListener('pointerdown', (event) => {
+    if (crank) finishCrank();
+    if (!open || active || event.button !== 0 || !$('#motionHand').checked || event.target !== app.renderer.domElement) return;
+    if (app.isBusy() || app.walking) return;
+    const part = app.pick(event)?.object;
+    if (!part?.userData.part || part.userData.hole) return;
+    const graph = analyse(part);
+    if (!graph.grabbed || (graph.spins.size + graph.slides.size) < 2) return;      // alone: just move it
+    event.stopPropagation();
+    event.preventDefault();
+    if (graph.jam) { app.toast('Jammed! Those gears would turn against each other.'); refresh(); return; }
+    const base = new Map();
+    for (const obj of [...graph.spins.keys(), ...graph.slides.keys()]) base.set(obj, { quaternion: obj.quaternion.clone(), position: obj.position.clone() });
+    let limit = Infinity;
+    for (const { v, limit: l } of graph.slides.values()) if (Math.abs(v) > 1e-6) limit = Math.min(limit, l / Math.abs(v));
+    const axis = graph.grabbed.axis;
+    const toCamera = camera.position.clone().sub(part.position);
+    crank = {
+      obj: part, graph, base, limit, theta: 0, moved: false, id: event.pointerId, velocity: 0, coasting: false,
+      facing: Math.sign(axis.dot(toCamera)) || 1, before: app.snapshot(), last: null, at: performance.now(),
+    };
+    crank.last = spinAngle(event, part);
+    app.select(part);
+    $('#motionInfo').textContent = 'Turning by hand. Let go and it keeps spinning.';
+  }, true);
+
+  function spinAngle(event, obj) {
+    const rect = app.renderer.domElement.getBoundingClientRect();
+    const p = obj.position.clone().project(camera);
+    const cx = rect.left + (p.x + 1) / 2 * rect.width, cy = rect.top + (1 - p.y) / 2 * rect.height;
+    return Math.atan2(-(event.clientY - cy), event.clientX - cx);
+  }
+
+  window.addEventListener('pointermove', (event) => {
+    if (!crank || crank.coasting || event.pointerId !== crank.id) return;
+    const now = spinAngle(event, crank.obj);
+    let delta = now - crank.last;
+    if (delta > Math.PI) delta -= TAU; else if (delta < -Math.PI) delta += TAU;
+    crank.last = now;
+    if (!delta) return;
+    const time = performance.now();
+    const dt = Math.max(0.008, (time - crank.at) / 1000);
+    crank.at = time;
+    crank.moved = true;
+    const step = crank.facing * delta;
+    crank.theta = Math.max(-crank.limit, Math.min(crank.limit, crank.theta + step));
+    crank.velocity = crank.velocity * 0.6 + (step / dt) * 0.4;
+    applyCrank(crank);
+  });
+
+  const letGo = (event) => {
+    if (!crank || event.pointerId !== crank.id || crank.coasting) return;
+    if (crank.moved && Math.abs(crank.velocity) > 1.5 && performance.now() - crank.at < 120) crank.coasting = true;
+    else finishCrank();
+  };
+  window.addEventListener('pointerup', letGo);
+  window.addEventListener('pointercancel', letGo);
+
+  app.frameHooks.push((dt) => {
+    if (!crank?.coasting) return;
+    crank.theta += crank.velocity * dt;
+    crank.velocity *= Math.exp(-2.6 * dt);
+    if (Math.abs(crank.theta) >= crank.limit) { crank.theta = Math.sign(crank.theta) * crank.limit; crank.velocity = 0; }
+    applyCrank(crank);
+    if (Math.abs(crank.velocity) < 0.05) finishCrank();
   });
 
   /* ---------------------------------------------------------- lift arrow */
