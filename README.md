@@ -17,6 +17,8 @@ After updating files, press **Ctrl+F5** to refresh.
 2. Open **Settings → Pages → Deploy from a branch**, then choose `main` and `/ (root)`.
 3. The app appears at `https://YOUR-NAME.github.io/YOUR-REPO/`.
 
+On start, a short opening screen shows the spinning TechSparx logo and a random tip (edit the `tips` list in `index.html` to change them). It stays at least 2.5 seconds and goes as soon as the app is ready.
+
 ## Tools
 
 | Tool | What it does |
