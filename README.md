@@ -38,6 +38,8 @@ While drawing (Build, Slice, Gap, Free Trim), use **right-drag** or the arrow bu
 
 **Undo** takes back a step and **Redo** brings it back (Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z).
 
+**Reset (Ctrl+D)** puts a selected shape's size and angle back how they started, and puts the open tool's settings (brush size, hole size, wall height and so on) back to normal. There are also **Reset Size and Angle** and **Reset Settings** buttons, and Undo brings the old size back.
+
 **Straight cut** squares a line cut to the shape, and makes nearly level cuts exactly level. Untick it to cut along your viewing angle.
 
 ## Building rooms and panels

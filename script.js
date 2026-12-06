@@ -2119,8 +2119,36 @@ function setDimension(obj, axis, value) {
   }
 }
 
+// The first time a shape is resized or turned, how it started is remembered so
+// Reset (Ctrl+D) can bring it back. A new geometry (sculpting, cutting) starts over.
+function rememberHome(obj) {
+  obj.userData.home = { size: currentSize(obj).toArray(), quat: obj.quaternion.toArray(), gid: obj.geometry.uuid };
+}
+
+function validHome(obj) {
+  const home = obj.userData.home;
+  return !!home && (!!obj.userData.param || home.gid === obj.geometry.uuid);
+}
+
+function canReset(obj) {
+  if (!validHome(obj) || obj.userData.fit || obj.userData.fixture) return false;
+  const { size, quat } = obj.userData.home;
+  const now = currentSize(obj).toArray();
+  const turn = 1 - Math.abs(obj.quaternion.dot(new THREE.Quaternion().fromArray(quat)));
+  return turn > 1e-6 || size.some((v, i) => Math.abs(v - now[i]) > 1e-3);
+}
+
+function resetShape(obj) {
+  const { size, quat } = obj.userData.home;
+  adjust(obj, () => {
+    setRotation(obj, new THREE.Quaternion().fromArray(quat));
+    size.forEach((value, axis) => setDimension(obj, axis, value));
+  });
+}
+
 // Change size or angle while keeping the touching side where it is.
 function adjust(obj, change) {
+  if (!validHome(obj)) rememberHome(obj);
   const normal = getNormal(obj);
   const contact = obj.position.dot(normal) + lowestAlong(obj, normal);
   change();
@@ -2366,6 +2394,7 @@ function refreshInspector() {
   });
   const clear = Math.round((1 - obj.userData.opacity) * 100);
   $('#clear').value = clear;
+  $('#resetShapeBtn').disabled = !canReset(obj);
   $('#clearOut').textContent = `${clear}%`;
   $('#picker').value = `#${colorOf(obj).getHexString()}`;
   $('#wiggle').value = obj.userData.jiggle ?? 'none';
@@ -2864,6 +2893,57 @@ function setupUI() {
   });
 
   setupLeaveWarning();
+
+  $('#resetShapeBtn').addEventListener('click', resetToDefault);
+  $$('[data-reset-settings]').forEach((b) => b.addEventListener('click', resetToDefault));
+  // Ctrl+D would bookmark the page, so it is ours while building.
+  window.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'd') return;
+    e.preventDefault();
+    if ($$('.overlay').some((o) => !o.hidden) || state.presenting) return;
+    resetToDefault();
+  });
+}
+
+// Tool settings are remembered once everything has loaded, then put back on request.
+const toolDefaults = new Map();
+
+function rememberToolDefaults() {
+  for (const el of $$('#toolOptions input, #toolOptions select')) {
+    toolDefaults.set(el, el.type === 'checkbox' ? el.checked : el.value);
+  }
+}
+
+function resetToolSettings() {
+  let changed = 0;
+  for (const el of $$('#toolOptions .options:not([hidden]) input, #toolOptions .options:not([hidden]) select')) {
+    const original = toolDefaults.get(el);
+    const box = el.type === 'checkbox';
+    if (original === undefined || (box ? el.checked : el.value) === original) continue;
+    if (box) el.checked = original; else el.value = original;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    changed++;
+  }
+  if (state.tool === 'hole' && state.holeDepth !== 'through') {
+    $('#holeChoices [data-depth="through"]').click();
+    changed++;
+  }
+  return changed;
+}
+
+function resetToDefault() {
+  if (state.busy || gesture) return;
+  const shapes = [state.selected, ...state.extra].filter((o) => o && canReset(o));
+  if (shapes.length) {
+    pushUndo();
+    shapes.forEach(resetShape);
+    refreshInspector();
+  }
+  const settings = resetToolSettings();
+  toast(shapes.length && settings ? 'Size, angle and settings are back to the start'
+    : shapes.length ? 'Back to the original size and angle'
+      : settings ? 'Settings are back to the start' : 'Nothing to reset');
 }
 
 // Warns before unsaved work is lost. Refresh keys get our own box, which can
@@ -2946,6 +3026,7 @@ initBuild(app);
 initHouse(app);
 initVision(app);
 initAccounts(app);
+rememberToolDefaults();
 resize();
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {

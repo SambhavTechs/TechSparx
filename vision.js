@@ -284,8 +284,10 @@ function initScan(app) {
 
   function fitCanvas(w, h) {
     const scale = SCAN_SIZE / Math.max(w, h);
-    canvas.width = Math.round(w * scale);
-    canvas.height = Math.round(h * scale);
+    const width = Math.round(w * scale), height = Math.round(h * scale);
+    // Setting the size wipes and reallocates the canvas, so only do it on a real change.
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
   }
 
   function say(text) { $('#scanNote').textContent = text; }
@@ -342,9 +344,12 @@ function initScan(app) {
     $('#scanAdd').disabled = true;
     $('#scanSnap').hidden = false;
     say('Hold your drawing flat and close to the camera, then press Snap.');
-    const show = () => {
+    let drawn = 0;
+    const show = (now = performance.now()) => {
       if (!stream) return;
-      if (video.videoWidth) {
+      // 30 pictures a second is plenty for a preview, and leaves time for the 3D scene
+      if (video.videoWidth && now - drawn > 32) {
+        drawn = now;
         fitCanvas(video.videoWidth, video.videoHeight);
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
       }
@@ -563,7 +568,7 @@ export function createHandPointer(app) {
     const tx = Math.min(1, Math.max(0, (mx - 0.18) / 0.64)) * (innerWidth - 2) + 1;
     const ty = Math.min(1, Math.max(0, (my - 0.2) / 0.58)) * (innerHeight - 2) + 1;
     // Steady when the hand is nearly still, quick when it moves far.
-    const follow = cursor.seen ? Math.min(0.85, 0.18 + Math.hypot(tx - cursor.x, ty - cursor.y) / 260) : 1;
+    const follow = cursor.seen ? Math.min(0.9, 0.3 + Math.hypot(tx - cursor.x, ty - cursor.y) / 200) : 1;
     cursor.x += (tx - cursor.x) * follow;
     cursor.y += (ty - cursor.y) * follow;
     cursor.seen = true;
@@ -600,14 +605,22 @@ function initHands(app) {
     $('#handBtn').classList.remove('active');
   }
 
+  let nextAt = 0;
+  let shownState = '';
+
+  // Tracking shares the one thread with the 3D scene. It is paced by how long it
+  // takes: a slow computer tracks less often instead of freezing the scene.
   function loop() {
     if (!running) return;
-    if (video.readyState >= 2 && video.currentTime !== lastTime) {
+    const start = performance.now();
+    if (!document.hidden && start >= nextAt && video.readyState >= 2 && video.currentTime !== lastTime) {
       lastTime = video.currentTime;
       try {
-        const found = tracker.detectForVideo(video, performance.now()).landmarks?.[0] ?? null;
+        const found = tracker.detectForVideo(video, start).landmarks?.[0] ?? null;
         hand.update(found);
-        $('#handState').textContent = !found ? 'Show one hand to the camera' : (hand.cursor.down ? 'Pinching' : 'Pinch to press and drag');
+        const state = !found ? 'Show one hand to the camera' : (hand.cursor.down ? 'Pinching' : 'Pinch to press and drag');
+        if (state !== shownState) { shownState = state; $('#handState').textContent = state; }
+        nextAt = start + Math.max(25, (performance.now() - start) * 1.5);
       } catch (error) {
         console.error(error);
         app.toast('Hand Control stopped because of an error.');
@@ -624,7 +637,7 @@ function initHands(app) {
     $('#handBtn').classList.add('active');
     $('#handState').textContent = 'Starting the camera';
     try {
-      video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } });
+      video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 30, max: 30 }, facingMode: 'user' } });
       await video.play();
     } catch (error) {
       console.warn(error);
