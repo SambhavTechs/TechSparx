@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { PARAMETRIC } from './geometry.js';
 import { PARTS } from './machine.js';
 import { PEOPLE } from './people.js';
+import { CLOUD_URL } from './config.js';
 
 const ROUNDS = 210000;
 const SESSION = 'techsparxUser';
@@ -84,7 +85,7 @@ async function secrets(password) {
   };
 }
 
-export const accounts = {
+const localAccounts = {
   async create(name, password, again) {
     const display = name.trim();
     if (!/^[A-Za-z0-9_-]{3,20}$/.test(display)) throw new Error('Usernames are 3 to 20 letters, numbers, _ or -.');
@@ -127,6 +128,76 @@ export const accounts = {
     await run('users', 'readwrite', (s) => s.delete(user.key));
   },
 };
+
+/* ======================================================= online accounts */
+
+// With a server address in config.js, accounts and projects live in the online
+// database. Without one, everything stays in this browser as before.
+const CLOUD = (localStorage.getItem('techsparxCloud') || CLOUD_URL || '').trim().replace(/\/+$/, '');
+let cloudToken = null;
+
+async function call(path, body = {}) {
+  let response;
+  try {
+    response = await fetch(`${CLOUD}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(cloudToken ? { Authorization: `Bearer ${cloudToken}` } : {}) },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('Could not reach the TechSparx server. Check your internet and try again.');
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || 'The server had a problem. Try again.');
+  return data;
+}
+
+// The server never receives your password, only this one-way fingerprint of it.
+async function proofOf(secret, key, kind = 'login') {
+  const bits = await fingerprint(secret, new TextEncoder().encode(`techsparx:v1:${kind}:${key}`));
+  return [...bits].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const cloudUser = (r) => ({ key: r.key, display: r.display, token: r.token });
+const keyOf = (name) => name.trim().toLowerCase();
+
+const cloudAccounts = {
+  async create(name, password, again) {
+    const display = name.trim();
+    if (!/^[A-Za-z0-9_-]{3,20}$/.test(display)) throw new Error('Usernames are 3 to 20 letters, numbers, _ or -.');
+    checkPassword(password, again);
+    const key = keyOf(display), code = newCode();
+    const made = await call('signup', {
+      name: display, proof: await proofOf(password, key), recoveryProof: await proofOf(plainCode(code), key, 'recovery'),
+    });
+    return { user: cloudUser(made), code };
+  },
+  async signIn(name, password) {
+    const key = keyOf(name);
+    if (!key || !password) throw new Error('Type your username and password.');
+    return cloudUser(await call('signin', { name: key, proof: await proofOf(password, key) }));
+  },
+  async recover(name, code, password, again) {
+    checkPassword(password, again);
+    const key = keyOf(name), next = newCode();
+    const made = await call('recover', {
+      name: key, recoveryProof: await proofOf(plainCode(code), key, 'recovery'), proof: await proofOf(password, key),
+      newRecoveryProof: await proofOf(plainCode(next), key, 'recovery'),
+    });
+    return { user: cloudUser(made), code: next };
+  },
+  async changePassword(name, current, password, again) {
+    checkPassword(password, again);
+    const key = keyOf(name);
+    await call('password', { proof: await proofOf(current, key), newProof: await proofOf(password, key) });
+  },
+  async remove(name, password) {
+    await call('remove', { proof: await proofOf(password, keyOf(name)) });
+  },
+};
+
+export const accounts = CLOUD ? cloudAccounts : localAccounts;
+export const isOnline = !!CLOUD;
 
 /* ============================================================= projects */
 
@@ -215,6 +286,23 @@ function fromText(text) {
   });
 }
 
+const store = CLOUD ? {
+  list: async () => (await call('projects')).projects,
+  get: async (id) => {
+    const found = await call('open', { id });
+    return { id: found.id, name: found.name, saved: found.saved, items: fromText(found.body).items };
+  },
+  put: (p) => call('save', {
+    id: p.id, name: p.name, thumbnail: p.thumbnail, body: toText({ format: 'techsparx', version: 1, name: p.name, items: p.items }),
+  }),
+  drop: (id) => call('erase', { id }),
+} : {
+  list: (owner) => projectsOf(owner),
+  get: getProject,
+  put: putProject,
+  drop: dropProject,
+};
+
 export const projectText = (app, name) => toText({ format: 'techsparx', version: 1, name, items: packWorld(app) });
 
 export function openText(app, text) {
@@ -269,10 +357,12 @@ export function initAccounts(app) {
   function setUser(next, remember) {
     if (next?.key !== user?.key) current = null;
     user = next;
+    cloudToken = user?.token ?? null;
     if (remember !== undefined) {
       localStorage.removeItem(SESSION);
       sessionStorage.removeItem(SESSION);
-      if (user) (remember ? localStorage : sessionStorage).setItem(SESSION, user.key);
+      const saved = CLOUD ? JSON.stringify({ key: user?.key, display: user?.display, token: user?.token }) : user?.key;
+      if (user) (remember ? localStorage : sessionStorage).setItem(SESSION, saved);
     }
     $('#accountLabel').textContent = user ? user.display : 'Sign In';
     $('#avatar').hidden = !user;
@@ -350,6 +440,7 @@ export function initAccounts(app) {
   $('#authClose').addEventListener('click', closeAccount);
   $('#accountBtn').addEventListener('click', openAccount);
   $('#signOutBtn').addEventListener('click', () => {
+    if (CLOUD && cloudToken) call('signout').catch(() => {});
     setUser(null, false);
     closeAccount();
     app.toast('Signed out');
@@ -382,7 +473,7 @@ export function initAccounts(app) {
       id, owner: user.key, name: name.trim() || defaultName(), saved: Date.now(),
       thumbnail: app.sceneThumbnail(), items: packWorld(app),
     };
-    await putProject(project);
+    await store.put(project);
     current = { id, name: project.name };
     savedRevision = revision;
   }
@@ -401,8 +492,8 @@ export function initAccounts(app) {
         open.textContent = 'Unsaved work! Open anyway';
         return;
       }
-      const found = await getProject(project.id);
-      if (!found || found.owner !== user.key) throw new Error('That project is no longer there.');
+      const found = await store.get(project.id);
+      if (!found || (found.owner && found.owner !== user.key)) throw new Error('That project is no longer there.');
       unpackWorld(app, found.items);
       current = { id: found.id, name: found.name };
       markSaved();
@@ -416,7 +507,7 @@ export function initAccounts(app) {
         return;
       }
       attempt('#projectMessage', async () => {
-        await dropProject(project.id);
+        await store.drop(project.id);
         if (current?.id === project.id) current = null;
         await listProjects();
       });
@@ -429,7 +520,7 @@ export function initAccounts(app) {
     const list = $('#projectList');
     list.replaceChildren();
     if (!user) return;
-    const found = (await projectsOf(user.key)).sort((a, b) => b.saved - a.saved);
+    const found = (await store.list(user.key)).sort((a, b) => b.saved - a.saved);
     list.append(...found.map(card));
     if (!found.length) list.append(Object.assign(document.createElement('p'), { className: 'note', textContent: 'Nothing saved yet.' }));
   }
@@ -510,10 +601,26 @@ export function initAccounts(app) {
     }
   });
 
+  if (CLOUD) {
+    $('#createNote').textContent += ' Your account is saved online, so it works on any computer.';
+    const where = [...document.querySelectorAll('#signedIn .note')].find((n) => /only in this browser/.test(n.textContent));
+    if (where) where.textContent = 'Your account and projects are saved online. Sign in on any computer to find them.';
+  }
+
   app.closers.push(closeAccount, closeProjects);
   app.saveProject = () => save(current?.name ?? defaultName());
   app.quickSave = quickSave;
 
   const remembered = sessionStorage.getItem(SESSION) ?? localStorage.getItem(SESSION);
-  if (remembered) getUser(remembered).then((found) => { if (found) setUser(found); }).catch(() => {});
+  if (remembered && CLOUD) {
+    try {
+      const old = JSON.parse(remembered);
+      cloudToken = old.token;
+      call('me').then((me) => setUser({ ...old, key: me.key, display: me.display })).catch((error) => {
+        cloudToken = null;
+        // Only forget the sign-in if the server said it ran out; a bad connection keeps it.
+        if (/sign in/i.test(error.message)) { localStorage.removeItem(SESSION); sessionStorage.removeItem(SESSION); }
+      });
+    } catch { localStorage.removeItem(SESSION); sessionStorage.removeItem(SESSION); }
+  } else if (remembered) getUser(remembered).then((found) => { if (found) setUser(found); }).catch(() => {});
 }

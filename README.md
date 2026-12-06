@@ -176,6 +176,8 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `people.js` | Human figures |
 | `vision.js` | Sketch Scan and Hand Control |
 | `accounts.js` | Accounts and saved projects |
+| `config.js` | Address of the online accounts server (optional) |
+| `cloud/` | Online accounts server and setup guide |
 | `geometry.js` | Shapes and cutting math |
 | `logo.svg` | The TechSparx logo |
 | `library.js` | The built-in model list |
