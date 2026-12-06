@@ -401,6 +401,35 @@ const ROUTES = {
     return {};
   },
 
+  // For accounts made with Google/GitHub/Microsoft: choose a username and password too.
+  async setpassword(body, env, request) {
+    const { user } = await signedIn(request, env);
+    if (user.has_password !== false) throw new Problem('This account already has a password.', 400);
+    const display = need(body, 'name', NAME);
+    const proof = need(body, 'proof', PROOF);
+    const recovery = need(body, 'recoveryProof', PROOF);
+    const key = display.toLowerCase();
+    if (key !== user.key && await findUser(env, key)) throw new Problem('That username is already taken.', 409);
+    const a = await lock(proof), b = await lock(recovery);
+    if (key === user.key) {
+      await sql(env, {
+        query: 'UPDATE users SET display=$2, salt=$3, hash=$4, rsalt=$5, rhash=$6, has_password=true WHERE key=$1',
+        params: [key, display, a.salt, a.hash, b.salt, b.hash],
+      });
+    } else {
+      // One all-or-nothing batch: make the new name, move everything over, drop the old one.
+      await sql(env, [
+        { query: 'INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, has_password) VALUES ($1,$2,$3,$4,$5,$6,$7,true)',
+          params: [key, display, a.salt, a.hash, b.salt, b.hash, Number(user.created)] },
+        { query: 'UPDATE sessions SET owner = $2 WHERE owner = $1', params: [user.key, key] },
+        { query: 'UPDATE projects SET owner = $2 WHERE owner = $1', params: [user.key, key] },
+        { query: 'UPDATE identities SET owner = $2 WHERE owner = $1', params: [user.key, key] },
+        { query: 'DELETE FROM users WHERE key = $1', params: [user.key] },
+      ]);
+    }
+    return { key, display };
+  },
+
   async remove(body, env, request) {
     const { user } = await signedIn(request, env);
     if (user.has_password !== false) await check(env, user, need(body, 'proof', PROOF));

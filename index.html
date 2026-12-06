@@ -505,6 +505,16 @@
           <p class="note">Link Google, GitHub or Microsoft to sign in with one click next time.</p>
           <div id="linkList"></div>
         </details>
+        <details id="setPasswordBox" hidden>
+          <summary>Add a username and password</summary>
+          <p class="note">Optional. Pick your own username and a password so you can also sign in without Google, GitHub or Microsoft.</p>
+          <form id="setPasswordForm">
+            <label>Username <input type="text" id="spName" maxlength="20" required autocomplete="username"></label>
+            <label>Password <input type="password" id="spPassword" required minlength="6" maxlength="100" autocomplete="new-password"></label>
+            <label>Password again <input type="password" id="spAgain" required maxlength="100" autocomplete="new-password"></label>
+            <button type="submit" class="btn wide"><span>Save username and password</span></button>
+          </form>
+        </details>
         <details id="passwordBox">
           <summary>Change password</summary>
           <form id="passwordForm">

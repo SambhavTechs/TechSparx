@@ -186,6 +186,16 @@ const cloudAccounts = {
     });
     return { user: cloudUser(made), code: next };
   },
+  async setPassword(name, password, again) {
+    const display = name.trim();
+    if (!/^[A-Za-z0-9_-]{3,20}$/.test(display)) throw new Error('Usernames are 3 to 20 letters, numbers, _ or -.');
+    checkPassword(password, again);
+    const key = keyOf(display), code = newCode();
+    const made = await call('setpassword', {
+      name: display, proof: await proofOf(password, key), recoveryProof: await proofOf(plainCode(code), key, 'recovery'),
+    });
+    return { user: { key: made.key, display: made.display, token: cloudToken, hasPassword: true }, code };
+  },
   async changePassword(name, current, password, again) {
     checkPassword(password, again);
     const key = keyOf(name);
@@ -449,6 +459,8 @@ export function initAccounts(app) {
     const account = mode === 'account';
     $('#linkBox').hidden = !(account && services.length);
     $('#passwordBox').hidden = user?.hasPassword === false;
+    $('#setPasswordBox').hidden = !(account && user?.hasPassword === false);
+    if (account && user && !$('#spName').value) $('#spName').placeholder = user.display;
     $('#deletePasswordRow').hidden = user?.hasPassword === false;
     $('#linkList').replaceChildren(...services.map((s) => {
       const row = Object.assign(document.createElement('div'), { className: 'link-row' });
@@ -575,6 +587,15 @@ export function initAccounts(app) {
     app.toast('Signed out');
   });
   $('#myProjectsBtn').addEventListener('click', () => { closeAccount(); openProjects(); });
+  $('#setPasswordForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    attempt('#authMessage', async () => {
+      const made = await accounts.setPassword($('#spName').value, $('#spPassword').value, $('#spAgain').value);
+      setUser(made.user, localStorage.getItem(SESSION) !== null);
+      $('#setPasswordForm').reset();
+      showCode(made.code);
+    });
+  });
   $('#passwordForm').addEventListener('submit', (event) => {
     event.preventDefault();
     attempt('#authMessage', async () => {
