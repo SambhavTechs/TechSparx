@@ -26,6 +26,7 @@ import { initCircuit } from './circuit.js';
 import { initLook, giveFinish } from './look.js';
 import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
 import { initAccounts } from './accounts.js';
+import { initCollab } from './collab.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -42,6 +43,8 @@ const KNIVES = ['slice', 'slot', 'window', 'free'];
 /* ================================================================ icons */
 
 const ICONS = {
+  people: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.800-4 3.300-6 6.500-6s5.700 2 6.500 6"/><circle cx="17" cy="9" r="2.800"/><path d="M16 14.200c3 0 5 1.800 5.600 5"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
   undo: '<path d="M9 5 4 10l5 5"/><path d="M4 10h10a6 6 0 0 1 0 12h-3"/>',
   motion: '<circle cx="12" cy="12" r="9"/><path d="M10 8.500 16 12l-6 3.500z"/>',
@@ -3019,12 +3022,15 @@ function resize() {
 new ResizeObserver(resize).observe(viewport);
 
 Object.assign(app, {
-  floor, grid, sun, pushUndo, snapshot, addObject, applyLook, select, highlight, byId, colorOf, spawn, duplicate, clearWorld,
+  floor, grid, sun, pushUndo, snapshot, addObject, removeObject, applyLook, select, highlight, byId, colorOf, spawn, duplicate, clearWorld,
   place, dropDown, attach, followSupport, keepAboveFloor, worldBox, setRotation, reshape, replaceGeometry,
   currentSize, surfaceNormal, axisPair, aim, pick, working, toast, updateToolUI, refreshInspector,
   startWindow, finishWindow, fitPane, freeGaps, gapInWorld, newestFreeGap, saveFile, sceneThumbnail, press, moveAt,
   cut, applyCut, sizedGeometry, thicknessAt, undo, redo, rollback, lastPointer,
   dropUndo: () => { history.pop(); updateHistoryButtons(); },
+  // Live sharing: start a fresh Undo trail, and keep old steps in line with other people's edits.
+  resetHistory: () => { forget(history.splice(0)); forget(future.splice(0)); updateHistoryButtons(); },
+  eachSnapshot: (fn) => [...history, ...future].forEach(fn),
   linkedOf, walking: false,
   isBusy: () => state.busy || !!gesture,
   // used by Hand Control, which has no real mouse events
@@ -3067,6 +3073,7 @@ initWalk(app);
 initCircuit(app);
 initVision(app);
 initAccounts(app);
+initCollab(app);
 rememberToolDefaults();
 resize();
 const clock = new THREE.Clock();

@@ -37,6 +37,21 @@ Optional: add a secret `STATE_SECRET` (any long random text) to sign the sign-in
 
 Redeploy the Worker with the new `cloud/worker.js` first, since the buttons come from it. The new tables and columns are added automatically.
 
+## Working together live (up to 5 people)
+
+Live sharing needs one extra part on the server: a place where each shared project lives while people build it (a Cloudflare *Durable Object* called `Room`). The Cloudflare code editor cannot set that up, so use the deploy script instead. From now on it is also the easiest way to update the Worker.
+
+1. Make an API token: <https://dash.cloudflare.com/profile/api-tokens> → **Create Token** → template **Edit Cloudflare Workers** → **Use template**. Under *Account Resources* pick your account, under *Zone Resources* pick **All zones**. **Continue to summary** → **Create Token**. Copy it (it is shown once).
+2. Find your **Account ID**: <https://dash.cloudflare.com> → **Workers & Pages**; it is on the right side of the page.
+3. In VS Code, open a terminal in the TechSparx folder and run:
+   `powershell -ExecutionPolicy Bypass -File cloud\deploy.ps1`
+   Paste the Account ID, then the token (the typing stays hidden). Nothing is saved.
+4. It should end with `Done. The Worker now has: ... DATABASE_URL ... ROOMS ...`. Your secrets are kept.
+
+To update the Worker later, run the same script again. The token can be deleted afterwards and made again when needed.
+
+How it works: **Share → Work Together → Start sharing** turns the project on screen into a shared room and gives an invite link. Friends open the link and sign in. Everyone's shapes, moves, colours and deletions appear for the others within a second, faces show in the top bar, and there is a chat. Undo only takes back your own changes. Free plan limits apply (about 100,000 live messages a day across everyone).
+
 ## Notes
 
 - Allowed websites: `https://sambhavtechs.github.io`, plus `localhost` and `127.0.0.1` for testing. To allow another site, add a plain variable `ALLOWED_ORIGINS` (comma separated) in the Worker settings.

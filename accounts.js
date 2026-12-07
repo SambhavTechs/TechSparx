@@ -349,6 +349,14 @@ const store = CLOUD ? {
   drop: dropProject,
 };
 
+// Live sharing sends one shape at a time: its geometry (zipped) and its settings.
+export const encodeShape = (o) => squeeze(toText({ geometry: packGeometry(o.geometry), parts: packParts(o.parts) }));
+export async function decodeShape(text) {
+  const data = fromText(await unsqueeze(text));
+  return { geometry: unpackGeometry(data.geometry), parts: unpackParts(data.parts) };
+}
+export const cleanShapeData = (data) => cleanData(data);
+
 export const projectText = (app, name) => toText({ format: 'techsparx', version: 1, name, items: packWorld(app) });
 
 export function openText(app, text) {
@@ -369,6 +377,16 @@ export function initAccounts(app) {
   let mode = 'signin';
 
   app.isDirty = () => app.world.children.length > 0 && app.revision !== savedRevision;
+
+  // Shared with live sharing (collab.js).
+  app.userHooks = [];
+  app.cloud = {
+    online: !!CLOUD, url: CLOUD, call,
+    user: () => user,
+    signIn: (note) => { openAccount(); if (note) message('#authMessage', note, true); },
+    projectName: () => current?.name ?? null,
+    forgetProject: () => { current = null; },   // so autosave never writes a shared scene into your own project
+  };
   const markSaved = () => { savedRevision = app.revision; };
 
   const message = (id, text, good = false) => {
@@ -410,6 +428,7 @@ export function initAccounts(app) {
       const saved = CLOUD ? JSON.stringify({ key: user?.key, display: user?.display, token: user?.token }) : user?.key;
       if (user) (remember ? localStorage : sessionStorage).setItem(SESSION, saved);
     }
+    app.userHooks.forEach((hook) => hook(user));
     $('#accountLabel').textContent = user ? user.display : 'Sign In';
     $('#avatar').hidden = !user;
     $('#avatar').textContent = user ? user.display[0].toUpperCase() : '';

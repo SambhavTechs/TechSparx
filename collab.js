@@ -1,0 +1,415 @@
+// TechSparx live sharing: up to 5 people build the same project at once.
+//
+// Each shared project is a "room" on the TechSparx server. Every change to a
+// shape (its shape, place, size, colour or settings) is sent to the room, which
+// keeps the latest copy of every shape and passes the change to everyone else.
+// Shapes are matched by their id number; each person numbers new shapes in their
+// own range, so two people never make the same id.
+
+import { encodeShape, decodeShape, cleanShapeData } from './accounts.js';
+
+const RANGE = 1000000;       // person in seat 1 numbers from 1,000,001, seat 2 from 2,000,001...
+const TICK_MS = 400;         // how often local changes are looked for
+const ROOM = /^[0-9a-f]{32}$/;
+
+export function initCollab(app) {
+  const { $ } = app;
+  const cloud = app.cloud;
+
+  let ws = null;             // the live connection
+  let room = null;           // { id, name, owner }
+  let me = null;             // { key, name, slot, color }
+  let people = [];
+  let known = new Map();     // id -> { s, geo }: what the room already has
+  let seeding = false;       // we just started sharing: send everything we have
+  let leaving = false;
+  let sending = false;
+  let inbox = Promise.resolve();
+  let unread = 0;
+  let wanted = null;         // a room to join once signed in
+  let retries = 0;
+
+  /* ------------------------------------------------------------ helpers */
+
+  const settingsOf = (o) => ({ p: o.position.toArray(), q: o.quaternion.toArray(), k: o.scale.toArray(), u: o.userData });
+  const signature = (o) => JSON.stringify(settingsOf(o));
+  const inviteLink = (id) => {
+    const url = new URL(location.href);
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('join', id);
+    return url.toString();
+  };
+  const setUrl = (id) => {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set('join', id); else url.searchParams.delete('join');
+    history.replaceState(null, '', url);
+  };
+  const send = (data) => { if (ws?.readyState === 1) ws.send(JSON.stringify(data)); };
+  const message = (text, good = false) => {
+    $('#collabMessage').textContent = text;
+    $('#collabMessage').classList.toggle('good', good);
+  };
+
+  // Old Undo steps are kept in line with other people's edits, so Undo only takes back your own.
+  function patchHistory(id, obj) {
+    app.eachSnapshot((snap) => {
+      const i = snap.items.findIndex((item) => item.userData.id === id);
+      if (!obj) { if (i >= 0) snap.items.splice(i, 1); return; }
+      const item = {
+        geometry: obj.geometry, position: obj.position.clone(), quaternion: obj.quaternion.clone(), scale: obj.scale.clone(),
+        userData: structuredClone(obj.userData), parts: obj.parts,
+      };
+      if (i >= 0) snap.items[i] = item; else snap.items.push(item);
+    });
+  }
+
+  function claimIds() {
+    const low = me.slot * RANGE, high = low + RANGE;
+    const mine = app.world.children.map((o) => o.userData.id).filter((id) => id > low && id < high);
+    app.state.nextId = Math.max(low, ...mine) + 1;
+  }
+
+  /* ------------------------------------------------------- your changes */
+
+  async function sendChanges() {
+    if (!me || ws?.readyState !== 1 || sending || app.isBusy() || app.motionActive?.()) return;
+    sending = true;
+    try {
+      const small = [];
+      const seen = new Set();
+      for (const o of [...app.world.children]) {
+        const id = o.userData.id;
+        seen.add(id);
+        const s = signature(o);
+        const had = known.get(id);
+        if (had && had.s === s && had.geo === o.geometry.uuid) continue;
+        const shape = { id, s: JSON.parse(s) };
+        known.set(id, { s, geo: o.geometry.uuid });
+        if (!had || had.geo !== o.geometry.uuid) {
+          shape.g = await encodeShape(o);
+          send({ t: 'put', shapes: [shape] });       // shapes with geometry go one at a time
+        } else small.push(shape);
+      }
+      if (small.length) send({ t: 'put', shapes: small });
+      const gone = [...known.keys()].filter((id) => !seen.has(id));
+      if (gone.length) {
+        gone.forEach((id) => known.delete(id));
+        send({ t: 'del', ids: gone });
+      }
+    } catch (error) {
+      console.warn('Could not send a change', error);
+    } finally {
+      sending = false;
+    }
+  }
+
+  setInterval(sendChanges, TICK_MS);
+
+  /* ---------------------------------------------------- other people's */
+
+  async function applyShape({ id, g, s }) {
+    let obj = app.byId(id);
+    const made = g ? await decodeShape(g) : null;
+    if (!obj && !made) return;
+    const data = cleanShapeData(structuredClone(s.u ?? {}));
+    data.id = id;
+    if (!obj) obj = app.addObject(made.geometry, String(data.name ?? 'Shape'));
+    else if (made) app.replaceGeometry(obj, made.geometry);
+    if (made) obj.parts = made.parts;
+    obj.userData = data;
+    obj.position.fromArray(s.p);
+    obj.quaternion.fromArray(s.q);
+    obj.scale.fromArray(s.k);
+    app.applyLook(obj);
+    obj.updateMatrixWorld();
+    known.set(id, { s: signature(obj), geo: obj.geometry.uuid });
+    patchHistory(id, obj);
+  }
+
+  function removeShape(id) {
+    const obj = app.byId(id);
+    known.delete(id);
+    if (obj) app.removeObject(obj);
+    patchHistory(id, null);
+  }
+
+  function changed() {
+    app.revision++;
+    app.refreshInspector();
+  }
+
+  async function receive(msg) {
+    if (msg.t === 'hello') {
+      me = msg.you;
+      people = msg.people;
+      $('#chatLog').replaceChildren();
+      msg.chat.forEach((line) => addLine(line, false));
+      if (seeding && !msg.shapes.length) {
+        known = new Map();                 // the room is new: everything here gets sent
+      } else {
+        app.select(null);
+        app.clearWorld();
+        app.resetHistory();
+        known = new Map();
+        for (const shape of msg.shapes) {
+          try { await applyShape(shape); } catch (error) { console.warn('Skipped a shape', error); }
+        }
+        changed();
+      }
+      seeding = false;
+      claimIds();
+      retries = 0;
+      drawPeople();
+      drawDialog();
+      app.toast(`You are working together on ${room.name}`);
+    } else if (msg.t === 'put') {
+      for (const shape of msg.shapes ?? []) {
+        try { await applyShape(shape); } catch (error) { console.warn('Skipped a shape', error); }
+      }
+      changed();
+    } else if (msg.t === 'del') {
+      (msg.ids ?? []).forEach(removeShape);
+      changed();
+    } else if (msg.t === 'people') {
+      const before = new Set(people.map((p) => p.key));
+      people = msg.people;
+      for (const p of people) if (!before.has(p.key) && p.key !== me?.key) app.toast(`${p.name} joined`);
+      drawPeople();
+      drawDialog();
+    } else if (msg.t === 'chat') {
+      addLine(msg.line, true);
+    } else if (msg.t === 'notice') {
+      app.toast(msg.text);
+    } else if (msg.t === 'closed') {
+      leaving = true;
+      app.toast(msg.reason);
+    }
+  }
+
+  /* --------------------------------------------------------- connection */
+
+  async function connect(id, { seed = false, again = false } = {}) {
+    disconnect(true);
+    leaving = false;
+    const pass = await cloud.call('roomjoin', { room: id });
+    room = { id, name: pass.name, owner: pass.owner };
+    seeding = seed;
+    if (!seed && !again) cloud.forgetProject();
+    setUrl(id);
+    const url = `${cloud.url.replace(/^http/, 'ws')}/room/${id}/ws?ticket=${encodeURIComponent(pass.ticket)}`;
+    const socket = new WebSocket(url);
+    ws = socket;
+    socket.onmessage = (event) => {
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      inbox = inbox.then(() => receive(msg)).catch((error) => console.warn(error));
+    };
+    socket.onclose = () => {
+      if (ws !== socket) return;
+      ws = null;
+      me = null;
+      people = [];
+      drawPeople();
+      if (!leaving && room && retries < 5) {
+        retries++;
+        app.toast('Connection lost. Reconnecting...');
+        setTimeout(() => { if (room && !ws) connect(room.id, { again: true }).catch(() => {}); }, 1500 * retries);
+        return;
+      }
+      if (!leaving) app.toast('Lost the connection to the shared project.');
+      room = null;
+      setUrl(null);
+      drawDialog();
+    };
+  }
+
+  function disconnect(quiet) {
+    leaving = true;
+    const socket = ws;
+    ws = null;
+    me = null;
+    people = [];
+    if (socket) socket.close(1000, 'left');
+    if (!quiet) { room = null; setUrl(null); }
+    known = new Map();
+    drawPeople();
+    drawDialog();
+  }
+
+  async function join(id) {
+    wanted = null;
+    if (room?.id === id && ws) return;
+    if (app.isDirty() && !confirm('Joining shows the shared project instead of what is on your screen. Unsaved work will be lost. Join anyway?')) {
+      setUrl(null);
+      return;
+    }
+    try {
+      await connect(id);
+    } catch (error) {
+      setUrl(null);
+      room = null;
+      app.toast(error.message);
+    }
+  }
+
+  /* ------------------------------------------------------------- people */
+
+  function face(person, big = false) {
+    const el = document.createElement('span');
+    el.className = big ? 'face big' : 'face';
+    el.style.background = person.color;
+    el.textContent = (person.name || '?')[0].toUpperCase();
+    el.title = person.key === me?.key ? `${person.name} (you)` : person.name;
+    if (person.key === me?.key) el.classList.add('me');
+    return el;
+  }
+
+  function drawPeople() {
+    const bar = $('#peopleBar');
+    bar.hidden = !people.length;
+    bar.replaceChildren(...people.map((p) => face(p)));
+    $('#chatBtn').hidden = !me;
+    if (!me) $('#chatPanel').hidden = true;
+  }
+
+  /* -------------------------------------------------------------- chat */
+
+  function addLine(line, live) {
+    const row = document.createElement('div');
+    row.className = 'chat-line';
+    const who = Object.assign(document.createElement('b'), { textContent: line.name });
+    who.style.color = line.color;
+    const text = Object.assign(document.createElement('span'), { textContent: line.text });
+    const when = Object.assign(document.createElement('small'), {
+      textContent: new Date(line.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    });
+    row.append(who, when, text);
+    const log = $('#chatLog');
+    log.append(row);
+    log.scrollTop = log.scrollHeight;
+    if (live && $('#chatPanel').hidden && line.slot !== me?.slot) {
+      unread++;
+      $('#chatBadge').textContent = unread > 9 ? '9+' : String(unread);
+      $('#chatBadge').hidden = false;
+    }
+  }
+
+  function toggleChat(show) {
+    const open = show ?? $('#chatPanel').hidden;
+    $('#chatPanel').hidden = !open;
+    if (open) {
+      unread = 0;
+      $('#chatBadge').hidden = true;
+      $('#chatInput').focus();
+      $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
+    }
+  }
+
+  $('#chatBtn').addEventListener('click', () => toggleChat());
+  $('#chatClose').addEventListener('click', () => toggleChat(false));
+  $('#chatForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = $('#chatInput').value.trim();
+    if (!text || !me) return;
+    send({ t: 'chat', text });
+    $('#chatInput').value = '';
+  });
+  // Typing in the chat must not trigger the editor's keyboard shortcuts.
+  $('#chatPanel').addEventListener('keydown', (event) => event.stopPropagation());
+
+  /* ------------------------------------------------------------- dialog */
+
+  function drawDialog() {
+    const user = cloud.user();
+    $('#collabOffline').hidden = cloud.online;
+    $('#collabSignedOut').hidden = !cloud.online || !!user;
+    $('#collabStart').hidden = !cloud.online || !user || !!room;
+    $('#collabLive').hidden = !room;
+    if (room) {
+      $('#collabTitle').textContent = room.name;
+      $('#inviteLink').value = inviteLink(room.id);
+      $('#collabPeople').replaceChildren(...people.map((p) => {
+        const row = document.createElement('div');
+        row.className = 'person-row';
+        row.append(face(p, true), Object.assign(document.createElement('span'), {
+          textContent: `${p.name}${p.key === me?.key ? ' (you)' : ''}${p.key === room.owner ? ' · owner' : ''}`,
+        }));
+        return row;
+      }));
+      $('#collabCount').textContent = me ? `${people.length} of 5 people here` : 'Connecting...';
+      $('#stopSharingBtn').hidden = user?.key !== room.owner;
+    } else {
+      $('#collabTitle').textContent = 'Work together';
+      if (!$('#roomName').value) $('#roomName').value = cloud.projectName() ?? 'Our project';
+    }
+  }
+
+  function openDialog() {
+    message('');
+    $('#roomName').value = '';
+    drawDialog();
+    $('#collab').hidden = false;
+  }
+  const closeDialog = () => { $('#collab').hidden = true; };
+
+  $('#collabBtn').addEventListener('click', () => {
+    $('#shareMenu').hidden = true;
+    openDialog();
+  });
+  $('#collabClose').addEventListener('click', closeDialog);
+  $('#collabSignIn').addEventListener('click', () => { closeDialog(); cloud.signIn('Sign in to work together.'); });
+  $('#startSharingBtn').addEventListener('click', async () => {
+    const button = $('#startSharingBtn');
+    button.disabled = true;
+    message('Starting...', true);
+    try {
+      const made = await cloud.call('roomcreate', { name: $('#roomName').value });
+      await connect(made.room, { seed: true });
+      message('Copy the invite link and send it to up to 4 friends.', true);
+    } catch (error) {
+      message(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $('#copyInviteBtn').addEventListener('click', async () => {
+    const field = $('#inviteLink');
+    try { await navigator.clipboard.writeText(field.value); } catch { field.select(); document.execCommand('copy'); }
+    message('Invite link copied. Anyone with it can join after signing in.', true);
+  });
+  $('#leaveRoomBtn').addEventListener('click', () => {
+    disconnect(false);
+    message('You left. Your screen keeps a copy of the project.', true);
+  });
+  $('#stopSharingBtn').addEventListener('click', async () => {
+    if (!confirm('Stop sharing? Everyone is removed and the invite link stops working. You keep a copy on your screen.')) return;
+    try {
+      await cloud.call('roomstop', { room: room.id });
+      disconnect(false);
+      message('Sharing stopped.', true);
+    } catch (error) {
+      message(error.message);
+    }
+  });
+  app.closers.push(closeDialog, () => toggleChat(false));
+
+  /* ------------------------------------------------------ invite links */
+
+  app.userHooks.push((user) => {
+    if (!user && room) disconnect(false);
+    if (user && wanted) join(wanted);
+    if (!$('#collab').hidden) drawDialog();
+  });
+
+  const invited = new URL(location.href).searchParams.get('join');
+  if (invited && ROOM.test(invited) && cloud.online) {
+    wanted = invited;
+    // A remembered sign-in takes a moment to check; after that, ask to sign in.
+    setTimeout(() => {
+      if (wanted && !cloud.user()) cloud.signIn('Sign in or create an account to join the shared project.');
+    }, 2500);
+  }
+
+  app.collab = { room: () => room, people: () => people, me: () => me, connected: () => ws?.readyState === 1 };
+}

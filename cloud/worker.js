@@ -62,6 +62,8 @@ async function prepare(env) {
       created bigint NOT NULL, PRIMARY KEY (provider, subject))` },
     { query: 'CREATE INDEX IF NOT EXISTS identities_owner ON identities (owner)' },
     { query: 'CREATE TABLE IF NOT EXISTS social_results (nonce text PRIMARY KEY, outcome text NOT NULL, expires bigint NOT NULL)' },
+    { query: `CREATE TABLE IF NOT EXISTS rooms (
+      id text PRIMARY KEY, owner text NOT NULL REFERENCES users(key) ON DELETE CASCADE, name text NOT NULL, created bigint NOT NULL)` },
   ]);
   ready = true;
 }
@@ -401,6 +403,40 @@ const ROUTES = {
     return {};
   },
 
+  /* ---------------- live sharing: a room is one shared project ---------------- */
+
+  async roomcreate(body, env, request) {
+    const { user } = await signedIn(request, env);
+    if (!env.ROOMS) throw new Problem('Working together is not set up on the server yet.', 501);
+    const [{ count }] = await sql(env, { query: 'SELECT count(*)::int AS count FROM rooms WHERE owner = $1', params: [user.key] });
+    if (Number(count) >= 20) throw new Problem('You can share 20 projects at once. Stop sharing one first.', 403);
+    const id = randomHex(16);
+    const name = String(body.name || 'Shared project').trim().slice(0, 60) || 'Shared project';
+    await sql(env, { query: 'INSERT INTO rooms (id, owner, name, created) VALUES ($1,$2,$3,$4)', params: [id, user.key, name, Date.now()] });
+    return { room: id, name, owner: user.key };
+  },
+
+  // A one-minute pass for opening the live connection (browsers cannot send headers there).
+  async roomjoin(body, env, request) {
+    const { user } = await signedIn(request, env);
+    if (!env.ROOMS) throw new Problem('Working together is not set up on the server yet.', 501);
+    const [room] = await sql(env, { query: 'SELECT id, owner, name FROM rooms WHERE id = $1', params: [need(body, 'room', /^[0-9a-f]{32}$/)] });
+    if (!room) throw new Problem('That invite link no longer works. Ask for a new one.', 404);
+    const ticket = await pack(env, { room: room.id, key: user.key, name: user.display, exp: Date.now() + 60 * 1000 });
+    return { ticket, name: room.name, owner: room.owner };
+  },
+
+  async roomstop(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const id = need(body, 'room', /^[0-9a-f]{32}$/);
+    const [room] = await sql(env, { query: 'SELECT owner FROM rooms WHERE id = $1', params: [id] });
+    if (!room) return {};
+    if (room.owner !== user.key) throw new Problem('Only the person who started sharing can stop it.', 403);
+    await sql(env, { query: 'DELETE FROM rooms WHERE id = $1', params: [id] });
+    if (env.ROOMS) await env.ROOMS.get(env.ROOMS.idFromName(id)).fetch('https://room/close', { method: 'POST' });
+    return {};
+  },
+
   // For accounts made with Google/GitHub/Microsoft: choose a username and password too.
   async setpassword(body, env, request) {
     const { user } = await signedIn(request, env);
@@ -497,6 +533,19 @@ export default {
         return page('Oops', error instanceof Problem ? error.message : 'Something went wrong. Please try again.');
       }
     }
+    // Live sharing: the browser opens a WebSocket with a one-minute pass from roomjoin.
+    const live = url.pathname.match(/^\/room\/([0-9a-f]{32})\/ws$/);
+    if (live && request.method === 'GET') {
+      if (!allowedOrigin(request, env)) return new Response('This website is not allowed to use this server.', { status: 403 });
+      if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('Expected a live connection.', { status: 426 });
+      if (!env.ROOMS) return new Response('Working together is not set up on the server yet.', { status: 501 });
+      let note;
+      try { note = await unpack(env, url.searchParams.get('ticket')); } catch { return new Response('Please try joining again.', { status: 401 }); }
+      if (note.room !== live[1] || !note.key) return new Response('Please try joining again.', { status: 401 });
+      const headers = new Headers(request.headers);
+      headers.set('X-TechSparx-User', JSON.stringify({ key: note.key, name: note.name }));
+      return env.ROOMS.get(env.ROOMS.idFromName(live[1])).fetch(new Request(request.url, { headers }));
+    }
     const origin = allowedOrigin(request, env);
     if (request.method === 'OPTIONS') return reply({}, 204, origin);
     if (!origin) return reply({ message: 'This website is not allowed to use this server.' }, 403, null);
@@ -514,3 +563,93 @@ export default {
   },
 };
 
+
+/* ============================================================ live sharing */
+
+// One Room (a Cloudflare Durable Object) per shared project. It keeps every
+// shape and the chat in its own storage, and passes each change to the others.
+// Hibernation keeps it free while nobody is typing or moving things.
+const MAX_PEOPLE = 5;
+const MAX_SHAPE = 7 * 1024 * 1024;
+const COLORS = ['#ff5fa2', '#3ec6ff', '#ffb547', '#7be36b', '#b58cff'];
+
+export class Room {
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
+
+  open() { return this.ctx.getWebSockets().filter((ws) => ws.readyState === 1); }
+
+  people(except) {
+    return this.open().filter((ws) => ws !== except).map((ws) => ws.deserializeAttachment()).filter(Boolean)
+      .map(({ key, name, slot, color }) => ({ key, name, slot, color }));
+  }
+
+  send(ws, data) { try { ws.send(JSON.stringify(data)); } catch { /* it just left */ } }
+
+  broadcast(data, except) { for (const ws of this.open()) if (ws !== except) this.send(ws, data); }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/close') {
+      for (const ws of this.ctx.getWebSockets()) { this.send(ws, { t: 'closed', reason: 'The owner stopped sharing this project.' }); ws.close(4000, 'stopped'); }
+      await this.ctx.storage.deleteAll();
+      return new Response('ok');
+    }
+    const user = JSON.parse(request.headers.get('X-TechSparx-User') || 'null');
+    if (!user?.key) return new Response('Who are you?', { status: 401 });
+    const { 0: client, 1: server } = new WebSocketPair();
+    const here = this.people();
+    if (here.length >= MAX_PEOPLE) {
+      server.accept();
+      server.send(JSON.stringify({ t: 'closed', reason: `This project already has ${MAX_PEOPLE} people working on it. Try again later.` }));
+      server.close(4001, 'full');
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    const taken = new Set(here.map((p) => p.slot));
+    const slot = [1, 2, 3, 4, 5].find((s) => !taken.has(s));
+    const me = { key: user.key, name: String(user.name || 'Builder').slice(0, 20), slot, color: COLORS[slot - 1] };
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment(me);
+
+    const stored = await this.ctx.storage.list({ prefix: 'o:' });
+    const shapes = [...stored].map(([k, v]) => ({ id: Number(k.slice(2)), ...v }));
+    this.send(server, { t: 'hello', you: me, people: this.people(), shapes, chat: (await this.ctx.storage.get('chat')) ?? [] });
+    this.broadcast({ t: 'people', people: this.people() }, server);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws, raw) {
+    const me = ws.deserializeAttachment();
+    let msg;
+    try { msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)); } catch { return; }
+    if (msg.t === 'put') {
+      for (const shape of [].concat(msg.shapes || [])) {
+        const id = Number(shape.id);
+        if (!Number.isSafeInteger(id) || id < 1 || typeof shape.s !== 'object' || !shape.s) continue;
+        if (shape.g !== undefined && (typeof shape.g !== 'string' || shape.g.length > MAX_SHAPE)) {
+          this.send(ws, { t: 'notice', text: 'One shape is too big to share live.' });
+          continue;
+        }
+        const old = (await this.ctx.storage.get(`o:${id}`)) ?? {};
+        const g = shape.g ?? old.g;
+        if (!g) continue;                       // nobody has this shape's geometry yet
+        await this.ctx.storage.put(`o:${id}`, { g, s: shape.s });
+      }
+      this.broadcast({ t: 'put', by: me.slot, shapes: msg.shapes }, ws);
+    } else if (msg.t === 'del') {
+      const ids = [].concat(msg.ids || []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 2000);
+      if (ids.length) await this.ctx.storage.delete(ids.map((id) => `o:${id}`));
+      this.broadcast({ t: 'del', by: me.slot, ids }, ws);
+    } else if (msg.t === 'chat') {
+      const text = String(msg.text || '').trim().slice(0, 500);
+      if (!text) return;
+      const line = { name: me.name, color: me.color, slot: me.slot, text, at: Date.now() };
+      const chat = ((await this.ctx.storage.get('chat')) ?? []).concat(line).slice(-100);
+      await this.ctx.storage.put('chat', chat);
+      this.broadcast({ t: 'chat', line });
+    }
+  }
+
+  webSocketClose(ws) { this.broadcast({ t: 'people', people: this.people(ws) }, ws); }
+
+  webSocketError(ws) { this.broadcast({ t: 'people', people: this.people(ws) }, ws); }
+}

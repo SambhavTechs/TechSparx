@@ -5,6 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TechSparx - Build in 3D</title>
   <link rel="icon" type="image/svg+xml" href="logo.svg">
+  <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+  <link rel="apple-touch-icon" href="icon-512.png">
+  <meta name="description" content="Build 3D models, machines and circuits in your browser. Made for young makers.">
+  <meta name="theme-color" content="#0f1722">
+  <!-- Link previews (WhatsApp, Discord, Teams, iMessage...) need a full address and a PNG -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="TechSparx">
+  <meta property="og:title" content="TechSparx - Build in 3D">
+  <meta property="og:description" content="Build 3D models, machines and circuits in your browser. Made for young makers.">
+  <meta property="og:url" content="https://sambhavtechs.github.io/TechSparx/">
+  <meta property="og:image" content="https://sambhavtechs.github.io/TechSparx/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The pink TechSparx logo">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://sambhavtechs.github.io/TechSparx/og-image.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
@@ -51,11 +67,14 @@
     <div class="menu">
       <button class="btn" id="shareBtn" aria-haspopup="true" aria-expanded="false" data-tip="Present your model or save it for your slides."><i data-icon="share"></i><span>Share</span></button>
       <div id="shareMenu" hidden>
+        <button class="btn" id="collabBtn" data-tip="Build this project together with up to 4 friends, live."><i data-icon="people"></i><span>Work Together</span></button>
         <button class="btn" id="presentBtn" data-tip="Shows your model full screen while it slowly spins."><i data-icon="present"></i><span>Present</span></button>
         <button class="btn" id="pictureBtn" data-tip="Saves a picture with a clear background for your slides."><i data-icon="camera"></i><span>Picture</span></button>
         <button class="btn" id="glbBtn" data-tip="Saves a 3D file you can insert into PowerPoint."><i data-icon="slides"></i><span>3D for Slides</span></button>
       </div>
     </div>
+    <div id="peopleBar" hidden aria-label="People working on this project"></div>
+    <button class="btn square chat-btn" id="chatBtn" hidden aria-label="Chat" data-tip="Chat with the people working on this project."><i data-icon="chat"></i><b id="chatBadge" hidden></b></button>
     <button class="btn account" id="accountBtn" data-tip="Make a TechSparx account or sign in. You can also build without one."><i data-icon="user"></i><em id="avatar" hidden></em><span id="accountLabel">Sign In</span></button>
     <button class="btn primary" id="exportBtn" data-tip="Saves your creation as a file that a 3D printer can use."><i data-icon="download"></i><span>Download for 3D Printing (.STL)</span></button>
   </header>
@@ -536,6 +555,39 @@
       <p class="note">Your account lives only in this browser on this computer.</p>
     </div>
   </div>
+
+  <div class="overlay" id="collab" hidden>
+    <div class="card narrow collab-card" role="dialog" aria-labelledby="collabTitle">
+      <button class="close" id="collabClose" aria-label="Close"><i data-icon="close"></i></button>
+      <h2 id="collabTitle">Work together</h2>
+      <div id="collabOffline" hidden><p>Working together needs online accounts, which are not turned on for this copy of TechSparx.</p></div>
+      <div id="collabSignedOut" hidden>
+        <p>Build the same project with up to 4 friends at the same time, and chat while you build.</p>
+        <button class="btn wide accent" id="collabSignIn"><i data-icon="user"></i><span>Sign in to start</span></button>
+      </div>
+      <div id="collabStart" hidden>
+        <p>Share what is on your screen now. Up to 5 people can build it together, live.</p>
+        <label>Project name <input type="text" id="roomName" maxlength="60"></label>
+        <button class="btn wide primary" id="startSharingBtn"><i data-icon="people"></i><span>Start sharing</span></button>
+      </div>
+      <div id="collabLive" hidden>
+        <label>Invite link
+          <span class="invite-row"><input type="text" id="inviteLink" readonly><button type="button" class="btn accent" id="copyInviteBtn"><span>Copy</span></button></span></label>
+        <p class="note" id="collabCount"></p>
+        <div id="collabPeople"></div>
+        <button class="btn wide" id="leaveRoomBtn"><span>Leave</span></button>
+        <button class="btn wide danger" id="stopSharingBtn" hidden><span>Stop sharing for everyone</span></button>
+      </div>
+      <p id="collabMessage" role="status" aria-live="polite"></p>
+      <p class="note">Only people with the link who are signed in can join. Each person's changes show up for everyone within a second.</p>
+    </div>
+  </div>
+
+  <aside id="chatPanel" hidden aria-label="Chat">
+    <header><b>Chat</b><button class="close" id="chatClose" aria-label="Close chat"><i data-icon="close"></i></button></header>
+    <div id="chatLog"></div>
+    <form id="chatForm"><input type="text" id="chatInput" maxlength="500" autocomplete="off" placeholder="Say something..."><button type="submit" class="btn accent"><span>Send</span></button></form>
+  </aside>
 
   <div class="overlay" id="projects" hidden>
     <div class="card projects-card" role="dialog" aria-labelledby="projectsTitle">

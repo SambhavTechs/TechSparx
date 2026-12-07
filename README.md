@@ -127,16 +127,20 @@ Start with **Room**, or **Wall** and **Panel / Slab**. Type exact sizes in the W
 
 ## Saving and accounts
 
-TechSparx has its own accounts. There is no outside sign-in service, no keys to set up and no server.
+Accounts and projects are saved online (a small Cloudflare Worker and a Neon database, set up in [cloud/README.md](cloud/README.md)), so they work on any computer. Without that server, everything stays in the browser instead.
 
-- **Sign In → Create Account:** a username and a password. No email.
+- **Sign In → Create Account:** a username and a password. No email. Or **Continue with Google / GitHub**, which makes a made-up username; TechSparx never sees the name or email. Signed-in students can link or unlink these, and add a username and password later.
 - A **recovery code** is shown once. It is the only way to reset a forgotten password.
 - **Save** (or Ctrl+S) stores the project. After the first save it also saves itself while you work.
 - **Projects** opens or deletes saved work.
 - **Save as File / Open a File** moves a project between computers, and works without an account.
 - **Unsaved work:** a pink dot on **Save** means there are changes to save. Pressing F5 or Ctrl+R then asks first and offers to save. The browser's own reload and close buttons show the browser's standard warning.
 
-**Limits to know about:** accounts and projects live only in that browser on that computer. They do not follow a student to another device, and clearing browser data erases them. Passwords are stored as salted fingerprints, but anyone with full access to the computer and browser can read the saved projects, so these accounts are for keeping work organized, not for protecting secrets. A private window forgets everything when closed. A local server and GitHub Pages are different addresses, so each has its own accounts.
+**Passwords** never leave the browser: only a one-way fingerprint is sent, and the server stores a salted hash of that.
+
+## Working together
+
+**Share → Work Together → Start sharing** turns the project on screen into a shared project with an invite link. Up to 5 signed-in people can build it at the same time: every shape added, moved, resized, painted or deleted shows up for the others within a second. Faces of everyone in the project show in the top bar, and the **chat** button opens a chat for the group. Undo only takes back your own changes. **Leave** keeps a copy on your screen; the owner can **Stop sharing**, which removes everyone and turns the link off. A machine running in HyperMotion only moves on your own screen, since it goes back to where it was when it stops. Setup: [cloud/README.md](cloud/README.md#working-together-live-up-to-5-people).
 ## Models
 
 ### Built-in library (no key needed)

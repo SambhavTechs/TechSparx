@@ -317,7 +317,7 @@ a { color: var(--cyan); }
 .btn.account em { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(135deg, #ee64bc, #8654d8); font-style: normal; font-size: 12px; color: #fff; }
 #topbar #accountBtn span { display: inline; }
 .card-logo { display: block; width: 62px; height: 62px; margin: 0 auto 10px; filter: drop-shadow(0 0 14px rgba(220, 100, 205, .55)); }
-.auth-card, .projects-card, .scan-card { position: relative; }
+.auth-card, .projects-card, .scan-card, .collab-card { position: relative; }
 .auth-card h2 { text-align: center; }
 .auth-card .card-logo { width: 46px; height: 46px; margin-bottom: 6px; }
 .close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
@@ -494,3 +494,32 @@ body.blueprint .tool.active, body.blueprint .choice.active { border-color: rgba(
 #socialButtons { display: grid; gap: 8px; }
 .btn.social { justify-content: center; }
 .link-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+
+/* Working together: faces in the top bar, the sharing card and the chat */
+#peopleBar { display: flex; align-items: center; padding-left: 4px; }
+#peopleBar[hidden] { display: none; }
+.face { display: grid; place-items: center; width: 30px; height: 30px; margin-left: -6px; border: 2px solid var(--panel); border-radius: 50%; color: #0b0f18; font: 700 13px/1 'Chakra Petch', sans-serif; cursor: default; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+.face:first-child { margin-left: 0; }
+.face.me { outline: 2px solid #fff; outline-offset: -1px; }
+.face.big { width: 34px; height: 34px; margin: 0; font-size: 15px; }
+.chat-btn { position: relative; }
+#chatBadge { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #ff5fa2; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+#chatBadge[hidden] { display: none; }
+.invite-row { display: flex; gap: 8px; margin-top: 6px; }
+.invite-row input { flex: 1; min-width: 0; font-size: 12px; }
+#collabPeople { display: grid; gap: 8px; margin: 8px 0 14px; }
+.person-row { display: flex; align-items: center; gap: 10px; }
+#collabLive .btn + .btn { margin-top: 8px; }
+#collabMessage { min-height: 1.2em; margin: 10px 0 0; color: #ff8a8a; font-size: 13px; }
+#collabMessage.good { color: var(--cyan, #3ee0ff); }
+#chatPanel { position: fixed; right: 18px; bottom: 18px; z-index: 15; display: flex; flex-direction: column; width: 320px; height: 420px; max-height: calc(100vh - 120px); padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+#chatPanel[hidden] { display: none; }
+#chatPanel header { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+#chatPanel header .close { position: static; }
+#chatLog { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.chat-line { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; font-size: 13px; }
+.chat-line small { color: var(--muted); font-size: 11px; justify-self: end; }
+.chat-line span { grid-column: 1 / -1; overflow-wrap: anywhere; }
+#chatForm { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+#chatInput { flex: 1; min-width: 0; }
+body.blueprint #chatPanel { background: #fff; }

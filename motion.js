@@ -302,6 +302,7 @@ export function initMotion(app) {
   $('#motionSpeed').addEventListener('input', () => { $('#motionSpeedOut').textContent = `${rpm()} turns a minute`; });
   $('#motionSpeedOut').textContent = `${rpm()} turns a minute`;
   app.closers.push(() => { finishCrank(); toggle(false); });
+  app.motionActive = () => active;   // live sharing waits while a machine is running
 
   // Touching the model, or pressing a key, stops the machine and puts the parts back first.
   window.addEventListener('pointerdown', (event) => {
