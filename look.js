@@ -2,40 +2,154 @@
 // flat light Blueprint view for planning and wiring.
 
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PARTS } from './machine.js';
 import { prettyOhms } from './electronics.js';
 
 // Surface finishes: how shiny and how metallic each kind of thing is.
+// `micro` is the fine surface grain: [tiles per unit, bump strength, roughness wobble].
 export const FINISH = {
-  plastic: { metalness: 0.08, roughness: 0.34, clearcoat: 0.7, clearcoatRoughness: 0.14 },
-  metal: { metalness: 0.85, roughness: 0.24, clearcoat: 0.25, clearcoatRoughness: 0.18 },
-  gloss: { metalness: 0.04, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.06 },
-  soft: { metalness: 0, roughness: 0.62, clearcoat: 0.2, clearcoatRoughness: 0.4 },
+  plastic: { metalness: 0.06, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.12, micro: [9, 0.045, 0.14] },
+  metal: { metalness: 0.9, roughness: 0.34, clearcoat: 0.1, clearcoatRoughness: 0.2, micro: [16, 0.08, 0.2] },
+  gloss: { metalness: 0.03, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05, micro: [7, 0.02, 0.06] },
+  soft: { metalness: 0, roughness: 0.7, clearcoat: 0.05, clearcoatRoughness: 0.5, micro: [20, 0.14, 0.24] },
+  paint: { metalness: 0.08, roughness: 0.4, clearcoat: 0.7, clearcoatRoughness: 0.18, micro: [12, 0.05, 0.16] },
 };
 
-export function finishName(obj) {
-  const part = obj.userData.part;
-  if (part) return PARTS[part.kind]?.group === 'electronics' ? 'gloss' : 'metal';
-  if (obj.userData.person) return 'soft';
-  return 'plastic';
+/* ------------------------------------------------- surface micro-detail */
+
+// A small tiling texture of fine surface grain, made in code (no download).
+// Red/green: the slope of tiny bumps (used to tilt the light). Blue: patchy roughness.
+let micro = null;
+export function microTexture() {
+  if (micro) return micro;
+  const size = 256;
+  let seed = 9001;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  // Value noise that wraps around, so the texture tiles with no seams.
+  const layer = (cells) => {
+    const grid = Float32Array.from({ length: cells * cells }, random);
+    const out = new Float32Array(size * size);
+    const fade = (t) => t * t * (3 - 2 * t);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const gx = x / size * cells, gy = y / size * cells;
+        const x0 = Math.floor(gx), y0 = Math.floor(gy);
+        const tx = fade(gx - x0), ty = fade(gy - y0);
+        const at = (i, j) => grid[((j % cells) * cells) + (i % cells)];
+        const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+        out[y * size + x] = (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
+      }
+    }
+    return out;
+  };
+  const height = new Float32Array(size * size);
+  [[16, 0.5], [32, 0.3], [64, 0.2]].forEach(([cells, weight]) => layer(cells).forEach((v, i) => { height[i] += v * weight; }));
+  const blotch = layer(8);
+  const fine = layer(128);
+  const data = new Uint8Array(size * size * 4);
+  const h = (x, y) => height[((y + size) % size) * size + ((x + size) % size)];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const dx = (h(x + 1, y) - h(x - 1, y)) * 6;
+      const dy = (h(x, y + 1) - h(x, y - 1)) * 6;
+      data[i * 4] = Math.max(0, Math.min(255, 128 + dx * 127));
+      data[i * 4 + 1] = Math.max(0, Math.min(255, 128 + dy * 127));
+      data[i * 4 + 2] = Math.max(0, Math.min(255, (blotch[i] * 0.7 + fine[i] * 0.3) * 255));
+      data[i * 4 + 3] = 255;
+    }
+  }
+  micro = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  micro.wrapS = micro.wrapT = THREE.RepeatWrapping;
+  micro.magFilter = THREE.LinearFilter;
+  micro.minFilter = THREE.LinearMipmapLinearFilter;
+  micro.generateMipmaps = true;
+  micro.anisotropy = 8;
+  micro.colorSpace = THREE.NoColorSpace;
+  micro.needsUpdate = true;
+  return micro;
+}
+
+/* ---------------------------------------------------------- studio */
+
+// A photo studio, built in code and baked into reflections: a soft gray
+// backdrop, a big warm key softbox, an overhead panel and two strip lights.
+// Shiny and metal parts reflect these, like products in a studio render.
+function studioScene() {
+  const studio = new THREE.Scene();
+  const backdrop = new THREE.SphereGeometry(50, 48, 24);
+  const colors = [];
+  const top = new THREE.Color(0x8a909c), middle = new THREE.Color(0x4a4f5a), bottom = new THREE.Color(0x1d2026);
+  const p = backdrop.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getY(i) / 50;
+    const c = t > 0 ? middle.clone().lerp(top, t) : middle.clone().lerp(bottom, Math.min(1, -t * 2));
+    colors.push(c.r, c.g, c.b);
+  }
+  backdrop.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  studio.add(new THREE.Mesh(backdrop, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+
+  const panel = (w, h, color, strength, position, look) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), side: THREE.DoubleSide }));
+    m.position.set(...position);
+    m.lookAt(...look);
+    studio.add(m);
+  };
+  panel(16, 11, 0xfff0e0, 5.5, [14, 16, 12], [0, 0, 0]);     // warm key softbox, front right
+  panel(20, 14, 0xf2f5ff, 1.15, [0, 30, 0], [0, 0, 0]);       // big overhead panel
+  panel(3, 22, 0xdbe7ff, 4.5, [-22, 9, -6], [0, 4, 0]);      // cool strip, left back (rim)
+  panel(3, 22, 0xfff6ec, 2.2, [20, 8, -18], [0, 4, 0]);      // warm strip, right back
+  panel(30, 4, 0xffffff, 0.9, [0, -2, 28], [0, 6, 0]);       // low front bounce card
+  return studio;
 }
 
 export function giveFinish(obj) {
   const name = finishName(obj);
-  if (obj.userData.finish === name) return;
   obj.userData.finish = name;
-  Object.assign(obj.material, FINISH[name]);
+  // Checked on the material, so a rebuilt shape (Undo, opening, sharing) gets its finish again.
+  if (obj.material.userData.finish === name) return;
+  obj.material.userData.finish = name;
+  const { micro: grain, ...surface } = FINISH[name];
+  Object.assign(obj.material, surface);
+  obj.material.userData.wiggle?.uMicroSet?.value.set(...grain);
 }
+
+function vivid(hex, geometry) {
+  const c = new THREE.Color();
+  if (hex) c.set(hex);
+  else if (geometry?.attributes.color) c.fromBufferAttribute(geometry.attributes.color, 0);
+  else return false;
+  const hsl = c.getHSL({});
+  return hsl.s > 0.55 && hsl.l > 0.12 && hsl.l < 0.9;
+}
+
+export function finishName(obj) {
+  const part = obj.userData.part;
+  if (part) {
+    if (PARTS[part.kind]?.group === 'electronics') return 'gloss';
+    // Grey and dull-colored parts are bare metal; brightly colored ones are painted.
+    // A strong color on a mirror-like metal just reflects the gray studio and looks washed out.
+    return vivid(part.color, obj.geometry) ? 'paint' : 'metal';
+  }
+  if (obj.userData.person) return 'soft';
+  return 'plastic';
+}
+
+
+const FLOOR_COLOR = 0x2f3a52;
 
 export function initLook(app) {
   const { $, scene, camera, controls, renderer, world } = app;
 
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.0;
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.75;
+  const studio = studioScene();
+  scene.environment = pmrem.fromScene(studio, 0.035).texture;
+  scene.environmentIntensity = 0.85;
+  studio.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
   pmrem.dispose();
 
   /* ------------------------------------------------------- blueprint */
@@ -93,10 +207,12 @@ export function initLook(app) {
     const { floor, grid, sun } = app;
     paper.visible = inkGroup.visible = on;
     grid.visible = !on;
-    floor.material.color.set(on ? 0xf4f8ff : 0x33405c);
-    floor.material.roughness = on ? 1 : 1;
+    floor.material.color.set(on ? 0xeef3fb : FLOOR_COLOR);
+    floor.material.roughness = on ? 1 : 0.86;
     sun.castShadow = !on;
-    scene.environmentIntensity = on ? 1.1 : 0.75;
+    scene.environmentIntensity = on ? 1.1 : 0.85;
+    app.rim.visible = !on;
+    app.graphics?.refresh();             // no glow on white paper
     if (on) {
       saved = {
         position: camera.position.clone(), target: controls.target.clone(), fov: camera.fov, rotate: controls.enableRotate,

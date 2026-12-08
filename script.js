@@ -23,10 +23,11 @@ import { initHouse } from './house.js';
 import { initMotion } from './motion.js';
 import { initWalk } from './walk.js';
 import { initCircuit } from './circuit.js';
-import { initLook, giveFinish } from './look.js';
+import { initLook, giveFinish, microTexture } from './look.js';
 import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
 import { initAccounts } from './accounts.js';
 import { initCollab } from './collab.js';
+import { initStudio } from './studio.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -118,40 +119,53 @@ $$('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon); });
 
 const stage = $('#stage');
 const viewport = $('#viewport');
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 viewport.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
-const HOME_CAMERA = new THREE.Vector3(9, 8, 12);
+// About a 37 mm lens on a full-frame camera: natural, without the wide-angle stretch.
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 500);
+const HOME_CAMERA = new THREE.Vector3(11.4, 10, 15.2);
 camera.position.copy(HOME_CAMERA);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 1, 0);
 controls.enableDamping = true;
+controls.dampingFactor = 0.075;
+controls.rotateSpeed = 0.85;
+controls.zoomSpeed = 0.9;
 controls.minDistance = 3;
-controls.maxDistance = 70;
+controls.maxDistance = 85;
 controls.maxPolarAngle = Math.PI * 0.49;
 controls.autoRotateSpeed = 1.6;
 controls.update();
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x59627a, 0.8));
-const sun = new THREE.DirectionalLight(0xffffff, 2.3);
-sun.position.set(6, 14, 8);
+// Studio lighting: the reflections come from the studio environment (look.js);
+// a warm key light casts the soft shadows and a cool rim light catches the edges.
+const fill = new THREE.HemisphereLight(0xdfe7ff, 0x3a3444, 0.35);
+scene.add(fill);
+const sun = new THREE.DirectionalLight(0xffe4c8, 2.6);       // warm key
+sun.position.set(7, 13, 6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 0.5;
+sun.shadow.camera.far = 80;
 sun.shadow.camera.left = sun.shadow.camera.bottom = -15;
 sun.shadow.camera.right = sun.shadow.camera.top = 15;
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.02;
-scene.add(sun);
+sun.shadow.bias = -0.00025;
+sun.shadow.normalBias = 0.028;
+scene.add(sun, sun.target);
+const rim = new THREE.DirectionalLight(0xa9c8ff, 1.35);     // cool rim, from behind
+rim.position.set(-9, 7, -11);
+scene.add(rim);
 
 const floor = new THREE.Mesh(
   new THREE.PlaneGeometry(FLOOR_SIZE, FLOOR_SIZE),
-  new THREE.MeshStandardMaterial({ color: 0x33405c, roughness: 1 }),
+  new THREE.MeshStandardMaterial({ color: 0x2f3a52, roughness: 0.86, metalness: 0, envMapIntensity: 0.55 }),
 );
 floor.rotation.x = -Math.PI / 2;
 floor.position.y = -0.01;
@@ -224,18 +238,48 @@ const app = {
 
 // The wiggle effect runs on the graphics card, so the real shape never changes.
 function makeMaterial() {
-  const material = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.08, clearcoat: 0.7, clearcoatRoughness: 0.14 });
+  const material = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.06, clearcoat: 0.55, clearcoatRoughness: 0.12 });
   const uniforms = {
     uMode: { value: 0 }, uTime: { value: 0 }, uEnergy: { value: 0 },
     uOffset: { value: new THREE.Vector3() }, uCenter: { value: new THREE.Vector3() }, uHalf: { value: new THREE.Vector3(1, 1, 1) },
+    // Fine surface grain (look.js): x = tiles per unit, y = bump strength, z = roughness wobble.
+    uMicro: { value: microTexture() }, uMicroSet: { value: new THREE.Vector3(9, 0.045, 0.14) },
   };
   material.userData.wiggle = uniforms;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
+    // The grain is laid on from three sides (no texture coordinates needed) and
+    // sticks to the shape, measured in real size so stretched shapes are not smeared.
+    shader.fragmentShader = `
+      uniform sampler2D uMicro; uniform vec3 uMicroSet;
+      varying vec3 vMicroPos; varying vec3 vMicroNormal; varying vec3 vMicroX; varying vec3 vMicroY; varying vec3 vMicroZ;
+    ${shader.fragmentShader}`
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      // Nothing in the real world is perfectly black or perfectly white.
+      diffuseColor.rgb = clamp(diffuseColor.rgb, vec3(0.012), vec3(0.86));`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      vec3 microBlend = pow(abs(normalize(vMicroNormal)), vec3(4.0));
+      microBlend /= max(microBlend.x + microBlend.y + microBlend.z, 1e-4);
+      vec3 microAt = vMicroPos * uMicroSet.x;
+      vec4 microX = texture2D(uMicro, microAt.zy), microY = texture2D(uMicro, microAt.xz), microZ = texture2D(uMicro, microAt.xy);
+      float microRough = microX.z * microBlend.x + microY.z * microBlend.y + microZ.z * microBlend.z;
+      roughnessFactor = clamp(roughnessFactor + (microRough - 0.5) * uMicroSet.z, 0.04, 1.0);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      vec3 microSlope = vec3(0.0, microX.y - 0.5, microX.x - 0.5) * microBlend.x
+        + vec3(microY.x - 0.5, 0.0, microY.y - 0.5) * microBlend.y
+        + vec3(microZ.x - 0.5, microZ.y - 0.5, 0.0) * microBlend.z;
+      normal = normalize(normal + (microSlope.x * vMicroX + microSlope.y * vMicroY + microSlope.z * vMicroZ) * (2.0 * uMicroSet.y));`);
     shader.vertexShader = `
       uniform int uMode; uniform float uTime; uniform float uEnergy;
       uniform vec3 uOffset; uniform vec3 uCenter; uniform vec3 uHalf;
-    ${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+      varying vec3 vMicroPos; varying vec3 vMicroNormal; varying vec3 vMicroX; varying vec3 vMicroY; varying vec3 vMicroZ;
+    ${shader.vertexShader}`.replace('#include <project_vertex>', `#include <project_vertex>
+      vec3 microScale = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
+      vMicroPos = transformed * microScale;
+      vMicroNormal = objectNormal;
+      vMicroX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0));
+      vMicroY = normalize(normalMatrix * vec3(0.0, 1.0, 0.0));
+      vMicroZ = normalize(normalMatrix * vec3(0.0, 0.0, 1.0));`).replace('#include <begin_vertex>', `#include <begin_vertex>
       if (uMode > 0) {
         vec3 rel = (position - uCenter) / max(uHalf, vec3(0.001));
         if (uMode == 1) {
@@ -2489,6 +2533,11 @@ liveSlider('#clear', (obj, value) => {
 let paintedGeometry = null;
 
 function recolor(obj, color) {
+  paintOver(obj, color);
+  giveFinish(obj);           // a bright color makes a metal part painted, gray makes it bare metal
+}
+
+function paintOver(obj, color) {
   const c = new THREE.Color(color);
   if (obj.geometry !== paintedGeometry) {
     const data = sculptCache.get(obj.geometry);
@@ -2690,7 +2739,7 @@ function savePicture() {
   const hidden = [floor, grid, selectionBox, gizmoHelper, preview, brushRing,
     ...app.hiddenInPictures.flatMap((list) => list()), ...world.children.filter((o) => o.userData.hole)].filter((o) => o.visible);
   hidden.forEach((o) => { o.visible = false; });
-  renderer.render(scene, camera);
+  if (app.renderFrame) app.renderFrame(true); else renderer.render(scene, camera);
   const url = renderer.domElement.toDataURL('image/png');
   hidden.forEach((o) => { o.visible = true; });
   const link = Object.assign(document.createElement('a'), { href: url, download: 'my-creation.png' });
@@ -3022,6 +3071,7 @@ function resize() {
 new ResizeObserver(resize).observe(viewport);
 
 Object.assign(app, {
+  rim, fill, overlays: [selectionBox, gizmoHelper, brushRing, preview],
   floor, grid, sun, pushUndo, snapshot, addObject, removeObject, applyLook, select, highlight, byId, colorOf, spawn, duplicate, clearWorld,
   place, dropDown, attach, followSupport, keepAboveFloor, worldBox, setRotation, reshape, replaceGeometry,
   currentSize, surfaceNormal, axisPair, aim, pick, working, toast, updateToolUI, refreshInspector,
@@ -3068,6 +3118,7 @@ initPeople(app);
 initBuild(app);
 initHouse(app);
 initLook(app);
+initStudio(app);
 initMotion(app);
 initWalk(app);
 initCircuit(app);
@@ -3085,7 +3136,7 @@ renderer.setAnimationLoop(() => {
   if (state.selected) selectionBox.box.setFromObject(state.selected);
   updateHandles();
   app.frameHooks.forEach((hook) => hook(dt));
-  renderer.render(scene, camera);
+  if (app.renderFrame) app.renderFrame(); else renderer.render(scene, camera);
 });
 window.techSparxReady = true;
 $('#bootError').hidden = true;

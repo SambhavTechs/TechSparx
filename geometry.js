@@ -398,7 +398,7 @@ export function tidy(geometry) {
 /* --------------------------------------------------------- builders */
 
 export const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-const cyl = (rt, rb, h, x = 0, y = 0, z = 0, seg = 48) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z);
+const cyl = (rt, rb, h, x = 0, y = 0, z = 0, seg = 64) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z);
 
 // Fuse several parts into one solid so tools and printing work cleanly.
 export function fuse(parts, color) {
@@ -409,7 +409,7 @@ export function fuse(parts, color) {
 
 const carve = (solid, hole, color) => csg(standardize(solid, color), standardize(hole, color), SUBTRACTION);
 
-const capsule = (w, h, d) => new THREE.CapsuleGeometry(0.5, 1, 12, 40).scale(w, h / 2, d);
+const capsule = (w, h, d) => new THREE.CapsuleGeometry(0.5, 1, 16, 56).scale(w, h / 2, d);
 
 // Shapes that are rebuilt when resized, so their walls keep the same thickness.
 export const PARAMETRIC = {
@@ -475,7 +475,7 @@ function cableCurve() {
 
 function drinkingGlass() {
   const profile = [[0, 0], [0.55, 0], [0.75, 2], [0.65, 2], [0.47, 0.2], [0, 0.2]].map(([x, y]) => new THREE.Vector2(x, y));
-  return new THREE.LatheGeometry(profile, 56);
+  return new THREE.LatheGeometry(profile, 72);
 }
 
 function wallCharger() {
@@ -496,13 +496,13 @@ function chair() {
 export const SHAPE_GROUPS = [
   {
     id: 'basic', title: 'Basic Shapes', items: [
-      item('Box', solid(() => box(2, 2, 2), '#5b7cfa'), 'Adds a square block.'),
-      item('Ball', solid(() => new THREE.SphereGeometry(1, 48, 32), '#ef476f'), 'Adds a round ball.'),
+      item('Box', solid(() => new RoundedBoxGeometry(2, 2, 2, 3, 0.08), '#5b7cfa'), 'Adds a square block.'),
+      item('Ball', solid(() => new THREE.SphereGeometry(1, 64, 48), '#ef476f'), 'Adds a round ball.'),
       item('Cylinder', solid(() => cyl(1, 1, 2), '#19b87a'), 'Adds a round can shape.'),
       item('Cone', solid(() => cyl(0, 1, 2), '#ff9f1c'), 'Adds a pointy cone.'),
-      item('Capsule', solid(() => new THREE.CapsuleGeometry(0.65, 1.2, 14, 40), '#9b5de5'), 'Adds a solid pill shape.'),
-      item('Dome', () => tidy(carve(new THREE.SphereGeometry(1.2, 48, 32), box(3, 2, 3, 0, -1, 0), '#2ec4b6')), 'Adds half of a ball.'),
-      item('Donut', solid(() => new THREE.TorusGeometry(0.75, 0.32, 24, 64).rotateX(Math.PI / 2), '#ff77c8'), 'Adds a ring with a hole in the middle.'),
+      item('Capsule', solid(() => new THREE.CapsuleGeometry(0.65, 1.2, 16, 56), '#9b5de5'), 'Adds a solid pill shape.'),
+      item('Dome', () => tidy(carve(new THREE.SphereGeometry(1.2, 64, 40), box(3, 2, 3, 0, -1, 0), '#2ec4b6')), 'Adds half of a ball.'),
+      item('Donut', solid(() => new THREE.TorusGeometry(0.75, 0.32, 32, 96).rotateX(Math.PI / 2), '#ff77c8'), 'Adds a ring with a hole in the middle.'),
       item('Pyramid', solid(() => cyl(0, 1.4, 2, 0, 0, 0, 4).rotateY(Math.PI / 4), '#ffd23f'), 'Adds a pyramid with a square bottom.'),
       item('Hexagon', solid(() => cyl(1.1, 1.1, 1.2, 0, 0, 0, 6), '#4cc9f0'), 'Adds a six-sided block.'),
       item('Ramp', solid(wedge, '#f77f00'), 'Adds a sloped ramp.'),

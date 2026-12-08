@@ -32,7 +32,7 @@ function merge(list) {
 
 const paint = (geometry, color) => standardize(geometry, color);
 const block = (w, h, d, x, y, z, color) => paint(box(w, h, d, x, y, z), color);
-const rod = (r, y0, y1, x, z, color, sides = 12) => paint(new THREE.CylinderGeometry(r, r, y1 - y0, sides).translate(x, (y0 + y1) / 2, z), color);
+const rod = (r, y0, y1, x, z, color, sides = 16) => paint(new THREE.CylinderGeometry(r, r, y1 - y0, sides).translate(x, (y0 + y1) / 2, z), color);
 const lathe = (profile, color, segments = 36) => paint(spun(profile, segments), color);
 const along = (g) => g.rotateZ(Math.PI / 2);          // turns an upright cylinder to lie along X
 
@@ -156,16 +156,16 @@ const ELECTRONICS = {
       const [a, b, m] = ohmBands(v.ohms);
       const bands = [BAND_COLORS[a], BAND_COLORS[b], BAND_COLORS[m], GOLD].map((c, i) => {
         const x = -length * 0.32 + i * (i === 3 ? length * 0.22 : length * 0.2);
-        return paint(along(new THREE.CylinderGeometry(0.235, 0.235, 0.08, 20)).translate(x, 0.6, 0), c);
+        return paint(along(new THREE.CylinderGeometry(0.235, 0.235, 0.08, 32)).translate(x, 0.6, 0), c);
       });
       return merge([
         leg(-half, 0, 0.6), leg(half, 0, 0.6),
-        paint(along(new THREE.CylinderGeometry(0.2, 0.2, length, 24)).translate(0, 0.6, 0), color),
-        paint(along(new THREE.CylinderGeometry(0.26, 0.26, 0.14, 24)).translate(-length / 2, 0.6, 0), color),
-        paint(along(new THREE.CylinderGeometry(0.26, 0.26, 0.14, 24)).translate(length / 2, 0.6, 0), color),
+        paint(along(new THREE.CylinderGeometry(0.2, 0.2, length, 36)).translate(0, 0.6, 0), color),
+        paint(along(new THREE.CylinderGeometry(0.26, 0.26, 0.14, 36)).translate(-length / 2, 0.6, 0), color),
+        paint(along(new THREE.CylinderGeometry(0.26, 0.26, 0.14, 36)).translate(length / 2, 0.6, 0), color),
         ...bands,
-        paint(along(new THREE.CylinderGeometry(0.04, 0.04, half - length / 2 + 0.05, 8)).translate(-(half + length / 2) / 2, 0.6, 0), METAL),
-        paint(along(new THREE.CylinderGeometry(0.04, 0.04, half - length / 2 + 0.05, 8)).translate((half + length / 2) / 2, 0.6, 0), METAL),
+        paint(along(new THREE.CylinderGeometry(0.04, 0.04, half - length / 2 + 0.05, 12)).translate(-(half + length / 2) / 2, 0.6, 0), METAL),
+        paint(along(new THREE.CylinderGeometry(0.04, 0.04, half - length / 2 + 0.05, 12)).translate((half + length / 2) / 2, 0.6, 0), METAL),
       ]);
     },
   },
@@ -189,10 +189,10 @@ const ELECTRONICS = {
     make(v, color) {
       return merge([
         leg(-0.5, 0, 0.45), leg(0.5, 0, 0.45),
-        paint(along(new THREE.CylinderGeometry(0.2, 0.2, 0.9, 20)).translate(0, 0.45, 0), color),
-        paint(along(new THREE.CylinderGeometry(0.205, 0.205, 0.12, 20)).translate(0.28, 0.45, 0), '#d8dde3'),
-        paint(along(new THREE.CylinderGeometry(0.04, 0.04, 0.4, 8)).translate(-0.55, 0.45, 0), METAL),
-        paint(along(new THREE.CylinderGeometry(0.04, 0.04, 0.4, 8)).translate(0.55, 0.45, 0), METAL),
+        paint(along(new THREE.CylinderGeometry(0.2, 0.2, 0.9, 32)).translate(0, 0.45, 0), color),
+        paint(along(new THREE.CylinderGeometry(0.205, 0.205, 0.12, 32)).translate(0.28, 0.45, 0), '#d8dde3'),
+        paint(along(new THREE.CylinderGeometry(0.04, 0.04, 0.4, 12)).translate(-0.55, 0.45, 0), METAL),
+        paint(along(new THREE.CylinderGeometry(0.04, 0.04, 0.4, 12)).translate(0.55, 0.45, 0), METAL),
       ]);
     },
   },
@@ -225,7 +225,7 @@ const ELECTRONICS = {
         block(1.7, 0.6, 0.9, 0, 0.6, 0, color),
         block(1.5, 0.12, 0.7, 0, 0.94, 0, v.on ? '#2ecc71' : '#e74c3c'),
         lever,
-        paint(new THREE.SphereGeometry(0.17, 18, 12).translate(Math.sin(tilt) * 0.85, 0.95 + Math.cos(tilt) * 0.85, 0), v.on ? '#2ecc71' : '#e5e7eb'),
+        paint(new THREE.SphereGeometry(0.17, 28, 18).translate(Math.sin(tilt) * 0.85, 0.95 + Math.cos(tilt) * 0.85, 0), v.on ? '#2ecc71' : '#e5e7eb'),
       ]);
     },
   },
@@ -239,7 +239,7 @@ const ELECTRONICS = {
         leg(-0.5, -0.3, 0.3), leg(-0.5, 0.3, 0.3), leg(0.5, -0.3, 0.3), leg(0.5, 0.3, 0.3),
         block(1.2, 0.5, 1.2, 0, 0.55, 0, '#23272f'),
         rod(0.34, 0.8, 1.1, 0, 0, color, 28),
-        paint(new THREE.SphereGeometry(0.34, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.1, 0), color),
+        paint(new THREE.SphereGeometry(0.34, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.1, 0), color),
       ]);
     },
   },
@@ -317,7 +317,7 @@ const MORE = {
     settings: [setting('uf', 'Capacitance', 1, 1000, 1, 100, 'µF')],
     tinted: true,
     make(v, color) {
-      const stripe = paint(new THREE.CylinderGeometry(0.508, 0.508, 1.3, 16, 1, false, 0.3, 0.9).translate(0, 1.0, 0), '#e5e7eb');
+      const stripe = paint(new THREE.CylinderGeometry(0.508, 0.508, 1.3, 28, 1, false, 0.3, 0.9).translate(0, 1.0, 0), '#e5e7eb');
       return merge([
         leg(-0.25, 0, 0.35), leg(0.25, 0, 0.35),
         lathe([[0, 0.3], [0.5, 0.3], [0.5, 1.6], [0.43, 1.72], [0, 1.72]], color, 36),
@@ -333,7 +333,7 @@ const MORE = {
     make(v, color) {
       return merge([
         leg(-0.5, 0, 0.5), leg(0, 0, 0.5), leg(0.5, 0, 0.5),
-        paint(new THREE.CylinderGeometry(0.46, 0.46, 1.2, 24, 1, false, Math.PI / 2, Math.PI).translate(0, 1.1, 0), color),
+        paint(new THREE.CylinderGeometry(0.46, 0.46, 1.2, 36, 1, false, Math.PI / 2, Math.PI).translate(0, 1.1, 0), color),
         block(0.92, 1.2, 0.02, 0, 1.1, 0, '#3a404b'),
         block(0.5, 0.05, 0.03, 0, 1.2, 0.03, '#9aa3ad'),
       ]);
@@ -348,7 +348,7 @@ const MORE = {
         leg(-0.5, 0, 0.6), leg(0, 0, 0.6), leg(0.5, 0, 0.6),
         block(1.6, 1.2, 0.55, 0, 1.2, 0, color),
         block(1.6, 1.0, 0.08, 0, 2.1, -0.2, '#c3c9d1'),
-        paint(new THREE.CylinderGeometry(0.17, 0.17, 0.1, 16).rotateX(Math.PI / 2).translate(0, 2.35, -0.2), '#6b7280'),
+        paint(new THREE.CylinderGeometry(0.17, 0.17, 0.1, 28).rotateX(Math.PI / 2).translate(0, 2.35, -0.2), '#6b7280'),
         block(0.9, 0.04, 0.3, 0, 1.2, 0.28, '#3a404b'),
       ]);
     },
@@ -388,8 +388,8 @@ const MORE = {
     make(v, color) {
       return merge([
         leg(-0.25, 0, 0.55), leg(0.25, 0, 0.55),
-        paint(new THREE.SphereGeometry(0.28, 20, 14).translate(0, 0.72, 0), color),
-        paint(new THREE.SphereGeometry(0.1, 12, 8).translate(0, 0.85, 0.15), '#ffe3b8'),
+        paint(new THREE.SphereGeometry(0.28, 32, 22).translate(0, 0.72, 0), color),
+        paint(new THREE.SphereGeometry(0.1, 20, 14).translate(0, 0.85, 0.15), '#ffe3b8'),
       ]);
     },
   },

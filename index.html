@@ -85,7 +85,7 @@
           <i data-icon="search"></i>
           <input id="search" type="search" placeholder="Search models" autocomplete="off">
         </div>
-        <button class="btn square" id="settingsBtn" aria-label="Settings" data-tip="Lets a grown-up add a key for extra online models."><i data-icon="gear"></i></button>
+        <button class="btn square" id="settingsBtn" aria-label="Settings" data-tip="Graphics quality, and a key for extra online models."><i data-icon="gear"></i></button>
       </div>
       <div id="tabs">
         <button class="tab active" data-tab="shapes" data-tip="Shapes you can build with.">Shapes</button>
@@ -428,10 +428,18 @@
 
   <div class="overlay" id="settings" hidden>
     <form class="card narrow" id="settingsForm">
-      <h2>Extra Online Models</h2>
+      <h2>Settings</h2>
+      <h3>Extra online models</h3>
       <p>The built-in model library works without a key. To also search Poly Pizza, paste a free key from <a href="https://poly.pizza/settings/api" target="_blank" rel="noopener">poly.pizza/settings/api</a>. It is saved only in this browser.</p>
       <label>Poly Pizza API key
         <input type="password" id="apiKey" placeholder="Paste your key here" autocomplete="off"></label>
+      <h3>Graphics</h3>
+      <label>Picture quality
+        <select id="qualitySelect">
+          <option value="auto">Automatic: studio look, simpler if the computer is slow</option>
+          <option value="high">Studio: always the best look</option>
+          <option value="fast">Fast: for older computers</option>
+        </select></label>
       <details>
         <summary>For teachers: connection helper</summary>
         <p class="note">If search says it cannot reach Poly Pizza, paste your helper’s web address here. The README explains how to make one.</p>

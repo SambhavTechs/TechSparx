@@ -90,6 +90,14 @@ Open the **Parts** tab for the **Electronics and Circuits** section, then press 
 - **Arduino:** pick the board and write rules without code, such as "Pin 13 blinks every 1 s", "Pin 9 fades", or "Pin 11 copies pin 12" (a button turning an LED on).
 - **Motors and HyperMotion:** wire a battery, a switch and a Motor, and the machine on its shaft starts turning when the circuit runs. Drag any joined gear by hand to turn the whole machine, then let go and it keeps spinning.
 
+## Graphics
+
+Shapes are drawn like a studio photo: soft lights and reflections from a lit studio, a warm main light with soft shadows on the floor, a cool light along the back edges, gentle shading in corners and creases (ambient occlusion), and a faint glow on the brightest highlights. Surfaces have a fine grain so they look like real plastic, painted metal or bare steel rather than flat color. Grey machine parts are bare metal; brightly colored ones are painted.
+
+**Settings → Graphics → Picture quality:** *Automatic* (the default) starts with the full look and turns effects off one at a time if the computer struggles. It never turns them back on by itself; reload the page to try again. *Studio* always keeps the full look. *Fast* draws plainly, for older computers. Saved pictures leave out the glow so their background stays see-through.
+
+The library models from KayKit are made in a simple low-poly style on purpose. They get the same lighting, but their shapes are not changed.
+
 ## Blueprint view
 
 The **2D** button on the right switches to a flat, light Blueprint plan for wiring and layout. Every part gets an ink outline and a value label. Press it again for the 3D view.
@@ -192,7 +200,8 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `motion.js` | HyperMotion (running machines), hand crank and the lift arrow |
 | `electronics.js` | Electronic parts and their terminals |
 | `circuit.js` | Wires, circuit solver, glow and Arduino rules |
-| `look.js` | Glossy finish, reflections and the Blueprint view |
+| `look.js` | Surface finishes, studio reflections and the Blueprint view |
+| `studio.js` | Shadows, ambient occlusion, glow and the Picture quality setting |
 | `walk.js` | Dive In (walk inside a room) |
 | `house.js` | Roofs, doors and windows |
 | `people.js` | Human figures |

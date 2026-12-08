@@ -29,10 +29,14 @@ const disc = (r, segments = 64) => polygon(Array.from({ length: segments }, (_, 
 }));
 
 // A flat outline given thickness, lying on the floor.
-function slab(shape, thickness) {
-  return new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 12 })
+function slab(shape, thickness, bevel = true) {
+  // A small bevel inside the outline, so edges catch the light; the total thickness stays the same.
+  // Pieces that are fused at a corner skip it: two bevels meeting there make thousands of slivers.
+  const b = bevel ? Math.min(0.035, thickness * 0.12) : 0;
+  if (!b) return new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 16 }).rotateX(-Math.PI / 2).translate(0, -thickness / 2, 0);
+  return new THREE.ExtrudeGeometry(shape, { depth: thickness - 2 * b, curveSegments: 16, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2 })
     .rotateX(-Math.PI / 2)
-    .translate(0, -thickness / 2, 0);
+    .translate(0, -thickness / 2 + b, 0);
 }
 
 function roundedRect(w, h, r) {
@@ -51,7 +55,7 @@ function roundedRect(w, h, r) {
 }
 
 // A solid made by spinning a closed [radius, height] outline.
-function spun(profile, segments = 56) {
+function spun(profile, segments = 64) {
   const points = [...profile, profile[0]].map(([r, y]) => new THREE.Vector2(r, y));
   return new THREE.LatheGeometry(points, segments);
 }
@@ -406,7 +410,7 @@ export const PARTS = {
       const count = Math.max(5, Math.min(14, Math.floor(TAU * middle / (ball * 2.4))));
       const balls = Array.from({ length: count }, (_, i) => {
         const a = i / count * TAU;
-        return new THREE.SphereGeometry(ball, 14, 10).translate(Math.cos(a) * middle, 0, Math.sin(a) * middle);
+        return new THREE.SphereGeometry(ball, 16, 12).translate(Math.cos(a) * middle, 0, Math.sin(a) * middle);
       });
       return tidy(fuse([ring(r, r + band), ring(R - band, R), web, ...balls], color));
     },
@@ -538,7 +542,7 @@ export const PARTS = {
       const arm = () => {
         const s = polygon([[0, -width / 2], [leg, -width / 2], [leg, width / 2], [0, width / 2]]);
         s.holes.push(circle(thickness + (leg - thickness) / 2, 0, radius, 28));
-        return slab(s, thickness).translate(0, thickness / 2, 0);
+        return slab(s, thickness, false).translate(0, thickness / 2, 0);
       };
       const flat = arm();
       const upright = arm().rotateZ(Math.PI / 2).translate(thickness, 0, 0);
