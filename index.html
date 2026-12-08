@@ -29,13 +29,43 @@
     #splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: radial-gradient(circle at 50% 42%, #1a1030 0, #080c14 62%); transition: opacity .55s ease; }
     #splash.leaving { opacity: 0; pointer-events: none; }
     #splash .turn { width: 132px; height: 132px; transform: rotate(-24deg); perspective: 600px; filter: drop-shadow(0 0 26px rgba(220, 100, 205, .6)); }
-    #splash .turn img { display: block; width: 100%; height: 100%; animation: splashSpin 5.5s linear infinite; }
-    #splash .name { font: 700 34px "Chakra Petch", "Segoe UI", system-ui, sans-serif; letter-spacing: .1em; color: #f27cc6; background: linear-gradient(100deg, #f27cc6, #a579ee); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+    #splash .spin { position: relative; width: 100%; height: 100%; animation: splashSpin 5.5s linear infinite; }
+    #splash .spin img { display: block; width: 100%; height: 100%; }
+    /* Light film over the logo: a diagonal pink-violet sheen, cut to the logo's own shape. */
+    #splash .glint { position: absolute; inset: 0; overflow: hidden; mix-blend-mode: screen; -webkit-mask: url(logo.svg) center / contain no-repeat; mask: url(logo.svg) center / contain no-repeat; }
+    #splash .glint::before { content: ""; position: absolute; top: -30%; bottom: -30%; left: 0; width: 100%; background: linear-gradient(105deg, transparent 30%, rgba(255, 46, 147, .18) 40%, rgba(245, 208, 254, .95) 49%, rgba(168, 85, 247, .6) 54%, rgba(99, 102, 241, .2) 60%, transparent 70%); transform: translate3d(-110%, 0, 0); animation: filmSweep 2.8s cubic-bezier(.5, 0, .25, 1) .45s infinite; will-change: transform; }
+    /* The same sheen then crosses the name, clipped to the letters (a tiny area, so cheap to redraw). */
+    #splash .name { font: 700 34px "Chakra Petch", "Segoe UI", system-ui, sans-serif; letter-spacing: .1em; color: #f27cc6; background: linear-gradient(105deg, transparent 38%, rgba(255, 46, 147, .55) 44%, #f5d0fe 50%, rgba(168, 85, 247, .75) 55%, transparent 62%) 100% 0 / 250% 100% no-repeat, linear-gradient(100deg, #f27cc6, #a579ee); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: nameSweep 2.8s cubic-bezier(.5, 0, .25, 1) .72s infinite; }
+    @keyframes filmSweep { 0% { transform: translate3d(-110%, 0, 0); } 42%, 100% { transform: translate3d(110%, 0, 0); } }
+    @keyframes nameSweep { 0% { background-position: 100% 0, 0 0; } 42%, 100% { background-position: 0% 0, 0 0; } }
+
+    /* Edge film: a soft ribbon of light that grows out of the bottom edge, wraps all four
+       sides of the screen, keeps flowing while the app loads, then dissolves. The light is
+       painted once (script below) and then only fades, so it stays smooth; the only
+       repainted part is the short wrap-around (an @property angle). */
+    @property --film-wrap { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+    #edgeFilm { position: fixed; inset: 0; z-index: 101; pointer-events: none; overflow: hidden; contain: strict; animation: filmIn .5s ease-out backwards; transition: opacity 1.3s ease; }
+    #edgeFilm.fading { opacity: 0; }
+    /* Two arcs grow from the bottom centre, one each way round, and meet at the top. */
+    #edgeFilm .wrap { position: absolute; inset: 0; --film-wrap: 0deg; -webkit-mask: conic-gradient(from 180deg, #000 var(--film-wrap), transparent calc(var(--film-wrap) + 80deg)), conic-gradient(from 180deg, transparent calc(280deg - var(--film-wrap)), #000 calc(360deg - var(--film-wrap))); mask: conic-gradient(from 180deg, #000 var(--film-wrap), transparent calc(var(--film-wrap) + 80deg)), conic-gradient(from 180deg, transparent calc(280deg - var(--film-wrap)), #000 calc(360deg - var(--film-wrap))); animation: filmWrap 1.7s cubic-bezier(.3, .1, .2, 1) .15s forwards; }
+    #edgeFilm .wrap.open { -webkit-mask: none; mask: none; }
+    #edgeFilm .tier { position: absolute; inset: 0; will-change: opacity; animation: filmBreathe 3.2s ease-in-out infinite alternate; }
+    #edgeFilm canvas { position: absolute; inset: 0; width: 100%; height: 100%; will-change: opacity; }
+    #edgeFilm .b { opacity: 0; animation: filmShift 2.6s ease-in-out infinite alternate; }
+    @keyframes filmIn { from { opacity: 0; } }
+    @keyframes filmWrap { to { --film-wrap: 200deg; } }
+    @keyframes filmShift { to { opacity: 1; } }
+    @keyframes filmBreathe { from { opacity: .72; } to { opacity: 1; } }
+    /* Reveal: light film sweeping over each panel of the app as the opening screen lifts. */
+    #hudFilm { position: fixed; inset: 0; z-index: 19; pointer-events: none; }
+    #hudFilm .pane { position: fixed; overflow: hidden; mix-blend-mode: screen; opacity: 0; contain: paint; }
+    #hudFilm .pane::after { content: ""; position: absolute; inset: 0; border: 1px solid rgba(245, 208, 254, .85); border-radius: inherit; box-shadow: inset 0 0 14px rgba(168, 85, 247, .45), inset 0 0 2px rgba(255, 46, 147, .9); }
+    #hudFilm .band { position: absolute; top: 0; bottom: 0; left: 0; width: 190px; background: linear-gradient(90deg, transparent, rgba(99, 102, 241, .22) 22%, rgba(168, 85, 247, .5) 38%, rgba(245, 208, 254, .92) 50%, rgba(255, 46, 147, .5) 62%, transparent); will-change: transform; }
+    @media (prefers-reduced-motion: reduce) { #splash .spin, #splash .glint::before, #splash .name { animation: none; } #splash .glint, #edgeFilm { display: none; } }
     #splash .name b { font-weight: 700; }
     #splash .loading-tip { position: absolute; bottom: 9vh; left: 0; right: 0; padding: 0 24px; text-align: center; font: 400 14px Inter, "Segoe UI", system-ui, sans-serif; color: rgba(160, 172, 205, .62); }
     #splash .loading-tip small { display: block; margin-bottom: 5px; font: 600 10.5px "Chakra Petch", "Segoe UI", system-ui, sans-serif; letter-spacing: .24em; color: rgba(210, 130, 220, .55); }
     @keyframes splashSpin { to { transform: rotateY(360deg); } }
-    @media (prefers-reduced-motion: reduce) { #splash .turn img { animation: none; } }
   </style>
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
@@ -51,10 +81,59 @@
 </head>
 <body>
   <div id="splash" role="status" aria-label="TechSparx is loading">
-    <div class="turn"><img src="logo.svg" alt=""></div>
+    <div class="turn"><div class="spin"><img src="logo.svg" alt=""><i class="glint"></i></div></div>
     <div class="name">Tech<b>Sparx</b></div>
     <p class="loading-tip"><small>DID YOU KNOW</small><span id="splashTip"></span></p>
   </div>
+  <div id="edgeFilm" aria-hidden="true">
+    <div class="wrap">
+      <div class="tier"><canvas class="a"></canvas><canvas class="b"></canvas></div>
+    </div>
+  </div>
+  <script>
+    // Paint the edge film once: the pink-violet light around the screen, fading softly inward
+    // (a wide glow and a thin bright line). Two copies with shifted colors cross-fade, so the
+    // light seems to flow while the browser only blends two still pictures.
+    (function () {
+      var film = document.getElementById('edgeFilm');
+      var w = Math.max(innerWidth, 1), h = Math.max(innerHeight, 1);
+      var probe = document.createElement('canvas').getContext('2d');
+      if (!probe || !probe.createConicGradient) { film.remove(); return; }
+      var mask = document.createElement('canvas');
+      mask.width = w; mask.height = h;
+      var m = mask.getContext('2d');
+      function frame(feather, strength) {
+        m.globalAlpha = strength;
+        [[w, 0], [0, h]].forEach(function (d) {
+          var f = Math.min(feather / (d[0] || d[1]), 0.45);
+          var g = m.createLinearGradient(0, 0, d[0], d[1]);
+          // A bell-shaped fall-off, like a Gaussian blur, rather than a straight ramp.
+          for (var k = 0; k <= 10; k++) {
+            var s = k / 10, a = Math.exp(-4.5 * s * s) * (1 - s);
+            g.addColorStop(f * s, 'rgba(0,0,0,' + a.toFixed(3) + ')');
+            g.addColorStop(1 - f * s, 'rgba(0,0,0,' + a.toFixed(3) + ')');
+          }
+          m.fillStyle = g;
+          m.fillRect(0, 0, w, h);
+        });
+      }
+      frame(130, 0.55);  // soft glow reaching into the screen
+      frame(12, 0.95);   // bright ribbon right at the edge
+      var colors = ['#ff2e93', '#a855f7', '#6366f1', '#f5d0fe', '#ff2e93', '#a855f7', '#6366f1', '#f5d0fe', '#ff2e93'];
+      var stops = [0, 0.14, 0.27, 0.36, 0.48, 0.61, 0.73, 0.84, 1];
+      [0, 65].forEach(function (phase, i) {
+        var c = film.querySelectorAll('canvas')[i];
+        c.width = w; c.height = h;
+        var x = c.getContext('2d');
+        var g = x.createConicGradient((phase - 90) * Math.PI / 180, w / 2, h / 2);
+        colors.forEach(function (col, k) { g.addColorStop(stops[k], col); });
+        x.fillStyle = g;
+        x.fillRect(0, 0, w, h);
+        x.globalCompositeOperation = 'destination-in';
+        x.drawImage(mask, 0, 0);
+      });
+    })();
+  </script>
   <header id="topbar">
     <div class="logo"><img src="logo.svg" alt=""><span>Tech<b>Sparx</b></span></div>
     <button class="btn" id="undoBtn" data-tip="Takes back the last thing you did." disabled><i data-icon="undo"></i><span>Undo</span></button>
@@ -658,10 +737,55 @@
       ];
       var splash = document.getElementById('splash');
       document.getElementById('splashTip').textContent = tips[Math.floor(Math.random() * tips.length)];
+      var film = document.getElementById('edgeFilm');
+      // Once the ribbon has wrapped all the way round, drop its mask so nothing is redrawn.
+      if (film) film.firstElementChild.addEventListener('animationend', function (e) { if (e.animationName === 'filmWrap') e.target.classList.add('open'); });
       var started = Date.now();
+      // The opening screen lifts: panels rise in a diagonal wave from the top left, each with
+      // a pink-violet light film sweeping across it and its edge lighting up. Only transform,
+      // translate and opacity are animated, and nothing here can be clicked.
+      function reveal() {
+        if (!Element.prototype.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        var layer = document.createElement('div');
+        layer.id = 'hudFilm';
+        layer.setAttribute('aria-hidden', 'true');
+        var runs = [];
+        var ease = 'cubic-bezier(.45, 0, .2, 1)';
+        ['#topbar', '#library', '#tools', '#viewButtons', '#inspector'].forEach(function (sel) {
+          var el = document.querySelector(sel);
+          if (!el || !el.offsetParent || !el.offsetWidth) return;
+          var r = el.getBoundingClientRect();
+          if (r.width < 4 || r.height < 4) return;
+          var delay = 120 + Math.round(520 * (r.left + r.top * 0.8) / Math.max(innerWidth, 1));
+          runs.push(el.animate([{ opacity: 0, translate: '0 10px' }, { opacity: 1, translate: '0 0' }],
+            { duration: 620, delay: delay, easing: 'cubic-bezier(.2, .7, .2, 1)', fill: 'backwards' }).finished);
+          var pane = document.createElement('div');
+          pane.className = 'pane';
+          pane.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;border-radius:' + getComputedStyle(el).borderRadius;
+          var band = document.createElement('i');
+          band.className = 'band';
+          pane.appendChild(band);
+          layer.appendChild(pane);
+          var time = 700 + Math.min(r.width, 1400) * 0.35;
+          runs.push(pane.animate([{ opacity: 0 }, { opacity: 1, offset: 0.18 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }],
+            { duration: time, delay: delay, easing: 'ease-out', fill: 'both' }).finished);
+          // A slanted band; it starts and ends fully outside the panel, so no edge ever shows.
+          var lean = Math.tan(18 * Math.PI / 180) * r.height / 2;
+          runs.push(band.animate([{ transform: 'translate3d(' + -(200 + lean) + 'px, 0, 0) skewX(-18deg)' }, { transform: 'translate3d(' + (r.width + lean + 10) + 'px, 0, 0) skewX(-18deg)' }],
+            { duration: time * 0.85, delay: delay + 40, easing: ease, fill: 'both' }).finished);
+        });
+        document.body.appendChild(layer);
+        Promise.all(runs).then(function () { layer.remove(); }, function () { layer.remove(); });
+      }
       function leave() {
         splash.className = 'leaving';
         setTimeout(function () { splash.remove(); }, 700);
+        reveal();
+        // The edge film keeps flowing around the screen while the panels appear, then dissolves.
+        if (film) {
+          setTimeout(function () { film.className = 'fading'; }, 750);
+          setTimeout(function () { film.remove(); }, 2200);
+        }
       }
       var timer = setInterval(function () {
         var waited = Date.now() - started;
