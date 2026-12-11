@@ -28,6 +28,7 @@ import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
 import { initAccounts } from './accounts.js';
 import { initCollab } from './collab.js';
 import { initStudio } from './studio.js';
+import { initScapes } from './scapes.js';
 import { detailUniform } from './detail.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -1281,13 +1282,13 @@ function updateNoMatch() {
 
 function filterLibrary() {
   const query = $('#search').value.trim().toLowerCase();
-  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'parts', 'electronics', 'people', 'local']) {
+  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'parts', 'electronics', 'people', 'local', 'scapes']) {
     let shown = 0;
     for (const button of $$(`#${id}Grid .item`)) {
       button.hidden = !button.dataset.search.includes(query);
       if (!button.hidden) shown++;
     }
-    $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== ({ parts: 'parts', electronics: 'parts', people: 'people' }[id] ?? 'shapes'));
+    $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== ({ parts: 'parts', electronics: 'parts', people: 'people', scapes: 'scapes' }[id] ?? 'shapes'));
   }
   updateNoMatch();
 }
@@ -3202,6 +3203,7 @@ initBuild(app);
 initHouse(app);
 initLook(app);
 initStudio(app);
+initScapes(app);
 initMotion(app);
 initWalk(app);
 initCircuit(app);

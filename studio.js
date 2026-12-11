@@ -100,11 +100,13 @@ export function initStudio(app) {
   const box = new THREE.Box3();
   const sphere = new THREE.Sphere();
   const dir = new THREE.Vector3(7, 13, 6).normalize();
-  let fitted = -1, wait = 0;
+  let fitted = -1, wait = 0, litFrom = null;
   function fitShadow() {
-    if (fitted === app.revision && wait++ < 60) return;
+    const from = app.sunDir ?? dir;      // a scape (scapes.js) can move the sun
+    if (fitted === app.revision && from === litFrom && wait++ < 60) return;
     wait = 0;
     fitted = app.revision;
+    litFrom = from;
     box.makeEmpty();
     for (const o of world.children) if (o.visible && !o.userData.hole) box.expandByObject(o);
     if (box.isEmpty()) box.set(new THREE.Vector3(-4, 0, -4), new THREE.Vector3(4, 2, 4));
@@ -112,7 +114,7 @@ export function initStudio(app) {
     const r = THREE.MathUtils.clamp(sphere.radius * 1.15 + 1, 5, 45);
     const c = sphere.center;
     sun.target.position.set(c.x, Math.max(0, c.y - sphere.radius * 0.5), c.z);
-    sun.position.copy(sun.target.position).addScaledVector(dir, r + 20);
+    sun.position.copy(sun.target.position).addScaledVector(from, r + 20);
     const cam = sun.shadow.camera;
     cam.left = cam.bottom = -r;
     cam.right = cam.top = r;
@@ -122,6 +124,7 @@ export function initStudio(app) {
     // Sharper maps need a smaller nudge against shadow speckles.
     sun.shadow.normalBias = 0.012 + r * 0.0012;
     sun.shadow.bias = -0.0001 - r * 0.000006;
+    dustUniforms.uSunDir.value.copy(from);
     placeDust(c, r);
   }
 
@@ -220,7 +223,7 @@ export function initStudio(app) {
   app.renderFrame = (picture = false) => {
     fitShadow();
     // Dust only in the 3D view: not in Fast mode, the flat Blueprint plan or saved pictures.
-    dust.visible = level > 0 && !picture && !app.blueprint?.on;
+    dust.visible = level > 0 && !picture && !app.blueprint?.on && !app.scape?.active;   // scapes bring their own air
     dustUniforms.uTime.value = performance.now() / 1000;
     dustUniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
     const glow = bloom.enabled;

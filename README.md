@@ -100,6 +100,30 @@ Up close, things have the texture of what they are made of. Sofas, beds, pillows
 
 The library models from KayKit are made in a simple low-poly style on purpose. They are shaded smoothly (corners sharper than 60° stay crisp) and get the same lighting and textures, but their shapes are not changed.
 
+## Scapes: surroundings for your build
+
+The **Scapes** tab on the left changes what is around your build: the ground, the sky, the light and reflections, the mist, and things drifting in the air. Your models are never moved or changed. The middle of every scape is a flat, level area at floor height, so everything stays exactly where it stood, and the ground rises gently into hills, dunes or walls further out.
+
+You can also find scapes with the search box, by name, by words such as *sahara*, *glacier*, *cyberpunk*, *rock garden* or *red planet*, or by typing *scape* or *environment* to list them all. Each one is marked **Environment**.
+
+| Scape | What is there |
+|---|---|
+| Studio Default | The usual clean studio |
+| Desert Dunes | Windswept dunes with rippled sand that sparkles, rocks, dry scrub, golden-hour sun, blowing sand |
+| Arctic Snow | Snowbanks and peaks, glittering snow with icy patches, frosted rocks, falling snow |
+| Lush Grassland | Thousands of grass blades swaying in the wind, wildflowers, pebbles, trees on the hills, pollen |
+| Tropical Beach | Dry sand turning to wet, shiny sand, moving see-through sea with foam, shells, driftwood, palms |
+| Misty Pine Forest | Moss and pine needles, tall pines, ferns, rays of sun through the mist, glowing spores |
+| Japanese Zen Garden | Raked gravel that circles round the stones, mossy rocks, stone lanterns that glow, a wooden deck, cherry trees dropping petals |
+| Rustic Village | Cobbled square and lanes with moss in the gaps, cottages with lit windows, fences, lantern posts, dusk |
+| Rainy Night City | Wet road with mirror-like puddles, road markings, curbs, lit towers, streetlights, pink and cyan neon, rain |
+| Industrial Robotics Lab | Polished concrete with joints and oil stains, hazard stripes round the work area, steel trusses, robot arms, ceiling lights, haze |
+| Modern Glass Rooftop | Stone tiles, glass railings, planters, a sunset over the city below, blurred city lights |
+| Mars Canyon | Layered red rock, craters, dark boulders, a salmon sky, swirling dust |
+| Lunar Surface | Grey dust and craters, hard sunlight and sharp shadows, black starry sky, the Earth on the horizon |
+
+Everything is made in the browser when you pick a scape, so it takes a few seconds; the previous scape is cleared from memory first. Scapes are hidden in Blueprint view and in saved pictures (which keep their see-through background). The scape you pick is not saved with the project or shared with people working with you.
+
 ## Blueprint view
 
 The **2D** button on the right switches to a flat, light Blueprint plan for wiring and layout. Every part gets an ink outline and a value label. Press it again for the 3D view.
@@ -205,6 +229,8 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `look.js` | Surface finishes, studio reflections and the Blueprint view |
 | `studio.js` | Shadows, ambient occlusion, glow, floating dust and the Picture quality setting |
 | `detail.js` | Close-up textures: woven cloth, skin, wood grain, hair and leather |
+| `scapes.js` | The Scapes: the 13 surroundings, switching between them, and their place in the search and the Scapes tab |
+| `scapekit.js` | Building blocks for the scapes: terrain, ground textures, sky, particles, scattered plants and rocks |
 | `walk.js` | Dive In (walk inside a room) |
 | `house.js` | Roofs, doors and windows |
 | `people.js` | Human figures |
