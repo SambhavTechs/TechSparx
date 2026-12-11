@@ -1,6 +1,7 @@
 // Human figures that can be posed and dressed.
 
 import * as THREE from 'three';
+import { giveFinish } from './look.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { standardize, tidy, fuse, box, paintGeometry, centerGeometry } from './geometry.js';
 
@@ -63,17 +64,17 @@ function join(parts) {
 // A rounded rod from one joint to the next.
 function rod(from, to, radius, color) {
   const direction = to.clone().sub(from);
-  const g = new THREE.CapsuleGeometry(radius, direction.length(), 3, 10)
+  const g = new THREE.CapsuleGeometry(radius, direction.length(), 4, 14)
     .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), direction.normalize()));
   const middle = from.clone().add(to).multiplyScalar(0.5);
   return standardize(g.translate(middle.x, middle.y, middle.z), color);
 }
 
 const ball = (r, at, color, sx = 1, sy = 1, sz = 1) => standardize(
-  new THREE.SphereGeometry(r, 18, 12).scale(sx, sy, sz).translate(at.x, at.y, at.z), color);
+  new THREE.SphereGeometry(r, 22, 16).scale(sx, sy, sz).translate(at.x, at.y, at.z), color);
 
 const tube = (top, bottom, height, at, color, squash = 1) => standardize(
-  new THREE.CylinderGeometry(top, bottom, height, 20).scale(1, 1, squash).translate(at.x, at.y, at.z), color);
+  new THREE.CylinderGeometry(top, bottom, height, 24).scale(1, 1, squash).translate(at.x, at.y, at.z), color);
 
 // A draft is only the loose pieces: instant, and good enough for a thumbnail.
 export function makePerson(options, draft = false) {
@@ -170,6 +171,7 @@ export function initPeople(app) {
       app.reshape(obj, () => {
         obj.userData.person = person;
         app.replaceGeometry(obj, geometry);
+        giveFinish(obj);      // tell the shader the new skin, hair and clothes colors
       });
       app.refreshInspector();
     });

@@ -94,9 +94,11 @@ Open the **Parts** tab for the **Electronics and Circuits** section, then press 
 
 Shapes are drawn like a studio photo: soft lights and reflections from a lit studio, a warm main light with soft shadows on the floor, a cool light along the back edges, gentle shading in corners and creases (ambient occlusion), and a faint glow on the brightest highlights. Surfaces have a fine grain so they look like real plastic, painted metal or bare steel rather than flat color. Grey machine parts are bare metal; brightly colored ones are painted.
 
+Up close, things have the texture of what they are made of. Sofas, beds, pillows and rugs are woven cloth, with threads you can see when you zoom in. People have skin with fine pores and a warm glow, hair in strands, finely woven clothes, leather shoes and glossy eyes. Tables, chairs, shelves and other wooden furniture show wood grain, with a trace of dust on top. Furniture is recognised by its name, so a class model called "sofa" gets cloth too. Tiny specks of dust drift slowly through the main light, as in a studio photo; they are left out in Fast mode, Blueprint view and saved pictures.
+
 **Settings → Graphics → Picture quality:** *Automatic* (the default) starts with the full look and turns effects off one at a time if the computer struggles. It never turns them back on by itself; reload the page to try again. *Studio* always keeps the full look. *Fast* draws plainly, for older computers. Saved pictures leave out the glow so their background stays see-through.
 
-The library models from KayKit are made in a simple low-poly style on purpose. They get the same lighting, but their shapes are not changed.
+The library models from KayKit are made in a simple low-poly style on purpose. They are shaded smoothly (corners sharper than 60° stay crisp) and get the same lighting and textures, but their shapes are not changed.
 
 ## Blueprint view
 
@@ -201,7 +203,8 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `electronics.js` | Electronic parts and their terminals |
 | `circuit.js` | Wires, circuit solver, glow and Arduino rules |
 | `look.js` | Surface finishes, studio reflections and the Blueprint view |
-| `studio.js` | Shadows, ambient occlusion, glow and the Picture quality setting |
+| `studio.js` | Shadows, ambient occlusion, glow, floating dust and the Picture quality setting |
+| `detail.js` | Close-up textures: woven cloth, skin, wood grain, hair and leather |
 | `walk.js` | Dive In (walk inside a room) |
 | `house.js` | Roofs, doors and windows |
 | `people.js` | Human figures |

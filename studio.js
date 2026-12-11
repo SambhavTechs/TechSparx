@@ -11,11 +11,13 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { buildDetail } from './detail.js';
 
 const KEY = 'techsparxQuality';     // 'auto' | 'high' | 'fast'
 
 export function initStudio(app) {
   const { renderer, scene, camera, world, sun } = app;
+  buildDetail(renderer);                 // close-up cloth, skin and wood detail, made in the background
 
   /* --------------------------------------------------------- passes */
 
@@ -120,6 +122,95 @@ export function initStudio(app) {
     // Sharper maps need a smaller nudge against shadow speckles.
     sun.shadow.normalBias = 0.012 + r * 0.0012;
     sun.shadow.bias = -0.0001 - r * 0.000006;
+    placeDust(c, r);
+  }
+
+  /* ------------------------------------------------ dust in the light */
+
+  // A few hundred tiny motes drift slowly through the key light, like dust caught in a
+  // studio photograph. Motes inside the slanted column of sunlight glow warm; the rest
+  // are barely there. All the drifting happens on the graphics card.
+  const DUST = 280;
+  const unit = new Float32Array(DUST * 3), seeds = new Float32Array(DUST * 4);
+  for (let i = 0; i < DUST; i++) {
+    unit.set([Math.random() * 2 - 1, Math.random(), Math.random() * 2 - 1], i * 3);
+    // size (mostly small, a few larger), phase, drift speed, brightness
+    seeds.set([0.45 + Math.pow(Math.random(), 3) * 1.8, Math.random(), Math.random(), 0.35 + Math.random() * 0.65], i * 4);
+  }
+  const dustGeometry = new THREE.BufferGeometry();
+  dustGeometry.setAttribute('position', new THREE.BufferAttribute(unit, 3));
+  dustGeometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 4));
+  const sprite = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d');
+    const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.3, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.65, 'rgba(255,255,255,0.12)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  const dustUniforms = {
+    uTime: { value: 0 }, uSprite: { value: sprite },
+    uCenter: { value: new THREE.Vector3() }, uSpan: { value: new THREE.Vector3(8, 6, 8) },
+    uSunDir: { value: dir.clone() }, uBeamAt: { value: new THREE.Vector3() }, uBeamR: { value: 4 },
+    uScale: { value: 600 }, uFar: { value: 60 }, uColor: { value: new THREE.Color(0xffe2c4) },
+  };
+  const dust = new THREE.Points(dustGeometry, new THREE.ShaderMaterial({
+    uniforms: dustUniforms,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `
+      attribute vec4 aSeed;
+      uniform float uTime, uScale, uBeamR, uFar;
+      uniform vec3 uCenter, uSpan, uSunDir, uBeamAt;
+      varying float vAlpha;
+      void main() {
+        vec3 p = position;
+        float speed = 0.5 + aSeed.z;
+        p.y = fract(p.y + uTime * 0.0035 * speed);                    // rising very slowly, round and round
+        p.x += sin(uTime * 0.10 * speed + aSeed.y * 6.283) * 0.05;     // and swirling a little
+        p.z += cos(uTime * 0.08 * speed + aSeed.y * 4.0) * 0.05;
+        vec3 world = uCenter + p * uSpan;
+        vec3 rel = world - uBeamAt;
+        float off = length(rel - uSunDir * dot(rel, uSunDir));
+        float beam = 0.12 + 0.88 * smoothstep(uBeamR, uBeamR * 0.3, off);
+        vec4 mv = viewMatrix * vec4(world, 1.0);
+        float depth = -mv.z;
+        gl_PointSize = clamp(0.04 * aSeed.x * uScale / max(depth, 0.1), 1.0, 12.0);
+        // Too close they would be big blurry blobs, too far just noise: fade both.
+        float fade = smoothstep(1.0, 3.5, depth) * (1.0 - smoothstep(uFar * 0.55, uFar, depth));
+        float glint = 0.7 + 0.3 * sin(uTime * 1.4 + aSeed.y * 40.0);   // catching the light as it tumbles
+        float edge = smoothstep(0.0, 0.08, p.y) * smoothstep(1.0, 0.85, p.y);
+        vAlpha = beam * fade * glint * edge * aSeed.w;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform sampler2D uSprite;
+      uniform vec3 uColor;
+      varying float vAlpha;
+      void main() {
+        float a = texture2D(uSprite, gl_PointCoord).a * vAlpha * 0.85;
+        if (a < 0.003) discard;
+        gl_FragColor = vec4(uColor * a * 3.0, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  dust.frustumCulled = false;            // the motes move in the shader, beyond their starting box
+  dust.raycast = () => {};               // never picked or clicked
+  dust.renderOrder = 10;
+  scene.add(dust);
+  app.overlays.push(dust);               // no ambient-occlusion shadow from the dust
+
+  function placeDust(center, r) {
+    dustUniforms.uCenter.value.set(center.x, 0, center.z);
+    dustUniforms.uSpan.value.set(r * 0.85, r * 0.7 + 2, r * 0.85);
+    dustUniforms.uBeamAt.value.copy(sun.target.position).y += r * 0.3;
+    dustUniforms.uBeamR.value = r * 0.5;
+    dustUniforms.uFar.value = r * 4 + 20;
   }
 
   /* ---------------------------------------------------------- frame */
@@ -128,6 +219,10 @@ export function initStudio(app) {
   // spill a faint haze over the see-through background.
   app.renderFrame = (picture = false) => {
     fitShadow();
+    // Dust only in the 3D view: not in Fast mode, the flat Blueprint plan or saved pictures.
+    dust.visible = level > 0 && !picture && !app.blueprint?.on;
+    dustUniforms.uTime.value = performance.now() / 1000;
+    dustUniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
     const glow = bloom.enabled;
     if (picture) bloom.enabled = false;
     if (level === 0 && scale === 1) renderer.render(scene, camera);

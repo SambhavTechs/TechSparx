@@ -8,12 +8,43 @@ import { prettyOhms } from './electronics.js';
 // Surface finishes: how shiny and how metallic each kind of thing is.
 // `micro` is the fine surface grain: [tiles per unit, bump strength, roughness wobble].
 export const FINISH = {
-  plastic: { metalness: 0.06, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.12, micro: [9, 0.045, 0.14] },
-  metal: { metalness: 0.9, roughness: 0.34, clearcoat: 0.1, clearcoatRoughness: 0.2, micro: [16, 0.08, 0.2] },
-  gloss: { metalness: 0.03, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05, micro: [7, 0.02, 0.06] },
-  soft: { metalness: 0, roughness: 0.7, clearcoat: 0.05, clearcoatRoughness: 0.5, micro: [20, 0.14, 0.24] },
-  paint: { metalness: 0.08, roughness: 0.4, clearcoat: 0.7, clearcoatRoughness: 0.18, micro: [12, 0.05, 0.16] },
+  plastic: { metalness: 0.06, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.12, sheen: 0, micro: [9, 0.045, 0.14] },
+  metal: { metalness: 0.9, roughness: 0.34, clearcoat: 0.1, clearcoatRoughness: 0.2, sheen: 0, micro: [16, 0.08, 0.2] },
+  gloss: { metalness: 0.03, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0, micro: [7, 0.02, 0.06] },
+  paint: { metalness: 0.08, roughness: 0.4, clearcoat: 0.7, clearcoatRoughness: 0.18, sheen: 0, micro: [12, 0.05, 0.16] },
+  // People: skin, hair, clothes and shoes each get their own detail in the shader;
+  // the eyes get a wet clear coat, so a little clear coat has to be switched on.
+  person: { metalness: 0, roughness: 0.58, clearcoat: 0.3, clearcoatRoughness: 0.3, sheen: 1, sheenRoughness: 0.6, micro: [9, 0.015, 0.06] },
+  // Sofas, beds, pillows and rugs: woven cloth, with any wooden parts left as wood.
+  textile: { metalness: 0, roughness: 0.88, clearcoat: 0.3, clearcoatRoughness: 0.35, sheen: 0.85, sheenRoughness: 0.65, micro: [9, 0.015, 0.06] },
+  // Tables, chairs, shelves and cabinets: wood grain where brown.
+  woodwork: { metalness: 0, roughness: 0.45, clearcoat: 0.35, clearcoatRoughness: 0.3, sheen: 0, micro: [9, 0.015, 0.06] },
 };
+
+const SOFT = /couch|sofa|armchair|bed|pillow|cushion|rug|mattress|blanket|curtain|towel|ottoman|beanbag/i;
+const HARD = /table|chair|stool|desk|shelf|shelves|cabinet|bench|dresser|wardrobe|bookcase|drawer|cupboard|counter/i;
+const WOODEN = ['Table', 'Chair'];    // basic shapes that are wood all through
+const SHOE = '#26242c', EYE = '#1d1b22', BACKPACK = '#ef476f', VEST = '#f4f4f6';   // fixed colors in people.js
+
+// Tell the shader what kind of thing this is. For a person, also which vertex colors are
+// skin (1), hair (3), clothes (0), shoes (4) and eyes (5): the shader picks detail by color.
+function giveSurface(obj, finish) {
+  const u = obj.material.userData.wiggle;
+  if (!u?.uSurf) return;
+  const p = obj.userData.person;
+  let mode = 0, palette = [];
+  if (finish === 'person') {
+    mode = 1;
+    // A figure painted all one color is like a statue: no skin or cloth.
+    if (!p.paint) palette = [[p.skin, 1], [p.hairColor, 3], [p.shirt, 0], [p.pants, 0], [SHOE, 4], [EYE, 5], [BACKPACK, 0], [VEST, 0]];
+  } else if (finish === 'textile') mode = 2;
+  else if (finish === 'woodwork') mode = WOODEN.includes(obj.userData.name) ? 4 : 3;
+  u.uSurf.value = mode;
+  for (let i = 0; i < 8; i++) {
+    if (palette[i]) u.uPalC.value[i].set(palette[i][0]); else u.uPalC.value[i].setRGB(-9, -9, -9);
+    u.uPalL.value[i] = palette[i] ? palette[i][1] : -1;
+  }
+}
 
 /* ------------------------------------------------- surface micro-detail */
 
@@ -107,6 +138,7 @@ function studioScene() {
 export function giveFinish(obj) {
   const name = finishName(obj);
   obj.userData.finish = name;
+  giveSurface(obj, name);
   // Checked on the material, so a rebuilt shape (Undo, opening, sharing) gets its finish again.
   if (obj.material.userData.finish === name) return;
   obj.material.userData.finish = name;
@@ -132,7 +164,12 @@ export function finishName(obj) {
     // A strong color on a mirror-like metal just reflects the gray studio and looks washed out.
     return vivid(part.color, obj.geometry) ? 'paint' : 'metal';
   }
-  if (obj.userData.person) return 'soft';
+  if (obj.userData.person) return 'person';
+  const name = obj.userData.name ?? '';
+  if (WOODEN.includes(name)) return 'woodwork';
+  // Models from the library or the class, recognised by name (no basic shape matches these).
+  if (SOFT.test(name)) return 'textile';
+  if (HARD.test(name)) return 'woodwork';
   return 'plastic';
 }
 

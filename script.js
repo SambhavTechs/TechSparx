@@ -28,6 +28,8 @@ import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
 import { initAccounts } from './accounts.js';
 import { initCollab } from './collab.js';
 import { initStudio } from './studio.js';
+import { detailUniform } from './detail.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -244,6 +246,11 @@ function makeMaterial() {
     uOffset: { value: new THREE.Vector3() }, uCenter: { value: new THREE.Vector3() }, uHalf: { value: new THREE.Vector3(1, 1, 1) },
     // Fine surface grain (look.js): x = tiles per unit, y = bump strength, z = roughness wobble.
     uMicro: { value: microTexture() }, uMicroSet: { value: new THREE.Vector3(9, 0.045, 0.14) },
+    // Close-up detail (detail.js, look.js): which kind of object this is, and for people
+    // which vertex color is skin, hair, clothes, shoes or eyes.
+    uDetail: detailUniform, uSurf: { value: 0 },
+    uPalC: { value: Array.from({ length: 8 }, () => new THREE.Color(-9, -9, -9)) },
+    uPalL: { value: new Float32Array(8).fill(-1) },
   };
   material.userData.wiggle = uniforms;
   material.onBeforeCompile = (shader) => {
@@ -252,23 +259,96 @@ function makeMaterial() {
     // sticks to the shape, measured in real size so stretched shapes are not smeared.
     shader.fragmentShader = `
       uniform sampler2D uMicro; uniform vec3 uMicroSet;
+      uniform sampler2DArray uDetail; uniform int uSurf; uniform vec3 uPalC[8]; uniform float uPalL[8];
       varying vec3 vMicroPos; varying vec3 vMicroNormal; varying vec3 vMicroX; varying vec3 vMicroY; varying vec3 vMicroZ;
     ${shader.fragmentShader}`
       .replace('#include <color_fragment>', `#include <color_fragment>
+      vec3 microBlend = pow(abs(normalize(vMicroNormal)), vec3(4.0));
+      microBlend /= max(microBlend.x + microBlend.y + microBlend.z, 1e-4);
+
+      // Close-up detail: which surface is this? 0 fabric, 1 skin, 2 wood, 3 hair, 4 leather, -1 none.
+      float dLayer = -1.0, dEye = 0.0, dDust = 0.0;
+      vec4 dX = vec4(0.5), dY = vec4(0.5), dZ = vec4(0.5), dTex = vec4(0.5);
+      #if defined( USE_COLOR )
+      if (uSurf == 1) {
+        // A person: the vertex color says which part it is (look.js passes the colors).
+        for (int i = 0; i < 8; i++) {
+          vec3 d = vColor.rgb - uPalC[i];
+          if (dLayer < -0.5 && dEye < 0.5 && dot(d, d) < 4e-4) {
+            if (uPalL[i] > 4.5) dEye = 1.0; else dLayer = uPalL[i];
+          }
+        }
+      } else if (uSurf == 4) {
+        dLayer = 2.0;                                   // made of wood all through
+      } else if (uSurf > 1) {
+        // Furniture: brown parts are wood; on sofas, beds and pillows the rest is cloth.
+        vec3 s = pow(max(vColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
+        float hi = max(s.r, max(s.g, s.b)), lo = min(s.r, min(s.g, s.b));
+        float sat = hi > 0.0 ? (hi - lo) / hi : 0.0;
+        float hue = (s.g - s.b) / max(hi - lo, 1e-4);   // 0 red .. 1 yellow, when red is strongest
+        bool woody = s.r >= s.g && s.g >= s.b && sat > 0.2 && sat < 0.88 && hi > 0.1 && hi < 0.88 && hue > 0.12 && hue < 0.8;
+        if (woody) dLayer = 2.0;
+        else if (uSurf == 2 && !(sat < 0.12 && hi < 0.32)) dLayer = 0.0;
+      }
+      #endif
+      if (dLayer > -0.5) {
+        // tiles per unit: threads, pores and strands are small; wood rings are long
+        // Clothes are woven much finer than upholstery.
+        float clothes = (uSurf == 1 && dLayer < 0.5) ? 1.0 : 0.0;
+        float scale = dLayer < 0.5 ? mix(2.4, 6.5, clothes) : dLayer < 1.5 ? 4.5 : dLayer < 2.5 ? 0.55 : dLayer < 3.5 ? 3.0 : 6.0;
+        vec3 at = vMicroPos * scale;
+        dX = texture(uDetail, vec3(at.zy, dLayer));
+        dY = texture(uDetail, vec3(at.xz, dLayer));
+        dZ = texture(uDetail, vec3(at.xy, dLayer));
+        dTex = dX * microBlend.x + dY * microBlend.y + dZ * microBlend.z;
+        float colorDepth = dLayer < 0.5 ? mix(0.45, 0.3, clothes) : dLayer < 1.5 ? 0.16 : dLayer < 2.5 ? 0.85 : dLayer < 3.5 ? 0.6 : 0.22;
+        diffuseColor.rgb *= 1.0 + (dTex.a - 0.5) * colorDepth;
+        if (dLayer > 1.5 && dLayer < 2.5) {
+          // A trace of dust settles on the tops of wooden things.
+          float up = smoothstep(0.55, 0.95, normalize(vMicroNormal).y);
+          dDust = up * smoothstep(0.42, 0.85, dY.b);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.34, 0.31), dDust * 0.3);
+        }
+      }
       // Nothing in the real world is perfectly black or perfectly white.
       diffuseColor.rgb = clamp(diffuseColor.rgb, vec3(0.012), vec3(0.86));`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      vec3 microBlend = pow(abs(normalize(vMicroNormal)), vec3(4.0));
-      microBlend /= max(microBlend.x + microBlend.y + microBlend.z, 1e-4);
       vec3 microAt = vMicroPos * uMicroSet.x;
       vec4 microX = texture2D(uMicro, microAt.zy), microY = texture2D(uMicro, microAt.xz), microZ = texture2D(uMicro, microAt.xy);
       float microRough = microX.z * microBlend.x + microY.z * microBlend.y + microZ.z * microBlend.z;
-      roughnessFactor = clamp(roughnessFactor + (microRough - 0.5) * uMicroSet.z, 0.04, 1.0);`)
+      roughnessFactor = clamp(roughnessFactor + (microRough - 0.5) * uMicroSet.z, 0.04, 1.0);
+      if (dLayer > -0.5) {
+        float base = dLayer < 0.5 ? 0.88 : dLayer < 1.5 ? 0.58 : dLayer < 2.5 ? 0.45 : dLayer < 3.5 ? 0.42 : 0.55;
+        roughnessFactor = clamp(base + (dTex.b - 0.5) * 0.3 + dDust * 0.35, 0.3, 1.0);
+      }
+      if (dEye > 0.5) roughnessFactor = 0.1;`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      if (dLayer > -0.5 || dEye > 0.5) metalnessFactor = 0.0;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 microSlope = vec3(0.0, microX.y - 0.5, microX.x - 0.5) * microBlend.x
         + vec3(microY.x - 0.5, 0.0, microY.y - 0.5) * microBlend.y
         + vec3(microZ.x - 0.5, microZ.y - 0.5, 0.0) * microBlend.z;
-      normal = normalize(normal + (microSlope.x * vMicroX + microSlope.y * vMicroY + microSlope.z * vMicroZ) * (2.0 * uMicroSet.y));`);
+      normal = normalize(normal + (microSlope.x * vMicroX + microSlope.y * vMicroY + microSlope.z * vMicroZ) * (2.0 * uMicroSet.y));
+      if (dLayer > -0.5) {
+        vec3 dSlope = vec3(0.0, dX.y - 0.5, dX.x - 0.5) * microBlend.x
+          + vec3(dY.x - 0.5, 0.0, dY.y - 0.5) * microBlend.y
+          + vec3(dZ.x - 0.5, dZ.y - 0.5, 0.0) * microBlend.z;
+        float bump = dLayer < 0.5 ? (uSurf == 1 ? 0.65 : 1.1) : dLayer < 1.5 ? 0.55 : dLayer < 2.5 ? 0.6 : dLayer < 3.5 ? 0.9 : 0.8;
+        normal = normalize(normal + (dSlope.x * vMicroX + dSlope.y * vMicroY + dSlope.z * vMicroZ) * bump);
+      }`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+      #ifdef USE_SHEEN
+      // Soft light skimming over cloth fibres, a warm glow on skin, a sheen along hair.
+      if (dLayer > -0.5 && dLayer < 0.5) { material.sheenColor = mix(diffuseColor.rgb, vec3(1.0), 0.45) * 0.85; material.sheenRoughness = 0.65; }
+      else if (dLayer > 0.5 && dLayer < 1.5) { material.sheenColor = vec3(1.0, 0.34, 0.22) * 0.32; material.sheenRoughness = 0.5; }
+      else if (dLayer > 2.5 && dLayer < 3.5) { material.sheenColor = diffuseColor.rgb * 0.8 + 0.04; material.sheenRoughness = 0.35; }
+      else material.sheenColor = vec3(0.0);
+      #endif
+      #ifdef USE_CLEARCOAT
+      // Cloth, skin and hair have no varnish; wood and leather a little.
+      if (dLayer > -0.5) material.clearcoat *= (dLayer > 1.5 && dLayer < 2.5) ? 0.7 : (dLayer > 3.5 ? 0.5 : 0.0);
+      if (dEye > 0.5) { material.clearcoat = 1.0; material.clearcoatRoughness = 0.04; }
+      #endif`);
     shader.vertexShader = `
       uniform int uMode; uniform float uTime; uniform float uEnergy;
       uniform vec3 uOffset; uniform vec3 uCenter; uniform vec3 uHalf;
@@ -925,9 +1005,12 @@ function bakeModel(root) {
   const span = Math.max(size.x, size.z) * scale;
   if (span > MODEL_MAX_SPAN) scale *= MODEL_MAX_SPAN / span;
   out.scale(scale, scale, scale);
-  out.computeVertexNormals();
-  centerGeometry(out);
-  return out;
+  // Smooth shading across the many small facets of a low-poly model, but keep real
+  // corners (sharper than 60°) crisp. Flat per-triangle normals look faceted and glinty.
+  const smooth = toCreasedNormals(out, Math.PI / 3);
+  if (smooth !== out) out.dispose();
+  centerGeometry(smooth);
+  return smooth;
 }
 
 function guessJiggle(name) {
