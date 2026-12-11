@@ -41,7 +41,8 @@ try {
   Send-Worker $true
 } catch {
   $problem = Get-Problem $_
-  if ($problem -match 'migration|tag|already') {
+  # 412 Precondition Failed: the Room was set up on an earlier run, so its setup step is refused.
+  if ($problem -match 'migration|tag|already|412|precondition') {
     Write-Host 'Live sharing was set up before; uploading the new code only.'
     try { Send-Worker $false } catch { Write-Host "Upload failed: $(Get-Problem $_)" -ForegroundColor Red; exit 1 }
   } else {
