@@ -175,6 +175,13 @@ Accounts and projects are saved online (a small Cloudflare Worker and a Neon dat
 ## Working together
 
 **Share → Work Together → Start sharing** turns the project on screen into a shared project with an invite link. Up to 5 signed-in people can build it at the same time: every shape added, moved, resized, painted or deleted shows up for the others within a second. Faces of everyone in the project show in the top bar, and the **chat** button opens a chat for the group. Undo only takes back your own changes. **Leave** keeps a copy on your screen; the owner can **Stop sharing**, which removes everyone and turns the link off. A machine running in HyperMotion only moves on your own screen, since it goes back to where it was when it stops. Setup: [cloud/README.md](cloud/README.md#working-together-live-up-to-5-people).
+
+## Friends and direct chat
+
+When you are signed in, the **Friends** button (next to your name) opens a drawer with three tabs. **Friends** lists your friends, who is online now, and an **ADMIN** or **BETA** badge for admins and beta testers. **Chat** opens the chat panel on a private chat with that friend; it works any time, not only when you build together, and messages wait there until your friend opens it. **Requests** shows requests to accept or decline, and the ones you sent. **Add Friend** finds people by the start of their username. If you are also in a shared project, the chat panel has two tabs, *Project* and your friend.
+
+Admins (set on the server, see [cloud/README.md](cloud/README.md#friends-direct-chat-and-roles-admin-beta-testers)) get an **Admin** panel in the Friends drawer to look up accounts and make them **beta testers**, who can try features before everyone else.
+
 ## Models
 
 ### Built-in library (no key needed)
@@ -236,6 +243,7 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `people.js` | Human figures |
 | `vision.js` | Sketch Scan and Hand Control |
 | `accounts.js` | Accounts and saved projects |
+| `friends.js` | Friends drawer, friend requests, roles (admin, beta tester) and the Admin panel |
 | `config.js` | Address of the online accounts server (optional) |
 | `cloud/` | Online accounts server and setup guide |
 | `geometry.js` | Shapes and cutting math |

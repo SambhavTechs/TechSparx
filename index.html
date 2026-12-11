@@ -156,8 +156,9 @@
       </div>
     </div>
     <div id="peopleBar" hidden aria-label="People working on this project"></div>
-    <button class="btn square chat-btn" id="chatBtn" hidden aria-label="Chat" data-tip="Chat with the people working on this project."><i data-icon="chat"></i><b id="chatBadge" hidden></b></button>
-    <button class="btn account" id="accountBtn" data-tip="Make a TechSparx account or sign in. You can also build without one."><i data-icon="user"></i><em id="avatar" hidden></em><span id="accountLabel">Sign In</span></button>
+    <button class="btn square chat-btn" id="chatBtn" hidden aria-label="Chat" data-tip="Chat with the people working on this project, or with a friend."><i data-icon="chat"></i><b id="chatBadge" hidden></b></button>
+    <button class="btn square chat-btn" id="friendsBtn" hidden aria-label="Friends" data-tip="Your friends: chat with them, and add new ones."><i data-icon="friends"></i><b id="friendsBadge" class="count-badge" hidden></b></button>
+    <button class="btn account" id="accountBtn" data-tip="Make a TechSparx account or sign in. You can also build without one."><i data-icon="user"></i><em id="avatar" hidden></em><span id="accountLabel">Sign In</span><small id="roleTag" class="role-badge" hidden></small></button>
     <button class="btn primary" id="exportBtn" data-tip="Saves your creation as a file that a 3D printer can use."><i data-icon="download"></i><span>Download for 3D Printing (.STL)</span></button>
   </header>
   <main>
@@ -674,8 +675,54 @@
     </div>
   </div>
 
+  <aside id="friendsDrawer" class="glass-drawer" hidden aria-labelledby="friendsTitle">
+    <header>
+      <h3 id="friendsTitle">Friends</h3>
+      <button type="button" class="btn admin-open" id="adminOpen" hidden data-tip="Admin panel: look up accounts and choose beta testers."><i data-icon="shield"></i><span>Admin</span></button>
+      <button class="close" id="friendsClose" aria-label="Close friends"><i data-icon="close"></i></button>
+    </header>
+    <div class="tabs three" id="friendsTabs" role="tablist">
+      <button type="button" class="tab active" data-pane="list" role="tab">Friends</button>
+      <button type="button" class="tab" data-pane="requests" role="tab">Requests <b id="requestsCount" class="count-badge" hidden></b></button>
+      <button type="button" class="tab" data-pane="add" role="tab">Add Friend</button>
+    </div>
+    <p id="friendsOld" class="note warn" hidden>The TechSparx server needs updating for friends. Run cloud\deploy.ps1 (see cloud/README.md).</p>
+    <section class="drawer-pane" data-pane="list">
+      <div id="friendList" class="friend-list"></div>
+    </section>
+    <section class="drawer-pane" data-pane="requests" hidden>
+      <h4>Waiting for you</h4>
+      <div id="incomingList" class="friend-list"></div>
+      <h4>You asked</h4>
+      <div id="outgoingList" class="friend-list"></div>
+    </section>
+    <section class="drawer-pane" data-pane="add" hidden>
+      <label class="search-field"><i data-icon="search"></i><input type="search" id="friendSearch" maxlength="20" autocomplete="off" placeholder="Search by username" aria-label="Search by username"></label>
+      <p class="note">Type at least 3 letters of their username.</p>
+      <div id="searchList" class="friend-list"></div>
+    </section>
+    <p id="friendsMessage" role="status" aria-live="polite"></p>
+  </aside>
+
+  <div class="overlay" id="adminPanel" hidden>
+    <div class="card narrow admin-card" role="dialog" aria-labelledby="adminTitle">
+      <button class="close" id="adminClose" aria-label="Close"><i data-icon="close"></i></button>
+      <h2 id="adminTitle"><i data-icon="shield"></i> Admin panel</h2>
+      <p class="note">Look up an account and make it a beta tester, or a normal user again. Beta testers can use features that are still being tried out.</p>
+      <label class="search-field"><i data-icon="search"></i><input type="search" id="adminSearch" maxlength="20" autocomplete="off" placeholder="Search usernames" aria-label="Search usernames"></label>
+      <div id="adminList" class="friend-list admin-list"></div>
+      <p id="adminMessage" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+
   <aside id="chatPanel" hidden aria-label="Chat">
-    <header><b>Chat</b><button class="close" id="chatClose" aria-label="Close chat"><i data-icon="close"></i></button></header>
+    <header><b id="chatTitle">Chat</b>
+      <button type="button" class="btn chat-end" id="chatEndDm" hidden data-tip="Closes this chat. Your messages are kept for next time."><span>End</span></button>
+      <button class="close" id="chatClose" aria-label="Close chat"><i data-icon="close"></i></button></header>
+    <div id="chatSwitch" class="chat-switch" hidden>
+      <button type="button" class="tab" id="chatRoomTab">Project</button>
+      <button type="button" class="tab" id="chatDmTab">Friend</button>
+    </div>
     <div id="chatLog"></div>
     <form id="chatForm"><input type="text" id="chatInput" maxlength="500" autocomplete="off" placeholder="Say something..."><button type="submit" class="btn accent"><span>Send</span></button></form>
   </aside>

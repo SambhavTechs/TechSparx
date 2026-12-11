@@ -28,6 +28,12 @@ export function initCollab(app) {
   let unread = 0;
   let wanted = null;         // a room to join once signed in
   let retries = 0;
+  // The chat panel has up to two channels: the shared project's room, and a direct
+  // chat with one friend (opened from the Friends list). Both use the same kind of Room
+  // on the server, so the same messages, history and panel.
+  let roomLines = [];
+  let dm = null;             // { uid, name, room, ws, me, lines, leaving, retries }
+  let channel = 'room';      // which one the panel shows
 
   /* ------------------------------------------------------------ helpers */
 
@@ -143,8 +149,9 @@ export function initCollab(app) {
     if (msg.t === 'hello') {
       me = msg.you;
       people = msg.people;
-      $('#chatLog').replaceChildren();
-      msg.chat.forEach((line) => addLine(line, false));
+      roomLines = [];
+      msg.chat.forEach((line) => addLine(line, false, 'room'));
+      drawChat();
       if (seeding && !msg.shapes.length) {
         known = new Map();                 // the room is new: everything here gets sent
       } else {
@@ -178,7 +185,7 @@ export function initCollab(app) {
       drawPeople();
       drawDialog();
     } else if (msg.t === 'chat') {
-      addLine(msg.line, true);
+      addLine(msg.line, true, 'room');
     } else if (msg.t === 'notice') {
       app.toast(msg.text);
     } else if (msg.t === 'closed') {
@@ -269,13 +276,38 @@ export function initCollab(app) {
     const bar = $('#peopleBar');
     bar.hidden = !people.length;
     bar.replaceChildren(...people.map((p) => face(p)));
-    $('#chatBtn').hidden = !me;
-    if (!me) $('#chatPanel').hidden = true;
+    drawChat();
   }
 
   /* -------------------------------------------------------------- chat */
 
-  function addLine(line, live) {
+  // The panel shows the channel that is open; with both, two buttons switch between them.
+  function drawChat() {
+    const hasRoom = !!me, hasDm = !!dm;
+    if (channel === 'dm' && !hasDm) channel = 'room';
+    if (channel === 'room' && !hasRoom && hasDm) channel = 'dm';
+    $('#chatBtn').hidden = !hasRoom && !hasDm;
+    if (!hasRoom && !hasDm) { $('#chatPanel').hidden = true; return; }
+    $('#chatTitle').textContent = channel === 'dm' ? `Chat with ${dm.name}` : 'Project chat';
+    $('#chatSwitch').hidden = !(hasRoom && hasDm);
+    $('#chatRoomTab').classList.toggle('active', channel === 'room');
+    $('#chatDmTab').classList.toggle('active', channel === 'dm');
+    if (hasDm) $('#chatDmTab').textContent = dm.name;
+    $('#chatEndDm').hidden = channel !== 'dm';
+    const ready = channel === 'dm' ? dm?.ws?.readyState === 1 && !!dm.me : !!me;
+    $('#chatInput').disabled = !ready;
+    $('#chatInput').placeholder = ready ? 'Say something...' : 'Connecting...';
+    const lines = channel === 'dm' ? dm.lines : roomLines;
+    $('#chatLog').replaceChildren(...lines.map(lineRow));
+    if (channel === 'dm' && !lines.length && ready) {
+      $('#chatLog').append(Object.assign(document.createElement('p'), {
+        className: 'note chat-empty', textContent: `Say hello to ${dm.name}. Messages stay here, so you can chat even when you are not building together.`,
+      }));
+    }
+    $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
+  }
+
+  function lineRow(line) {
     const row = document.createElement('div');
     row.className = 'chat-line';
     const who = Object.assign(document.createElement('b'), { textContent: line.name });
@@ -285,13 +317,27 @@ export function initCollab(app) {
       textContent: new Date(line.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     });
     row.append(who, when, text);
-    const log = $('#chatLog');
-    log.append(row);
-    log.scrollTop = log.scrollHeight;
-    if (live && $('#chatPanel').hidden && line.slot !== me?.slot) {
+    return row;
+  }
+
+  function addLine(line, live, where) {
+    const lines = where === 'dm' ? dm?.lines : roomLines;
+    if (!lines) return;
+    lines.push(line);
+    if (lines.length > 200) lines.shift();
+    const shown = !$('#chatPanel').hidden && channel === where;
+    if (channel === where) {
+      $('#chatLog').querySelector('.chat-empty')?.remove();
+      const log = $('#chatLog');
+      log.append(lineRow(line));
+      log.scrollTop = log.scrollHeight;
+    }
+    const mine = line.key ? line.key === cloud.user()?.key : where === 'room' && line.slot === me?.slot;
+    if (live && !shown && !mine) {
       unread++;
       $('#chatBadge').textContent = unread > 9 ? '9+' : String(unread);
       $('#chatBadge').hidden = false;
+      if (where === 'dm' && $('#chatPanel').hidden) app.toast(`${line.name}: ${line.text.slice(0, 60)}`);
     }
   }
 
@@ -301,20 +347,93 @@ export function initCollab(app) {
     if (open) {
       unread = 0;
       $('#chatBadge').hidden = true;
-      $('#chatInput').focus();
-      $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
+      drawChat();
+      if (!$('#chatInput').disabled) $('#chatInput').focus();
     }
   }
 
   $('#chatBtn').addEventListener('click', () => toggleChat());
   $('#chatClose').addEventListener('click', () => toggleChat(false));
+  $('#chatRoomTab').addEventListener('click', () => { channel = 'room'; drawChat(); });
+  $('#chatDmTab').addEventListener('click', () => { channel = 'dm'; drawChat(); });
+  $('#chatEndDm').addEventListener('click', () => closeDirect());
   $('#chatForm').addEventListener('submit', (event) => {
     event.preventDefault();
     const text = $('#chatInput').value.trim();
-    if (!text || !me) return;
-    send({ t: 'chat', text });
+    if (!text) return;
+    if (channel === 'dm') {
+      if (dm?.ws?.readyState !== 1) return;
+      dm.ws.send(JSON.stringify({ t: 'chat', text }));
+    } else {
+      if (!me) return;
+      send({ t: 'chat', text });
+    }
     $('#chatInput').value = '';
   });
+
+  /* ------------------------------------------------ direct chat with a friend */
+
+  async function connectDirect(d) {
+    const pass = await cloud.call('dmjoin', { friend: d.uid });
+    if (dm !== d) return;
+    d.room = pass.room;
+    d.name = pass.name;
+    const socket = new WebSocket(`${cloud.url.replace(/^http/, 'ws')}/room/${pass.room}/ws?ticket=${encodeURIComponent(pass.ticket)}`);
+    d.ws = socket;
+    socket.onmessage = (event) => {
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      if (dm !== d) return;
+      if (msg.t === 'hello') {
+        d.me = msg.you;
+        d.lines = [];
+        d.retries = 0;
+        (msg.chat ?? []).forEach((line) => d.lines.push(line));
+        drawChat();
+      } else if (msg.t === 'chat') addLine(msg.line, true, 'dm');
+      else if (msg.t === 'closed') { d.leaving = true; app.toast(msg.reason); }
+    };
+    socket.onclose = () => {
+      if (dm !== d || d.ws !== socket) return;
+      d.ws = null;
+      d.me = null;
+      drawChat();
+      if (!d.leaving && d.retries < 5) {
+        d.retries++;
+        setTimeout(() => { if (dm === d && !d.ws) connectDirect(d).catch(() => {}); }, 1500 * d.retries);
+      } else if (!d.leaving) app.toast(`Lost the chat with ${d.name}.`);
+    };
+    drawChat();
+  }
+
+  // Opens the chat panel on the direct chat with a friend ({ uid, name }).
+  async function openDirect(friend) {
+    if (!cloud.user()) throw new Error('Sign in to chat with friends.');
+    if (dm?.uid !== friend.uid) {
+      closeDirect(true);
+      dm = { uid: friend.uid, name: friend.name, room: null, ws: null, me: null, lines: [], leaving: false, retries: 0 };
+      channel = 'dm';
+      toggleChat(true);
+      try {
+        await connectDirect(dm);
+      } catch (error) {
+        closeDirect();
+        throw error;
+      }
+    } else {
+      channel = 'dm';
+      toggleChat(true);
+    }
+  }
+
+  function closeDirect(quiet = false) {
+    const d = dm;
+    if (!d) return;
+    d.leaving = true;
+    dm = null;
+    try { d.ws?.close(1000, 'left'); } catch { /* already closed */ }
+    if (!quiet) drawChat();
+  }
   // Typing in the chat must not trigger the editor's keyboard shortcuts.
   $('#chatPanel').addEventListener('keydown', (event) => event.stopPropagation());
 
@@ -398,6 +517,7 @@ export function initCollab(app) {
 
   app.userHooks.push((user) => {
     if (!user && room) disconnect(false);
+    if (!user) closeDirect();
     if (user && wanted) join(wanted);
     if (!$('#collab').hidden) drawDialog();
   });
@@ -411,5 +531,8 @@ export function initCollab(app) {
     }, 2500);
   }
 
-  app.collab = { room: () => room, people: () => people, me: () => me, connected: () => ws?.readyState === 1 };
+  app.collab = {
+    room: () => room, people: () => people, me: () => me, connected: () => ws?.readyState === 1,
+    openDirect, closeDirect, direct: () => (dm ? { uid: dm.uid, name: dm.name, connected: dm.ws?.readyState === 1 } : null),
+  };
 }

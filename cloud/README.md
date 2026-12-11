@@ -52,6 +52,20 @@ To update the Worker later, run the same script again. The token can be deleted 
 
 How it works: **Share → Work Together → Start sharing** turns the project on screen into a shared room and gives an invite link. Friends open the link and sign in. Everyone's shapes, moves, colours and deletions appear for the others within a second, faces show in the top bar, and there is a chat. Undo only takes back your own changes. Free plan limits apply (about 100,000 live messages a day across everyone).
 
+## Friends, direct chat and roles (admin, beta testers)
+
+Signed-in students get a **Friends** button in the top bar: a list of friends (online or not), friend requests, and a search to add people by username. **Chat** next to a friend opens the usual chat panel on a direct chat with them. It is a `Room` like a shared project's, named `dm_<id>_<id>` after the two friends, so it uses the same live connection and keeps the last 100 messages. Friends can chat whenever they like, without building together.
+
+Roles: every account starts as `user`. An admin can make an account a `beta_tester` (or a `user` again) in the **Admin** panel, which only admins see (in the Friends drawer). Admins are set on the server, not in the database:
+
+1. In the Worker's **Settings → Variables and Secrets**, add a **Secret** named `ADMIN_USERNAME` whose value is your TechSparx username (several: separate them with commas). Accounts have usernames, not email addresses, so this is a username.
+2. Run `cloud\deploy.ps1` again so the Worker has the new code. The new tables (`friend_requests`, `friendships`) and columns (`users.role`, `users.uid`, `users.last_seen`) are added automatically.
+3. Sign out and in again (or reload). Your name gets an **ADMIN** badge.
+
+To keep a feature for beta testers only: in the page, add `data-beta` to its button (or `data-admin` for admins only); in the Worker, start its route with `allow(env, user, 'beta')`. The page check only hides things; the server check is the one that counts.
+
+Online means TechSparx was open in the last minute and a half (the page checks in every 45 seconds). Messages sent while a friend is away wait in the chat; they see them the next time they open it.
+
 ## Notes
 
 - Allowed websites: `https://sambhavtechs.github.io`, plus `localhost` and `127.0.0.1` for testing. To allow another site, add a plain variable `ALLOWED_ORIGINS` (comma separated) in the Worker settings.

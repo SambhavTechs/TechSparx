@@ -27,6 +27,7 @@ import { initLook, giveFinish, microTexture } from './look.js';
 import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
 import { initAccounts } from './accounts.js';
 import { initCollab } from './collab.js';
+import { initFriends } from './friends.js';
 import { initStudio } from './studio.js';
 import { initScapes } from './scapes.js';
 import { detailUniform } from './detail.js';
@@ -49,6 +50,8 @@ const KNIVES = ['slice', 'slot', 'window', 'free'];
 const ICONS = {
   people: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.800-4 3.300-6 6.500-6s5.700 2 6.500 6"/><circle cx="17" cy="9" r="2.800"/><path d="M16 14.200c3 0 5 1.800 5.600 5"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
+  friends: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.800-4 3.300-6 6.500-6s5.700 2 6.500 6"/><path d="M19 8v6M16 11h6"/>',
+  shield: '<path d="M12 3 4 6v6c0 4.500 3.300 7.800 8 9 4.700-1.200 8-4.500 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
   undo: '<path d="M9 5 4 10l5 5"/><path d="M4 10h10a6 6 0 0 1 0 12h-3"/>',
   motion: '<circle cx="12" cy="12" r="9"/><path d="M10 8.500 16 12l-6 3.500z"/>',
@@ -3210,6 +3213,7 @@ initCircuit(app);
 initVision(app);
 initAccounts(app);
 initCollab(app);
+initFriends(app);
 rememberToolDefaults();
 resize();
 const clock = new THREE.Clock();

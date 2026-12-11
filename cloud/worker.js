@@ -64,8 +64,59 @@ async function prepare(env) {
     { query: 'CREATE TABLE IF NOT EXISTS social_results (nonce text PRIMARY KEY, outcome text NOT NULL, expires bigint NOT NULL)' },
     { query: `CREATE TABLE IF NOT EXISTS rooms (
       id text PRIMARY KEY, owner text NOT NULL REFERENCES users(key) ON DELETE CASCADE, name text NOT NULL, created bigint NOT NULL)` },
+    // Roles: 'user' (everyone to start), 'beta_tester' (set by an admin), 'admin' (only
+    // the usernames in the ADMIN_USERNAME secret; see roleOf).
+    { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'user'" },
+    // uid: a fixed id for friends and direct chats. The username (key) can change when a
+    // Google/GitHub/Microsoft account picks its name, so friendships hang on this instead.
+    { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS uid text' },
+    { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen bigint NOT NULL DEFAULT 0' },
+    { query: "UPDATE users SET uid = md5(random()::text || key || clock_timestamp()::text) WHERE uid IS NULL" },
+    { query: 'CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)' },
+    { query: `CREATE TABLE IF NOT EXISTS friend_requests (
+      id text PRIMARY KEY, sender_id text NOT NULL, receiver_id text NOT NULL,
+      status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined')),
+      created_at bigint NOT NULL, responded_at bigint)` },
+    { query: "CREATE UNIQUE INDEX IF NOT EXISTS friend_requests_open ON friend_requests (sender_id, receiver_id) WHERE status = 'pending'" },
+    { query: 'CREATE INDEX IF NOT EXISTS friend_requests_receiver ON friend_requests (receiver_id, status)' },
+    // One row per pair of friends, the smaller uid first.
+    { query: `CREATE TABLE IF NOT EXISTS friendships (
+      user_a text NOT NULL, user_b text NOT NULL, created_at bigint NOT NULL,
+      PRIMARY KEY (user_a, user_b), CHECK (user_a < user_b))` },
+    { query: 'CREATE INDEX IF NOT EXISTS friendships_b ON friendships (user_b)' },
   ]);
   ready = true;
+}
+
+/* --------------------------------------------------------------------- roles */
+
+const ROLES = ['user', 'beta_tester'];          // what an admin can give; admin itself comes from the secret
+const UID = /^[0-9a-f]{32}$/;
+const ONLINE_MS = 90 * 1000;                    // seen within this long = online
+
+// ADMIN_USERNAME (a Worker secret or variable) names the admin accounts, comma separated.
+const adminNames = (env) => (env.ADMIN_USERNAME || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+function roleOf(env, user) {
+  if (adminNames(env).includes(user.key)) return 'admin';
+  return user.role === 'beta_tester' ? 'beta_tester' : 'user';
+}
+// Use in any route: await allow(env, user, 'admin') or allow(env, user, 'beta').
+function allow(env, user, what) {
+  const role = roleOf(env, user);
+  const ok = what === 'admin' ? role === 'admin' : role === 'admin' || role === 'beta_tester';
+  if (!ok) throw new Problem(what === 'admin' ? 'Only admins can do that.' : 'That is only for beta testers for now.', 403);
+}
+
+const pairOf = (a, b) => (a < b ? [a, b] : [b, a]);
+const person = (env, row, now = Date.now()) => ({
+  uid: row.uid, name: row.display, role: roleOf(env, row),
+  online: Number(row.last_seen) > now - ONLINE_MS, lastSeen: Number(row.last_seen) || 0,
+});
+
+async function areFriends(env, a, b) {
+  const [x, y] = pairOf(a, b);
+  const [row] = await sql(env, { query: 'SELECT 1 FROM friendships WHERE user_a = $1 AND user_b = $2', params: [x, y] });
+  return !!row;
 }
 
 /* -------------------------------------------------------------------- crypto */
@@ -229,8 +280,8 @@ async function newSocialUser(env) {
     if (await findUser(env, display)) continue;
     const a = await lock(randomHex(32)), b = await lock(randomHex(32));
     await sql(env, {
-      query: 'INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, has_password) VALUES ($1,$2,$3,$4,$5,$6,$7,false)',
-      params: [display.toLowerCase(), display, a.salt, a.hash, b.salt, b.hash, Date.now()],
+      query: 'INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, has_password, uid) VALUES ($1,$2,$3,$4,$5,$6,$7,false,$8)',
+      params: [display.toLowerCase(), display, a.salt, a.hash, b.salt, b.hash, Date.now(), randomHex(16)],
     });
     return { key: display.toLowerCase(), display };
   }
@@ -319,8 +370,8 @@ const ROUTES = {
     if (await findUser(env, key)) throw new Problem('That username is already taken.', 409);
     const a = await lock(proof), b = await lock(recovery);
     await sql(env, {
-      query: 'INSERT INTO users (key, display, salt, hash, rsalt, rhash, created) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-      params: [key, display, a.salt, a.hash, b.salt, b.hash, Date.now()],
+      query: 'INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, uid) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      params: [key, display, a.salt, a.hash, b.salt, b.hash, Date.now(), randomHex(16)],
     });
     return { key, display, token: await newSession(env, key) };
   },
@@ -345,7 +396,163 @@ const ROUTES = {
 
   async me(body, env, request) {
     const { user } = await signedIn(request, env);
-    return { key: user.key, display: user.display, hasPassword: user.has_password !== false };
+    const role = roleOf(env, user);
+    // Keep the stored role in step with ADMIN_USERNAME (someone taken off it is a user again).
+    const stored = role === 'admin' ? 'admin' : user.role === 'admin' ? 'user' : user.role;
+    await sql(env, { query: 'UPDATE users SET last_seen = $2, role = $3 WHERE key = $1', params: [user.key, Date.now(), stored] });
+    return { key: user.key, display: user.display, hasPassword: user.has_password !== false, uid: user.uid, role };
+  },
+
+  /* ------------------------------------------------- friends and presence */
+
+  // Sent every so often while TechSparx is open: marks you online, counts new requests.
+  async ping(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const [, [{ count }]] = await sql(env, [
+      { query: 'UPDATE users SET last_seen = $2 WHERE key = $1', params: [user.key, Date.now()] },
+      { query: "SELECT count(*)::int AS count FROM friend_requests WHERE receiver_id = $1 AND status = 'pending'", params: [user.uid] },
+    ]);
+    return { requests: Number(count), role: roleOf(env, user) };
+  },
+
+  async friends(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const me = user.uid;
+    const [friends, incoming, outgoing] = await sql(env, [
+      { query: `SELECT u.uid, u.key, u.display, u.role, u.last_seen, f.created_at FROM friendships f
+                JOIN users u ON u.uid = CASE WHEN f.user_a = $1 THEN f.user_b ELSE f.user_a END
+                WHERE f.user_a = $1 OR f.user_b = $1 ORDER BY lower(u.display)`, params: [me] },
+      { query: `SELECT r.id, r.created_at, u.uid, u.key, u.display, u.role, u.last_seen FROM friend_requests r
+                JOIN users u ON u.uid = r.sender_id WHERE r.receiver_id = $1 AND r.status = 'pending' ORDER BY r.created_at DESC`, params: [me] },
+      { query: `SELECT r.id, r.created_at, u.uid, u.key, u.display, u.role, u.last_seen FROM friend_requests r
+                JOIN users u ON u.uid = r.receiver_id WHERE r.sender_id = $1 AND r.status = 'pending' ORDER BY r.created_at DESC`, params: [me] },
+    ]);
+    const now = Date.now();
+    const request_ = (r) => ({ id: r.id, at: Number(r.created_at), user: person(env, r, now) });
+    return {
+      friends: friends.map((r) => ({ ...person(env, r, now), since: Number(r.created_at) })),
+      incoming: incoming.map(request_), outgoing: outgoing.map(request_),
+    };
+  },
+
+  // Find people by the start of their username.
+  async friendsearch(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const q = String(body.q || '').trim().toLowerCase();
+    if (!/^[a-z0-9_-]{3,20}$/.test(q)) return { users: [] };
+    const rows = await sql(env, {
+      query: "SELECT uid, key, display, role, last_seen FROM users WHERE key LIKE $1 AND uid <> $2 ORDER BY key = $3 DESC, key LIMIT 12",
+      params: [`${q.replace(/[\\%_]/g, '\\$&')}%`, user.uid, q],
+    });
+    return { users: rows.map((r) => person(env, r)) };
+  },
+
+  async friendrequest(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const to = need(body, 'to', UID);
+    if (to === user.uid) throw new Problem('That is you!');
+    const [target] = await sql(env, { query: 'SELECT uid, display FROM users WHERE uid = $1', params: [to] });
+    if (!target) throw new Problem('That person could not be found.', 404);
+    if (await areFriends(env, user.uid, to)) throw new Problem(`You and ${target.display} are already friends.`, 409);
+    const now = Date.now();
+    // They already asked you: asking back means yes.
+    const [theirs] = await sql(env, {
+      query: "SELECT id FROM friend_requests WHERE sender_id = $1 AND receiver_id = $2 AND status = 'pending'", params: [to, user.uid],
+    });
+    if (theirs) {
+      const [a, b] = pairOf(user.uid, to);
+      await sql(env, [
+        { query: "UPDATE friend_requests SET status = 'accepted', responded_at = $2 WHERE id = $1", params: [theirs.id, now] },
+        { query: 'INSERT INTO friendships (user_a, user_b, created_at) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', params: [a, b, now] },
+      ]);
+      return { friends: true };
+    }
+    const [{ open, recent }] = await sql(env, {
+      query: `SELECT count(*) FILTER (WHERE status = 'pending')::int AS open,
+                     count(*) FILTER (WHERE status = 'declined' AND receiver_id = $2 AND responded_at > $3)::int AS recent
+              FROM friend_requests WHERE sender_id = $1`,
+      params: [user.uid, to, now - 24 * 3600 * 1000],
+    });
+    if (Number(recent)) throw new Problem(`${target.display} said no recently. Try again tomorrow.`, 429);
+    if (Number(open) >= 30) throw new Problem('You have 30 requests waiting already. Cancel some first.', 429);
+    await sql(env, {
+      query: `INSERT INTO friend_requests (id, sender_id, receiver_id, status, created_at) VALUES ($1,$2,$3,'pending',$4)
+              ON CONFLICT (sender_id, receiver_id) WHERE status = 'pending' DO NOTHING`,
+      params: [randomHex(16), user.uid, to, now],
+    });
+    return { sent: true };
+  },
+
+  async friendrespond(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const id = need(body, 'id', UID);
+    const [row] = await sql(env, {
+      query: "SELECT sender_id FROM friend_requests WHERE id = $1 AND receiver_id = $2 AND status = 'pending'", params: [id, user.uid],
+    });
+    if (!row) throw new Problem('That request is no longer there.', 404);
+    const now = Date.now();
+    if (body.accept === true) {
+      const [a, b] = pairOf(user.uid, row.sender_id);
+      await sql(env, [
+        { query: "UPDATE friend_requests SET status = 'accepted', responded_at = $2 WHERE id = $1", params: [id, now] },
+        { query: 'INSERT INTO friendships (user_a, user_b, created_at) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', params: [a, b, now] },
+      ]);
+    } else {
+      await sql(env, { query: "UPDATE friend_requests SET status = 'declined', responded_at = $2 WHERE id = $1", params: [id, now] });
+    }
+    return {};
+  },
+
+  async friendcancel(body, env, request) {
+    const { user } = await signedIn(request, env);
+    await sql(env, {
+      query: "DELETE FROM friend_requests WHERE id = $1 AND sender_id = $2 AND status = 'pending'", params: [need(body, 'id', UID), user.uid],
+    });
+    return {};
+  },
+
+  async unfriend(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const [a, b] = pairOf(user.uid, need(body, 'uid', UID));
+    await sql(env, { query: 'DELETE FROM friendships WHERE user_a = $1 AND user_b = $2', params: [a, b] });
+    return {};
+  },
+
+  // A one-minute pass into the direct chat with a friend. It is a Room like a shared
+  // project's, named after the two of you, so the same chat and history are used.
+  async dmjoin(body, env, request) {
+    const { user } = await signedIn(request, env);
+    if (!env.ROOMS) throw new Problem('Chat is not set up on the server yet.', 501);
+    const friend = need(body, 'friend', UID);
+    const [them] = await sql(env, { query: 'SELECT uid, display FROM users WHERE uid = $1', params: [friend] });
+    if (!them || !(await areFriends(env, user.uid, friend))) throw new Problem('You can only chat with your friends.', 403);
+    const room = `dm_${pairOf(user.uid, friend).join('_')}`;
+    const ticket = await pack(env, { room, key: user.key, name: user.display, dm: true, exp: Date.now() + 60 * 1000 });
+    return { ticket, room, name: them.display };
+  },
+
+  /* ----------------------------------------------------------------- admin */
+
+  async adminusers(body, env, request) {
+    const { user } = await signedIn(request, env);
+    allow(env, user, 'admin');
+    const q = String(body.q || '').trim().toLowerCase().slice(0, 20);
+    const rows = await sql(env, q
+      ? { query: 'SELECT key, uid, display, role, created, last_seen FROM users WHERE key LIKE $1 ORDER BY key LIMIT 50', params: [`${q.replace(/[\\%_]/g, '\\$&')}%`] }
+      : { query: 'SELECT key, uid, display, role, created, last_seen FROM users ORDER BY last_seen DESC, created DESC LIMIT 50', params: [] });
+    return { users: rows.map((r) => ({ ...person(env, r), key: r.key, created: Number(r.created) })) };
+  },
+
+  async adminrole(body, env, request) {
+    const { user } = await signedIn(request, env);
+    allow(env, user, 'admin');
+    const role = need(body, 'role');
+    if (!ROLES.includes(role)) throw new Problem('Roles that can be given are user and beta_tester.');
+    const target = await findUser(env, need(body, 'key'));
+    if (!target) throw new Problem('That account could not be found.', 404);
+    if (roleOf(env, target) === 'admin') throw new Problem('Admins are set by the ADMIN_USERNAME secret on the server.', 400);
+    await sql(env, { query: 'UPDATE users SET role = $2 WHERE key = $1', params: [target.key, role] });
+    return { key: target.key, role };
   },
 
   // Which "Continue with ..." buttons this server has been set up for.
@@ -454,13 +661,16 @@ const ROUTES = {
       });
     } else {
       // One all-or-nothing batch: make the new name, move everything over, drop the old one.
+      // The uid, role and friends stay with the account.
       await sql(env, [
-        { query: 'INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, has_password) VALUES ($1,$2,$3,$4,$5,$6,$7,true)',
-          params: [key, display, a.salt, a.hash, b.salt, b.hash, Number(user.created)] },
+        { query: 'INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, has_password, role, last_seen) VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8,$9)',
+          params: [key, display, a.salt, a.hash, b.salt, b.hash, Number(user.created), user.role || 'user', Number(user.last_seen) || 0] },
         { query: 'UPDATE sessions SET owner = $2 WHERE owner = $1', params: [user.key, key] },
         { query: 'UPDATE projects SET owner = $2 WHERE owner = $1', params: [user.key, key] },
         { query: 'UPDATE identities SET owner = $2 WHERE owner = $1', params: [user.key, key] },
+        { query: 'UPDATE rooms SET owner = $2 WHERE owner = $1', params: [user.key, key] },
         { query: 'DELETE FROM users WHERE key = $1', params: [user.key] },
+        { query: 'UPDATE users SET uid = $2 WHERE key = $1', params: [key, user.uid] },
       ]);
     }
     return { key, display };
@@ -469,7 +679,11 @@ const ROUTES = {
   async remove(body, env, request) {
     const { user } = await signedIn(request, env);
     if (user.has_password !== false) await check(env, user, need(body, 'proof', PROOF));
-    await sql(env, { query: 'DELETE FROM users WHERE key = $1', params: [user.key] });
+    await sql(env, [
+      { query: 'DELETE FROM friend_requests WHERE sender_id = $1 OR receiver_id = $1', params: [user.uid] },
+      { query: 'DELETE FROM friendships WHERE user_a = $1 OR user_b = $1', params: [user.uid] },
+      { query: 'DELETE FROM users WHERE key = $1', params: [user.key] },
+    ]);
     return {};
   },
 
@@ -534,7 +748,8 @@ export default {
       }
     }
     // Live sharing: the browser opens a WebSocket with a one-minute pass from roomjoin.
-    const live = url.pathname.match(/^\/room\/([0-9a-f]{32})\/ws$/);
+    // A shared project's room, or a direct chat between two friends (dm_<uid>_<uid>).
+    const live = url.pathname.match(/^\/room\/([0-9a-f]{32}|dm_[0-9a-f]{32}_[0-9a-f]{32})\/ws$/);
     if (live && request.method === 'GET') {
       if (!allowedOrigin(request, env)) return new Response('This website is not allowed to use this server.', { status: 403 });
       if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('Expected a live connection.', { status: 426 });
@@ -543,7 +758,7 @@ export default {
       try { note = await unpack(env, url.searchParams.get('ticket')); } catch { return new Response('Please try joining again.', { status: 401 }); }
       if (note.room !== live[1] || !note.key) return new Response('Please try joining again.', { status: 401 });
       const headers = new Headers(request.headers);
-      headers.set('X-TechSparx-User', JSON.stringify({ key: note.key, name: note.name }));
+      headers.set('X-TechSparx-User', JSON.stringify({ key: note.key, name: note.name, dm: !!note.dm }));
       return env.ROOMS.get(env.ROOMS.idFromName(live[1])).fetch(new Request(request.url, { headers }));
     }
     const origin = allowedOrigin(request, env);
@@ -597,20 +812,26 @@ export class Room {
     const user = JSON.parse(request.headers.get('X-TechSparx-User') || 'null');
     if (!user?.key) return new Response('Who are you?', { status: 401 });
     const { 0: client, 1: server } = new WebSocketPair();
+    // A direct chat (dm) is the same kind of room, used only for chat: the two friends,
+    // each in up to a couple of browser tabs, and no shapes.
+    const dm = !!user.dm;
     const here = this.people();
     if (here.length >= MAX_PEOPLE) {
       server.accept();
-      server.send(JSON.stringify({ t: 'closed', reason: `This project already has ${MAX_PEOPLE} people working on it. Try again later.` }));
+      server.send(JSON.stringify({ t: 'closed', reason: dm ? 'This chat is open in too many tabs.' : `This project already has ${MAX_PEOPLE} people working on it. Try again later.` }));
       server.close(4001, 'full');
       return new Response(null, { status: 101, webSocket: client });
     }
     const taken = new Set(here.map((p) => p.slot));
     const slot = [1, 2, 3, 4, 5].find((s) => !taken.has(s));
-    const me = { key: user.key, name: String(user.name || 'Builder').slice(0, 20), slot, color: COLORS[slot - 1] };
+    // In a dm the same person keeps one colour in every tab.
+    const twin = dm && here.find((p) => p.key === user.key);
+    const color = twin ? twin.color : dm ? COLORS[here.some((p) => p.color === COLORS[0]) ? 1 : 0] : COLORS[slot - 1];
+    const me = { key: user.key, name: String(user.name || 'Builder').slice(0, 20), slot, color, dm };
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(me);
 
-    const stored = await this.ctx.storage.list({ prefix: 'o:' });
+    const stored = dm ? [] : await this.ctx.storage.list({ prefix: 'o:' });
     const shapes = [...stored].map(([k, v]) => ({ id: Number(k.slice(2)), ...v }));
     this.send(server, { t: 'hello', you: me, people: this.people(), shapes, chat: (await this.ctx.storage.get('chat')) ?? [] });
     this.broadcast({ t: 'people', people: this.people() }, server);
@@ -621,6 +842,7 @@ export class Room {
     const me = ws.deserializeAttachment();
     let msg;
     try { msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)); } catch { return; }
+    if (me?.dm && msg.t !== 'chat') return;          // direct chats carry no shapes
     if (msg.t === 'put') {
       for (const shape of [].concat(msg.shapes || [])) {
         const id = Number(shape.id);
@@ -642,7 +864,7 @@ export class Room {
     } else if (msg.t === 'chat') {
       const text = String(msg.text || '').trim().slice(0, 500);
       if (!text) return;
-      const line = { name: me.name, color: me.color, slot: me.slot, text, at: Date.now() };
+      const line = { key: me.key, name: me.name, color: me.color, slot: me.slot, text, at: Date.now() };
       const chat = ((await this.ctx.storage.get('chat')) ?? []).concat(line).slice(-100);
       await this.ctx.storage.put('chat', chat);
       this.broadcast({ t: 'chat', line });
