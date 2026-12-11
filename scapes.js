@@ -295,6 +295,34 @@ function roundTreeParts() {
   return { trunk, foliage: K.mergeParts(blobs) };
 }
 
+// A tree or tower standing between the camera and the build would fill the screen, so any
+// one in the line of sight is shrunk away until the view moves past it.
+// mesh.userData.trees: { place: [{ x, z, y: base, s: height, w: spread }], full, hidden }
+// Lets towers step aside too.
+function canStepAside(mesh, towers) {
+  const place = towers.map((t) => ({ x: t.x, z: t.z, y: t.y ?? 0, s: t.sy, w: Math.max(t.sx, t.sz) * 0.75 + 4 }));
+  mesh.userData.trees = { place, full: mesh.instanceMatrix.array.slice(), hidden: new Uint8Array(towers.length) };
+}
+function clearView(mesh, eye, target) {
+  const { place, full, hidden } = mesh.userData.trees;
+  const dx = eye.x - target.x, dz = eye.z - target.z;
+  const len2 = dx * dx + dz * dz || 1;
+  let changed = false;
+  for (let i = 0; i < place.length; i++) {
+    const tree = place[i];
+    const t = ((tree.x - target.x) * dx + (tree.z - target.z) * dz) / len2;   // 0 at the build, 1 at the camera
+    const aside = Math.hypot(tree.x - target.x - dx * t, tree.z - target.z - dz * t);
+    const sight = target.y + (eye.y - target.y) * t;                            // how high the view passes there
+    const reach = tree.w ?? tree.s * 0.25 + 4;                                  // how far it spreads sideways
+    const hide = t > 0.15 && t < 1.3 && aside < reach && sight < tree.y + tree.s * 1.15 + 3 ? 1 : 0;
+    if (hide === hidden[i]) continue;
+    hidden[i] = hide;
+    for (let k = i * 16; k < i * 16 + 16; k++) mesh.instanceMatrix.array[k] = hide && k % 16 < 12 ? 0 : full[k];
+    changed = true;
+  }
+  if (changed) mesh.instanceMatrix.needsUpdate = true;
+}
+
 function forestOf(ctx, parts, { count, min, max, height = [10, 18], trunkMaterial, shadows = false, sway = 0.004 }) {
   const place = [];
   const r = rng(count + 99);
@@ -304,8 +332,10 @@ function forestOf(ctx, parts, { count, min, max, height = [10, 18], trunkMateria
   }
   const trunk = trunkMaterial ?? new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 0.92 });
   const leaves = K.swaying(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), ctx.time, sway);
-  ctx.add(K.scatter(parts.trunk, trunk, count, (i) => place[i], { shadows }));
-  ctx.add(K.scatter(parts.foliage, leaves, count, (i) => place[i], { shadows }));
+  for (const [geometry, material] of [[parts.trunk, trunk], [parts.foliage, leaves]]) {
+    const mesh = ctx.add(K.scatter(geometry, material, count, (i) => place[i], { shadows }));
+    mesh.userData.trees = { place, full: mesh.instanceMatrix.array.slice(), hidden: new Uint8Array(count) };
+  }
 }
 
 function grassBlade() {
@@ -371,7 +401,7 @@ function desert(ctx) {
   return {
     sun: { dir, color: 0xffb36b, intensity: 3.3 }, fill: { sky: 0xffd2a1, ground: 0xb07a4a, intensity: 0.55 }, rim: { color: 0xffc89a, intensity: 0.6 },
     sky: { top: 0x5f88c2, horizon: 0xf6c48a, bottom: 0xc7965d, sunColor: 0xffc27a, glow: 0.7, haze: 0.25 },
-    fog: { color: 0xe6c39a, density: 0.0065 }, env: 0.8, exposure: 1.0,
+    fog: { color: 0xe6c39a, density: 0.0022 }, env: 0.8, exposure: 1.0,
   };
 }
 
@@ -394,7 +424,7 @@ function arctic(ctx) {
   return {
     sun: { dir, color: 0xfff4e6, intensity: 2.6 }, fill: { sky: 0xcfe3ff, ground: 0xa9bfd6, intensity: 0.75 }, rim: { color: 0xbcd7ff, intensity: 0.8 },
     sky: { top: 0x7aa2d6, horizon: 0xe3eefa, bottom: 0xdfe8f2, sunColor: 0xfff7ea, glow: 0.4, haze: 0.3 },
-    fog: { color: 0xdde8f3, density: 0.012 }, env: 0.9, exposure: 0.92,
+    fog: { color: 0xdde8f3, density: 0.0032 }, env: 0.9, exposure: 0.92,
   };
 }
 
@@ -429,7 +459,7 @@ function grassland(ctx) {
   return {
     sun: { dir, color: 0xffe2b0, intensity: 3.0 }, fill: { sky: 0xbfdcff, ground: 0x5b6b3a, intensity: 0.6 }, rim: { color: 0xfff0d0, intensity: 0.5 },
     sky: { top: 0x5a92d8, horizon: 0xcfe4f2, bottom: 0x7b8f5a, sunColor: 0xfff0c8, glow: 0.45, haze: 0.2 },
-    fog: { color: 0xcfe0ea, density: 0.008 }, env: 0.85, exposure: 1.0,
+    fog: { color: 0xcfe0ea, density: 0.0025 }, env: 0.85, exposure: 1.0,
   };
 }
 
@@ -511,7 +541,7 @@ function beach(ctx) {
   return {
     sun: { dir, color: 0xfff1dc, intensity: 3.2 }, fill: { sky: 0xa9d8ff, ground: 0xd9c39a, intensity: 0.7 }, rim: { color: 0xd6f0ff, intensity: 0.6 },
     sky: { top: 0x3a8de0, horizon: 0xbfe6ff, bottom: 0x2a7f99, sunColor: 0xfff6e0, glow: 0.4, haze: 0.25 },
-    fog: { color: 0xcfeaf5, density: 0.005 }, env: 1.0, exposure: 0.88,
+    fog: { color: 0xcfeaf5, density: 0.0016 }, env: 1.0, exposure: 0.88,
   };
 }
 
@@ -534,7 +564,7 @@ function forest(ctx) {
     const fp = f.attributes.position;
     for (let i = 0; i < fp.count; i++) {
       const t = fp.getY(i);
-      fp.setX(i, fp.getX(i) * Math.sin(t * Math.PI) * 1.6 * (1 + 0.4 * Math.sin(t * 40)));   // leaflets along the stem
+      fp.setX(i, fp.getX(i) * Math.max(0.12, Math.sin(t * Math.PI) * 1.6 * (1 + 0.4 * Math.sin(t * 40))));   // leaflets along the stem
       fp.setZ(i, t * t * 0.55);
     }
     f.rotateX(-0.5).rotateY(k / 8 * TAU);
@@ -550,7 +580,7 @@ function forest(ctx) {
   // god rays slanting down through the mist
   const r = rng(17);
   for (let k = 0; k < 7; k++) {
-    const shaft = K.lightShaft(0xfff1c9, 46, 3 + r() * 3, 0.07 + r() * 0.05);
+    const shaft = K.lightShaft(0xfff1c9, 46, 3 + r() * 3, 0.04 + r() * 0.03);
     const p = ringSpot(r, 6, 34);
     shaft.position.set(p.x + dir.x * 24, 24, p.z + dir.z * 24);
     shaft.lookAt(p.x, 0, p.z);
@@ -562,7 +592,7 @@ function forest(ctx) {
   return {
     sun: { dir, color: 0xfff0d0, intensity: 2.4 }, fill: { sky: 0x9fb8a0, ground: 0x3a3020, intensity: 0.55 }, rim: { color: 0xd8f0c8, intensity: 0.4 },
     sky: { top: 0x8aa39c, horizon: 0xb9c7bd, bottom: 0x58614f, sunColor: 0xfff4d8, glow: 0.5, haze: 0.4 },
-    fog: { color: 0x9fb0a3, density: 0.024 }, env: 0.7, exposure: 1.0,
+    fog: { color: 0x9fb0a3, density: 0.0065 }, env: 0.7, exposure: 1.0,
   };
 }
 
@@ -620,7 +650,7 @@ function zen(ctx) {
   return {
     sun: { dir, color: 0xfff3e6, intensity: 2.3 }, fill: { sky: 0xdde8f5, ground: 0x9a9a8a, intensity: 0.8 }, rim: { color: 0xffe9f0, intensity: 0.5 },
     sky: { top: 0x8db2dc, horizon: 0xe8eef2, bottom: 0x9aa08a, sunColor: 0xfff6ea, glow: 0.35, haze: 0.25 },
-    fog: { color: 0xe6ece9, density: 0.009 }, env: 0.9, exposure: 1.0,
+    fog: { color: 0xe6ece9, density: 0.0025 }, env: 0.9, exposure: 1.0,
   };
 }
 
@@ -694,7 +724,7 @@ function village(ctx) {
   return {
     sun: { dir, color: 0xff9a5c, intensity: 1.7 }, fill: { sky: 0x7070a8, ground: 0x3b2f2a, intensity: 0.6 }, rim: { color: 0x9fb4ff, intensity: 0.7 },
     sky: { top: 0x26305e, horizon: 0xf0a070, bottom: 0x3b3346, sunColor: 0xff9a5c, glow: 0.9, haze: 0.3, stars: 0.3 },
-    fog: { color: 0x6b5f78, density: 0.012 }, env: 0.6, exposure: 1.0,
+    fog: { color: 0x6b5f78, density: 0.004 }, env: 0.6, exposure: 1.0,
   };
 }
 
@@ -739,7 +769,7 @@ function nightCity(ctx) {
     const w = 6 + r() * 3, dp = 6 + r() * 3, h = 14 + r() * r() * 50 + d * 0.15;
     towers.push({ x: gx + (r() - 0.5) * 2, z: gz + (r() - 0.5) * 2, sx: w, sy: h, sz: dp, ry: 0 });
   }
-  ctx.add(K.scatter(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), K.towerMaterial({ litShare: 0.42, glow: 2.4 }), towers.length, (i) => towers[i]));
+  canStepAside(ctx.add(K.scatter(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), K.towerMaterial({ litShare: 0.42, glow: 2.4 }), towers.length, (i) => towers[i])), towers);
   // street lights
   const lampSpots = [];
   for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; lampSpots.push([Math.cos(a) * (ROAD_OUT + 1), Math.sin(a) * (ROAD_OUT + 1), a]); }
@@ -767,14 +797,14 @@ function nightCity(ctx) {
   return {
     sun: { dir, color: 0x9fb4ff, intensity: 0.9 }, fill: { sky: 0x4a5a90, ground: 0x1a1d2a, intensity: 0.85 }, rim: { color: 0x58e0ff, intensity: 0.7 },
     sky: { top: 0x04060d, horizon: 0x262a4a, bottom: 0x0a0c14, sunColor: 0x9fb4ff, glow: 0.05, sunSize: 1.1, haze: 0.5 },
-    envExtras, fog: { color: 0x161b2e, density: 0.02 }, env: 0.9, exposure: 1.05,
+    envExtras, fog: { color: 0x161b2e, density: 0.0065 }, env: 0.9, exposure: 1.05,
   };
 }
 
 function lab(ctx) {
   const dir = v3(2, 14, 3);
-  const concrete = K.repeatMaps(concreteMaps(), 40);
-  ctx.ground(K.terrain({ size: 160, segments: 40, height: () => 0, material: K.groundMaterial(concrete, { roughness: 1 }) }));
+  const concrete = K.repeatMaps(concreteMaps(), 75);
+  ctx.ground(K.terrain({ size: 300, segments: 40, height: () => 0, material: K.groundMaterial(concrete, { roughness: 1 }) }));
   // yellow and black hazard stripes round the pad
   const hazard = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 });
   hazard.customProgramCacheKey = () => 'hazard';
@@ -790,10 +820,10 @@ function lab(ctx) {
   ring.receiveShadow = true;
   ctx.add(ring);
   // the hall: walls, steel columns and trusses, overhead softboxes
-  const hall = new THREE.Mesh(new THREE.BoxGeometry(150, 32, 150).translate(0, 16, 0), new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.75, side: THREE.BackSide }));
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(300, 120, 300).translate(0, 60, 0), new THREE.MeshStandardMaterial({ color: 0x6a7280, roughness: 0.8, side: THREE.BackSide }));
   hall.receiveShadow = true;
   ctx.add(hall);
-  const steel = new THREE.MeshStandardMaterial({ color: 0x4c5563, roughness: 0.45, metalness: 0.75 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x9aa6b8, roughness: 0.5, metalness: 0.45 });
   const cols = [];
   for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; cols.push({ x: Math.cos(a) * 32, z: Math.sin(a) * 32, ry: -a }); }
   ctx.add(K.scatter(new THREE.BoxGeometry(0.7, 18, 0.7).translate(0, 9, 0), steel, cols.length, (i) => cols[i], { shadows: true }));
@@ -817,7 +847,7 @@ function lab(ctx) {
   ctx.add(K.scatter(new THREE.BoxGeometry(6, 0.15, 3), glowMaterial(0xf4f7ff, 3.2), panelSpots.length, (i) => ({ x: panelSpots[i][0], z: panelSpots[i][1], y: 15.5, ry: 0 })));
   for (const [x, z] of panelSpots) {
     envExtras.push(K.envPanel(0xf4f7ff, 4, 6, 3, [x, 15.5, z], [x, 0, z]));
-    const shaft = K.lightShaft(0xeef3ff, 15, 3.5, 0.035);
+    const shaft = K.lightShaft(0xeef3ff, 15, 3.5, 0.018);
     shaft.position.set(x, 15.4, z);
     ctx.add(shaft);
   }
@@ -844,7 +874,7 @@ function lab(ctx) {
   return {
     sun: { dir, color: 0xf3f6ff, intensity: 2.4 }, fill: { sky: 0xd8e2f0, ground: 0x50545c, intensity: 0.6 }, rim: { color: 0xbfd4ff, intensity: 0.8 },
     sky: { top: 0x2a2e35, horizon: 0x3a3f47, bottom: 0x22252b, sunColor: 0xffffff, glow: 0, sunSize: 1.1 },
-    envExtras, fog: { color: 0x8a9099, density: 0.011 }, env: 1.0, exposure: 1.0,
+    envExtras, fog: { color: 0x8a9099, density: 0.0018 }, env: 1.0, exposure: 1.0,
   };
 }
 
@@ -888,7 +918,7 @@ function rooftop(ctx) {
     if (d < 60 || d > 230 || r() < 0.25) continue;
     towers.push({ x: gx, z: gz, y: -160, sx: 8 + r() * 6, sy: 105 + r() * r() * r() * 150, sz: 8 + r() * 6, ry: 0 });
   }
-  ctx.add(K.scatter(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), K.towerMaterial({ wall: 0x262a33, litShare: 0.32, glow: 2.0 }), towers.length, (i) => towers[i]));
+  canStepAside(ctx.add(K.scatter(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), K.towerMaterial({ wall: 0x262a33, litShare: 0.32, glow: 2.0 }), towers.length, (i) => towers[i])), towers);
   const bokeh = K.particles({ count: 700, colors: [0xffd59a, 0xfff2d6, 0xff9e6b, 0xbfdcff], size: 2.4, opacity: 0.55, motion: 'drift', shape: 'glow', additive: true, height: 50, radius: 210, speed: 0.05 }, ctx.time);
   const bp = bokeh.geometry.attributes.position;
   for (let i = 0; i < bp.count; i++) { const p = ringSpot(r, 80, 205); bp.setXYZ(i, p.x, 1 + r() * 45, p.z); }
@@ -897,7 +927,7 @@ function rooftop(ctx) {
   return {
     sun: { dir, color: 0xff9a5a, intensity: 2.5 }, fill: { sky: 0xffb48a, ground: 0x3a2f3a, intensity: 0.6 }, rim: { color: 0xffc4a0, intensity: 0.8 },
     sky: { top: 0x2b3a6e, horizon: 0xff9a5c, bottom: 0x2a2030, sunColor: 0xffa060, glow: 1.0, haze: 0.35 },
-    fog: { color: 0xd98a6a, density: 0.0035 }, env: 0.9, exposure: 1.0,
+    fog: { color: 0xd98a6a, density: 0.0012 }, env: 0.9, exposure: 1.0,
   };
 }
 
@@ -930,7 +960,7 @@ function mars(ctx) {
   return {
     sun: { dir, color: 0xffe0c0, intensity: 2.7 }, fill: { sky: 0xe0a080, ground: 0x6a3420, intensity: 0.55 }, rim: { color: 0xffc8a0, intensity: 0.5 },
     sky: { top: 0xc4886a, horizon: 0xe9b48a, bottom: 0x8a4a2e, sunColor: 0xfff0d8, glow: 0.35, sunSize: 0.9997, haze: 0.45 },
-    fog: { color: 0xd29a72, density: 0.009 }, env: 0.8, exposure: 1.0,
+    fog: { color: 0xd29a72, density: 0.003 }, env: 0.8, exposure: 1.0,
   };
 }
 
@@ -1158,7 +1188,10 @@ export function initScapes(app) {
     apply();
     // particles keep the same size on screen whatever the window size
     const scale = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
-    current?.group.traverse((o) => { if (o.userData.isParticles) o.material.uniforms.uScale.value = scale; });
+    current?.group.traverse((o) => {
+      if (o.userData.isParticles) o.material.uniforms.uScale.value = scale;
+      if (o.userData.trees) clearView(o, camera.position, app.controls.target);
+    });
   });
   // Saved pictures keep their see-through background: no scape, no fog.
   app.hiddenInPictures.push(() => { if (current) scene.fog = null; return current ? [current.group] : []; });
