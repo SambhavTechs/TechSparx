@@ -146,7 +146,9 @@ async function call(path, body = {}) {
   const button = pressed && performance.now() - pressedAt < 60 ? pressed : null;
   button?.classList.add('busy');
   try {
-    return await send(path, body);
+    const answer = await send(path, body);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('techsparx:call', { detail: path }));
+    return answer;
   } finally {
     button?.classList.remove('busy');
   }

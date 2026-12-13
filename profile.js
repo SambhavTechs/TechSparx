@@ -16,6 +16,7 @@
 // their card.
 import { EFFECTS, play } from './profile-effects.js';
 import { shrinkGif } from './gif.js';
+import { initAchievements } from './achievements.js';
 
 const IDLE_MS = 2 * 60 * 1000;      // no input for this long = not building
 const REPORT_EVERY = 300;           // seconds of building per report
@@ -102,6 +103,8 @@ export function initProfile(app) {
     try {
       const r = await cloud.call('buildtime', { seconds });
       if (shown?.me) { shown.stats.buildSeconds = r.buildSeconds; draw(); }
+      const mine = seen.get('me');
+      if (mine) { mine.stats.buildSeconds = r.buildSeconds; announce(); }
     } catch (error) {
       if (/not found/i.test(error.message)) serverOld = true;
       else pending = Math.min(pending + seconds, 600);        // try again next time
@@ -560,12 +563,25 @@ export function initProfile(app) {
     if (seen.has('me')) return seen.get('me');
     try { return JSON.parse(localStorage.getItem(storeKey())) || undefined; } catch { return undefined; }
   }
+  // New badges: check your own card with the building time not yet sent added on.
+  const achievements = initAchievements(app, { TRACKS, progress, badgesOf, badgeChip });
+  function announce() {
+    const mine = seen.get('me');
+    if (mine && cloud.user()) achievements.check({ ...mine, stats: { ...mine.stats, buildSeconds: mine.stats.buildSeconds + pending } });
+  }
+  // Ask for fresh counts now and then, and right after a friend is added.
+  const refresh = () => { if (cloud.online && cloud.user() && !document.hidden) fetchProfile().catch(() => {}); };
+  setInterval(() => { if (Date.now() - lastInput < IDLE_MS) refresh(); }, 60 * 1000);
+  setInterval(announce, 15 * 1000);
+  addEventListener('techsparx:call', (event) => { if (/^friend(request|respond)$/.test(event.detail)) setTimeout(refresh, 800); });
+
   async function fetchProfile(uid) {
     const p = await cloud.call('profile', uid ? { uid } : {});
     // A server from before photos and effects sends neither: note it, so nothing is lost silently.
     p.old = !('effect' in p);
     p.effect ??= '';
     remember(p);
+    if (p.me) announce();
     return p;
   }
   // Before the first answer about yourself: your name and face are already known.

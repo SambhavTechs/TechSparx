@@ -74,7 +74,7 @@ While drawing, **right-drag** turns the view.
 - **Sign In** to create an account with a username and password, or continue with Google or GitHub. No email is needed.
 - Write down your **recovery code**. It is the only way to reset a forgotten password.
 - **Save** keeps your project online. **Projects** opens your saved work.
-- Click your name to see your profile. Change your photo, banner and effect there, and earn badges.
+- Click your name to see your profile. Change your photo, banner and effect there, and earn badges. A banner and a chime tell you when you unlock one.
 - **Friends** (next to your name) lets you add friends and chat with them.
 
 ## Credits

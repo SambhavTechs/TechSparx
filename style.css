@@ -682,11 +682,11 @@ body:not(.role-beta) .scape-item[data-beta-only] .lock { display: grid; place-it
 .pbadge.big svg { width: 21px; height: 21px; }
 .pbadge.locked { background: var(--line); }
 .pbadge.locked svg { stroke: var(--muted); }
-.profile-card .t0 { background: linear-gradient(150deg, #f0a86a, #a3582a) !important; }
-.profile-card .t1 { background: linear-gradient(150deg, #f4f7fb, #8f9db3) !important; }
-.profile-card .t2 { background: linear-gradient(150deg, #ffe27a, #d98f12) !important; }
-.profile-card .t3 { background: linear-gradient(150deg, #b8fbff, #2bb5e8) !important; }
-.profile-card .t4 { background: linear-gradient(150deg, #ff7cc0, #8f5cff) !important; }
+:is(.profile-card, .achievement) .t0 { background: linear-gradient(150deg, #f0a86a, #a3582a) !important; }
+:is(.profile-card, .achievement) .t1 { background: linear-gradient(150deg, #f4f7fb, #8f9db3) !important; }
+:is(.profile-card, .achievement) .t2 { background: linear-gradient(150deg, #ffe27a, #d98f12) !important; }
+:is(.profile-card, .achievement) .t3 { background: linear-gradient(150deg, #b8fbff, #2bb5e8) !important; }
+:is(.profile-card, .achievement) .t4 { background: linear-gradient(150deg, #ff7cc0, #8f5cff) !important; }
 .pbadge.t4 svg, .pbadge.role-admin svg, .pbadge.early svg { stroke: #fff; }
 .pbadge.role-admin { background: linear-gradient(150deg, #ff5fa2, #b58cff); }
 .pbadge.role-beta { background: linear-gradient(150deg, #8ff4ff, #1fa3c9); }
@@ -718,3 +718,17 @@ button:active:not(:disabled) { transform: scale(.95); }
 #profileStats.waiting { opacity: .35; }
 #profileStats { transition: opacity .25s; }
 @media (prefers-reduced-motion: reduce) { button, .overlay, .overlay > .card, #friendsDrawer, #chatPanel, .popover { animation: none; transition: none; } }
+
+/* "Achievement unlocked" banner (achievements.js) */
+.achievement { position: fixed; z-index: 60; top: 66px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 14px; min-width: 300px; max-width: calc(100vw - 24px); padding: 12px 22px 12px 14px; text-align: left; color: var(--text); cursor: pointer; border: 1px solid rgba(62, 230, 255, .6); border-radius: 14px; background: linear-gradient(120deg, #101a2e, #191431); box-shadow: 0 14px 40px rgba(0, 0, 0, .55), 0 0 26px rgba(62, 230, 255, .35); overflow: hidden; animation: ach-in .5s cubic-bezier(.2, 1.3, .35, 1); }
+.achievement.leaving { opacity: 0; transform: translateY(-14px); transition: opacity .3s, transform .3s; }
+.achievement::after { content: ''; position: absolute; top: 0; bottom: 0; width: 60px; left: -80px; background: linear-gradient(90deg, transparent, rgba(160, 240, 255, .35), transparent); transform: skewX(-20deg); animation: ach-sheen 1.6s ease .35s 2; }
+.achievement .pbadge { flex: none; animation: ach-badge .7s cubic-bezier(.2, 1.4, .4, 1) .15s backwards; }
+.achievement span:last-child { display: grid; gap: 2px; }
+.achievement small { font: 700 10.5px var(--head); letter-spacing: .2em; text-transform: uppercase; color: var(--cyan); }
+.achievement b { font: 700 18px var(--head); }
+.achievement em { font-style: normal; font-size: 12px; color: var(--muted); }
+@keyframes ach-in { from { opacity: 0; transform: translateY(-40px) scale(.9); } }
+@keyframes ach-sheen { to { left: calc(100% + 60px); } }
+@keyframes ach-badge { from { transform: scale(.2) rotate(-90deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .achievement, .achievement::after, .achievement .pbadge { animation: none; } }
