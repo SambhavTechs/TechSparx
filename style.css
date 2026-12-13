@@ -697,3 +697,17 @@ body.blueprint .profile-badges { background: rgba(255, 255, 255, .7); }
 .chat-empty { margin: auto 0; text-align: center; }
 body.blueprint .glass-drawer { background: rgba(255, 255, 255, .94); }
 body.blueprint .friend-row { background: #f1f6fd; border-color: #bfd2ec; }
+
+/* Soft, quick response: buttons give under the finger and windows ease in. */
+button { transition: transform .12s ease, background-color .15s, border-color .15s, box-shadow .15s, color .15s, filter .15s; }
+button:active:not(:disabled) { transform: scale(.95); }
+.btn.busy { position: relative; }
+.btn.busy::after { content: ''; position: absolute; right: 5px; top: 50%; width: 10px; height: 10px; margin-top: -7px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .6s linear infinite; }
+@keyframes soft-in { from { opacity: 0; } }
+@keyframes soft-rise { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+.overlay { animation: soft-in .16s ease; }
+.overlay > .card { animation: soft-rise .2s cubic-bezier(.2, .8, .3, 1); }
+#friendsDrawer, #chatPanel, .popover { animation: soft-rise .18s cubic-bezier(.2, .8, .3, 1); }
+#profileStats.waiting { opacity: .35; }
+#profileStats { transition: opacity .25s; }
+@media (prefers-reduced-motion: reduce) { button, .overlay, .overlay > .card, #friendsDrawer, #chatPanel, .popover { animation: none; transition: none; } }

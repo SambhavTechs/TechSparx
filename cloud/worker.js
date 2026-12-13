@@ -194,6 +194,7 @@ const reply = (body, status, origin) => new Response(status === 204 ? null : JSO
       'Access-Control-Allow-Origin': origin,
       'Access-Control-Allow-Headers': 'Authorization, Content-Type',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Max-Age': '7200',
       Vary: 'Origin',
     } : {}),
   },

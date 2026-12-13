@@ -15,6 +15,7 @@
 // animated), and pick one of 12 profile effects (profile-effects.js) that play over
 // their card.
 import { EFFECTS, play } from './profile-effects.js';
+import { shrinkGif } from './gif.js';
 
 const IDLE_MS = 2 * 60 * 1000;      // no input for this long = not building
 const REPORT_EVERY = 300;           // seconds of building per report
@@ -109,7 +110,14 @@ export function initProfile(app) {
     }
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) report(); });
-  app.userHooks.push(() => { pending = 0; serverOld = false; close(); });
+  app.userHooks.push((user) => {
+    pending = 0;
+    serverOld = false;
+    close();
+    seen.clear();
+    // Fetch your own card ahead of time, so the first click is instant.
+    if (user && cloud.online) setTimeout(() => { if (cloud.user()) fetchProfile().catch(() => {}); }, 600);
+  });
 
   /* ---------------------------------------------------------------- card */
 
@@ -191,6 +199,7 @@ export function initProfile(app) {
     $('#profileBio').classList.toggle('empty', !p.bio);
     $('#profileSince').textContent = p.created ? new Date(p.created).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '';
 
+    $('#profileStats').classList.toggle('waiting', !!p.waiting);
     $('#profileStats').replaceChildren(...TRACKS.map((t) => {
       const tile = el('div', 'pstat');
       const icon = el('span', 'pstat-icon');
@@ -230,7 +239,11 @@ export function initProfile(app) {
         try { await cloud.call('adminclearimages', { uid: p.uid }); p.avatarV = p.bannerV = 0; draw(); message('Pictures removed.', true); } catch (error) { message(error.message); }
       }));
     }
-    if (p.me) actions.push(button('Edit Profile', 'accent', () => startEdit()));
+    if (p.me) {
+      const edit = button('Edit Profile', 'accent', () => startEdit());
+      edit.disabled = !!p.waiting;            // never save over words that have not arrived yet
+      actions.push(edit, button('Account Settings', '', () => { close(); cloud.openAccount(); }));
+    }
     else if (p.friend) actions.push(button(`Message ${p.name}`, 'accent', async () => {
       try { await app.collab.openDirect({ uid: p.uid, name: p.name, role: p.role, online: p.online }); close(); } catch (error) { message(error.message); }
     }));
@@ -425,6 +438,11 @@ export function initProfile(app) {
     if (file.type === 'image/gif' && file.size <= LIMITS[kind]) {
       return { data: await readAsDataUrl(file), crop: `${fmt(area.left / area.W)},${fmt(area.top / area.H)},${fmt(area.width / area.W)},${fmt(area.H / area.W)}`, note: '' };
     }
+    if (file.type === 'image/gif') {
+      // Too big to send as it is: make a smaller GIF that still moves.
+      const data = await shrinkGif(file, area, kind === 'avatar' ? [200, 200] : [770, 210], LIMITS[kind]).catch(() => null);
+      if (data) return { data, crop: '', note: '' };
+    }
     let bitmap;
     try { bitmap = await createImageBitmap(file); } catch { throw new Error('That picture could not be opened.'); }
     const [W, H] = OUT[kind];
@@ -437,7 +455,7 @@ export function initProfile(app) {
     let data = canvas.toDataURL('image/webp', 0.88);
     if (!data.startsWith('data:image/webp')) data = canvas.toDataURL('image/jpeg', 0.88);
     if (sizeOf(data) > LIMITS[kind]) data = canvas.toDataURL('image/jpeg', 0.7);
-    return { data, crop: '', note: file.type === 'image/gif' ? ` That GIF was over ${LIMITS[kind] / 1024 / 1024} MB, so it was saved as a still picture.` : '' };
+    return { data, crop: '', note: file.type === 'image/gif' ? ' This browser could not shrink that GIF, so it was saved as a still picture.' : '' };
   }
 
   const OLD_SERVER = 'Photos, banners and effects cannot be saved yet: the TechSparx server needs updating. Run cloud\\deploy.ps1 (see cloud/README.md).';
@@ -448,12 +466,13 @@ export function initProfile(app) {
     try {
       const area = await cropPicture(file, kind);
       if (!area) return;
-      message(kind === 'avatar' ? 'Uploading your photo...' : 'Uploading your banner...', true);
+      message(file.type === 'image/gif' && file.size > LIMITS[kind] ? 'Shrinking your GIF so it keeps moving...' : kind === 'avatar' ? 'Uploading your photo...' : 'Uploading your banner...', true);
       const { data, crop, note } = await preparePicture(file, kind, area);
       const r = await cloud.call('profileimage', { kind, data, crop });
       shown[`${kind}V`] = r[`${kind}V`];
       shown[`${kind}Crop`] = r[`${kind}Crop`] ?? crop;
       if (kind === 'avatar') paintMe(r.avatarV, shown.avatarCrop);
+      remember(shown);
       draw();
       message(`${kind === 'avatar' ? 'Photo' : 'Banner'} saved.${note}`, true);
     } catch (error) {
@@ -467,6 +486,7 @@ export function initProfile(app) {
       shown[`${kind}V`] = 0;
       shown[`${kind}Crop`] = '';
       if (kind === 'avatar') paintMe(0, '');
+      remember(shown);
       draw();
       message(kind === 'avatar' ? 'Photo removed.' : 'Banner picture removed.', true);
     } catch (error) { message(error.message); }
@@ -515,6 +535,7 @@ export function initProfile(app) {
       const lost = r.effect === undefined && pickedEffect !== (shown.effect ?? '');
       Object.assign(shown, r);
       stopEdit();
+      remember(shown);
       draw();
       message(lost ? `Saved your words and colour, but not the effect. ${OLD_SERVER}` : 'Profile saved.', !lost);
     } catch (error) {
@@ -524,6 +545,37 @@ export function initProfile(app) {
   $('#profileCancel').addEventListener('click', () => { stopEdit(); message(''); draw(); });
 
   /* ---------------------------------------------------------- open/close */
+
+  // Cards seen before are shown straight away while the server is asked for news.
+  const seen = new Map();           // uid (or 'me') -> profile
+  const storeKey = () => `techsparx.profile.${cloud.user()?.key}`;
+  function remember(p) {
+    seen.set(p.uid, p);
+    if (!p.me) return;
+    seen.set('me', p);
+    try { localStorage.setItem(storeKey(), JSON.stringify(p)); } catch { /* storage full or private window */ }
+  }
+  function recall(uid) {
+    if (uid) return seen.get(uid);
+    if (seen.has('me')) return seen.get('me');
+    try { return JSON.parse(localStorage.getItem(storeKey())) || undefined; } catch { return undefined; }
+  }
+  async function fetchProfile(uid) {
+    const p = await cloud.call('profile', uid ? { uid } : {});
+    // A server from before photos and effects sends neither: note it, so nothing is lost silently.
+    p.old = !('effect' in p);
+    p.effect ??= '';
+    remember(p);
+    return p;
+  }
+  // Before the first answer about yourself: your name and face are already known.
+  function standIn() {
+    const user = cloud.user(), me = cloud.profile?.();
+    return { uid: me?.uid ?? '', name: user.display, role: me?.role, me: true, waiting: true, online: true,
+      avatarV: me?.avatarV, avatarCrop: me?.avatarCrop, bannerV: 0, banner: '', effect: '', bio: '', created: 0,
+      stats: { buildSeconds: 0, messages: 0, shares: 0, friends: 0 } };
+  }
+  let asked = 0;                    // only the latest request may draw
 
   async function open(uid) {
     if (!cloud.online) return;
@@ -537,24 +589,27 @@ export function initProfile(app) {
       return { x: face.left + face.width / 2 - card.left, y: face.top + face.height / 2 - card.top, r: face.width / 2 };
     });
     fx.set('');
-    $('#profileCard').classList.add('loading');
+    const mine = ++asked;
+    const known = recall(uid) ?? (uid ? undefined : standIn());
+    shown = known ?? null;
+    $('#profileCard').classList.toggle('loading', !known);
+    if (known) draw();
     try {
-      const p = await cloud.call('profile', uid ? { uid } : {});
-      // A server from before photos and effects sends neither: note it, so nothing is lost silently.
-      p.old = !('effect' in p);
-      p.effect ??= '';
+      const p = await fetchProfile(uid);
+      if (mine !== asked) return;
       shown = p;
       $('#profileCard').classList.remove('loading');
       draw();
-      $('#profileBioCount').textContent = `${p.bio.length} / 190`;
+      if (!editing) $('#profileBioCount').textContent = `${p.bio.length} / 190`;
     } catch (error) {
+      if (mine !== asked) return;
       $('#profileCard').classList.remove('loading');
-      shown = null;
       message(/not found/i.test(error.message) && !uid ? 'The TechSparx server needs updating for profiles. Run cloud\\deploy.ps1.' : error.message);
     }
   }
   function close() {
     $('#profilePanel').hidden = true;
+    asked++;
     shown = null;
     stopEdit();
     fx?.stop();
@@ -574,6 +629,7 @@ export function initProfile(app) {
   const showButton = (user) => { $('#myProfileBtn').hidden = !(cloud.online && user); };
   app.userHooks.push(showButton);
   showButton(cloud.user());
+  if (cloud.online && cloud.user()) setTimeout(() => fetchProfile().catch(() => {}), 600);
 
   app.profile = {
     open, close, report, paintMe, place, imageUrl: (...a) => (app.imageUrl ?? imageUrl)(...a), get pendingSeconds() { return pending; }, get shown() { return shown; } };

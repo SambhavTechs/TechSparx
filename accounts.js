@@ -136,7 +136,23 @@ const localAccounts = {
 const CLOUD = (localStorage.getItem('techsparxCloud') || CLOUD_URL || '').trim().replace(/\/+$/, '');
 let cloudToken = null;
 
+// The button just pressed shows a small spinner while the server works on it.
+let pressed = null, pressedAt = 0;
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (event) => { pressed = event.target.closest?.('button'); pressedAt = performance.now(); }, true);
+}
+
 async function call(path, body = {}) {
+  const button = pressed && performance.now() - pressedAt < 60 ? pressed : null;
+  button?.classList.add('busy');
+  try {
+    return await send(path, body);
+  } finally {
+    button?.classList.remove('busy');
+  }
+}
+
+async function send(path, body) {
   let response;
   try {
     response = await fetch(`${CLOUD}/${path}`, {
@@ -384,6 +400,7 @@ export function initAccounts(app) {
     online: !!CLOUD, url: CLOUD, call,
     user: () => user,
     signIn: (note) => { openAccount(); if (note) message('#authMessage', note, true); },
+    openAccount: () => openAccount(),
     projectName: () => current?.name ?? null,
     forgetProject: () => { current = null; },   // so autosave never writes a shared scene into your own project
   };
@@ -401,7 +418,7 @@ export function initAccounts(app) {
   async function attempt(target, action) {
     if (working) return;
     working = true;
-    const buttons = $$('#auth button, #projects button');
+    const buttons = $$('#auth button:not(#authClose), #projects button:not(#projectsClose)');   // closing never waits
     buttons.forEach((b) => { b.disabled = true; });
     message(target, 'Working...', true);
     const before = $(target).textContent;
@@ -431,6 +448,7 @@ export function initAccounts(app) {
     app.userHooks.forEach((hook) => hook(user));
     $('#accountLabel').textContent = user ? user.display : 'Sign In';
     $('#avatar').hidden = !user;
+    $('#accountBtn').dataset.tip = user && CLOUD ? 'Your profile, badges and account settings.' : 'Make a TechSparx account or sign in. You can also build without one.';
     $('#avatar').textContent = user ? user.display[0].toUpperCase() : '';
     document.querySelector('#accountBtn svg').parentElement.hidden = !!user;
   }
@@ -598,7 +616,8 @@ export function initAccounts(app) {
   $('#backLink').addEventListener('click', () => show('signin'));
   $('#codeDone').addEventListener('click', closeAccount);
   $('#authClose').addEventListener('click', closeAccount);
-  $('#accountBtn').addEventListener('click', openAccount);
+  // Signed in, your name opens your profile card; Account Settings on it leads to the rest.
+  $('#accountBtn').addEventListener('click', () => (user && CLOUD && app.profile ? app.profile.open() : openAccount()));
   $('#signOutBtn').addEventListener('click', () => {
     if (CLOUD && cloudToken) call('signout').catch(() => {});
     setUser(null, false);
