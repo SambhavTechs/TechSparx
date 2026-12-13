@@ -256,10 +256,12 @@ export function initProfile(app) {
     $('#profileBioInput').value = shown.bio;
     drawSwatches();
     drawEffects();
-    message(shown.old ? OLD_SERVER : '');
-    for (const id of ['#profilePhotoBtn', '#profilePhotoRemove', '#profileBannerBtn', '#profileBannerRemove', '#profileEffects']) $(id).classList.toggle('profile-edit-locked', !!shown.old);
+    message('');
+    // An old server cannot keep pictures or effects: say so at the top. Effects can still be tried.
+    $('#profileOld').hidden = !shown.old;
+    for (const id of ['#profilePhotoBtn', '#profilePhotoRemove', '#profileBannerBtn', '#profileBannerRemove']) $(id).classList.toggle('profile-edit-locked', !!shown.old);
     draw();
-    $('#profileBioInput').focus();
+    if (shown.old) $('#profileScroll').scrollTop = 0; else $('#profileBioInput').focus();
   }
   function stopEdit() {
     editing = false;
