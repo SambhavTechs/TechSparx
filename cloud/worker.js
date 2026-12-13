@@ -61,6 +61,7 @@ async function prepare(env) {
       provider text NOT NULL, subject text NOT NULL, owner text NOT NULL REFERENCES users(key) ON DELETE CASCADE,
       created bigint NOT NULL, PRIMARY KEY (provider, subject))` },
     { query: 'CREATE INDEX IF NOT EXISTS identities_owner ON identities (owner)' },
+    { query: 'CREATE TABLE IF NOT EXISTS signups (who text NOT NULL, at bigint NOT NULL)' },
     { query: 'CREATE TABLE IF NOT EXISTS social_results (nonce text PRIMARY KEY, outcome text NOT NULL, expires bigint NOT NULL)' },
     { query: `CREATE TABLE IF NOT EXISTS rooms (
       id text PRIMARY KEY, owner text NOT NULL REFERENCES users(key) ON DELETE CASCADE, name text NOT NULL, created bigint NOT NULL)` },
@@ -243,6 +244,22 @@ async function newSession(env, key) {
   return token;
 }
 
+// Stops a script making accounts without end. One internet connection (a whole school
+// can share one) may make this many an hour. Only a scrambled form of its address is kept.
+const SIGNUPS_AN_HOUR = 40;
+async function limitSignups(env, request) {
+  const address = request.headers.get('CF-Connecting-IP');
+  if (!address) return;
+  const who = await sha256(`${address} ${env.DATABASE_URL}`);
+  const now = Date.now();
+  const [, , [row]] = await sql(env, [
+    { query: 'DELETE FROM signups WHERE at < $1', params: [now - 60 * 60 * 1000] },
+    { query: 'INSERT INTO signups (who, at) VALUES ($1, $2)', params: [who, now] },
+    { query: 'SELECT count(*)::int AS n FROM signups WHERE who = $1', params: [who] },
+  ]);
+  if (Number(row.n) > SIGNUPS_AN_HOUR) throw new Problem('Too many new accounts from here. Try again in an hour.', 429);
+}
+
 async function signedIn(request, env) {
   const token = (request.headers.get('Authorization') || '').replace(/^Bearer /, '');
   if (!/^[0-9a-f]{64}$/.test(token)) throw new Problem('Please sign in again.', 401);
@@ -403,12 +420,13 @@ async function social(url, env) {
 /* -------------------------------------------------------------------- routes */
 
 const ROUTES = {
-  async signup(body, env) {
+  async signup(body, env, request) {
     const display = need(body, 'name', NAME);
     const proof = need(body, 'proof', PROOF);
     const recovery = need(body, 'recoveryProof', PROOF);
     const key = display.toLowerCase();
     if (await findUser(env, key)) throw new Problem('That username is already taken.', 409);
+    await limitSignups(env, request);
     const a = await lock(proof), b = await lock(recovery);
     await sql(env, {
       query: 'INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, uid) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
