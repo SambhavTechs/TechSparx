@@ -9,7 +9,7 @@
 // requests, and a search to add people. Chat opens the existing chat panel on a direct
 // chat with that friend (collab.js), kept on the server like a shared project's chat.
 
-const POLL_MS = 45 * 1000;          // presence and new requests, while TechSparx is open
+const POLL_MS = 15 * 1000;          // presence, new requests and messages, while TechSparx is open
 const OPEN_POLL_MS = 15 * 1000;     // a bit more often while the Friends drawer is open
 
 export function initFriends(app) {
@@ -132,7 +132,7 @@ export function initFriends(app) {
 
     const sorted = [...friends].sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name));
     $('#friendList').replaceChildren(...(sorted.length ? sorted.map((f) => row(f, null,
-      button('Chat', 'accent', () => chat(f), `Chat with ${f.name}. They see your messages next time they open the chat.`),
+      button(app.collab.unreadFrom(f.uid) ? `Chat (${app.collab.unreadFrom(f.uid)} new)` : 'Chat', 'accent', () => chat(f), `Chat with ${f.name}. They see your messages next time they open the chat.`),
       button('×', 'ghost remove', () => {
         if (confirm(`Remove ${f.name} from your friends?`)) act(() => cloud.call('unfriend', { uid: f.uid }), `${f.name} is no longer your friend.`);
       }, 'Remove friend'),
@@ -300,6 +300,8 @@ export function initFriends(app) {
     try {
       const r = await cloud.call('ping');
       setCount(r.requests);
+      app.collab.setUnread(r.unread ?? []);
+      if (!$('#friendsDrawer').hidden) drawLists();
       if (r.role !== role()) setProfile({ ...profile, role: r.role });
     } catch (error) {
       if (/not found/i.test(error.message)) markOld();

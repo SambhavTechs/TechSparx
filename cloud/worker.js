@@ -87,6 +87,10 @@ async function prepare(env) {
     // Profiles: a short "about me", a banner colour, and the counts behind the badges.
     // build_seconds is sent by the website (time actually spent building); messages and
     // shares are counted by the chat rooms themselves.
+    // Friend messages not read yet, so a reply shows even if that chat is not open.
+    { query: `CREATE TABLE IF NOT EXISTS dm_unread (
+      receiver_id text NOT NULL, sender_id text NOT NULL, count int NOT NULL, last_at bigint NOT NULL,
+      PRIMARY KEY (receiver_id, sender_id))` },
     { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text NOT NULL DEFAULT ''" },
     { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS banner text NOT NULL DEFAULT ''" },
     { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS build_seconds bigint NOT NULL DEFAULT 0' },
@@ -419,11 +423,15 @@ const ROUTES = {
   // Sent every so often while TechSparx is open: marks you online, counts new requests.
   async ping(body, env, request) {
     const { user } = await signedIn(request, env);
-    const [, [{ count }]] = await sql(env, [
+    const [, [{ count }], unread] = await sql(env, [
       { query: 'UPDATE users SET last_seen = $2 WHERE key = $1', params: [user.key, Date.now()] },
       { query: "SELECT count(*)::int AS count FROM friend_requests WHERE receiver_id = $1 AND status = 'pending'", params: [user.uid] },
+      { query: 'SELECT m.sender_id, m.count, m.last_at, u.display FROM dm_unread m JOIN users u ON u.uid = m.sender_id WHERE m.receiver_id = $1', params: [user.uid] },
     ]);
-    return { requests: Number(count), role: roleOf(env, user) };
+    return {
+      requests: Number(count), role: roleOf(env, user),
+      unread: unread.map((r) => ({ uid: r.sender_id, name: r.display, count: Number(r.count), at: Number(r.last_at) })),
+    };
   },
 
   async friends(body, env, request) {
@@ -525,7 +533,10 @@ const ROUTES = {
   async unfriend(body, env, request) {
     const { user } = await signedIn(request, env);
     const [a, b] = pairOf(user.uid, need(body, 'uid', UID));
-    await sql(env, { query: 'DELETE FROM friendships WHERE user_a = $1 AND user_b = $2', params: [a, b] });
+    await sql(env, [
+      { query: 'DELETE FROM friendships WHERE user_a = $1 AND user_b = $2', params: [a, b] },
+      { query: 'DELETE FROM dm_unread WHERE (receiver_id = $1 AND sender_id = $2) OR (receiver_id = $2 AND sender_id = $1)', params: [a, b] },
+    ]);
     return {};
   },
 
@@ -538,8 +549,15 @@ const ROUTES = {
     const [them] = await sql(env, { query: 'SELECT uid, display FROM users WHERE uid = $1', params: [friend] });
     if (!them || !(await areFriends(env, user.uid, friend))) throw new Problem('You can only chat with your friends.', 403);
     const room = `dm_${pairOf(user.uid, friend).join('_')}`;
-    const ticket = await pack(env, { room, key: user.key, name: user.display, dm: true, exp: Date.now() + 60 * 1000 });
+    const ticket = await pack(env, { room, key: user.key, name: user.display, dm: true, from: user.uid, to: friend, exp: Date.now() + 60 * 1000 });
     return { ticket, room, name: them.display };
+  },
+
+  // The chat with this friend is on screen: nothing from them is waiting any more.
+  async dmread(body, env, request) {
+    const { user } = await signedIn(request, env);
+    await sql(env, { query: 'DELETE FROM dm_unread WHERE receiver_id = $1 AND sender_id = $2', params: [user.uid, need(body, 'friend', UID)] });
+    return {};
   },
 
   /* -------------------------------------------------------------- profiles */
@@ -744,6 +762,7 @@ const ROUTES = {
     await sql(env, [
       { query: 'DELETE FROM friend_requests WHERE sender_id = $1 OR receiver_id = $1', params: [user.uid] },
       { query: 'DELETE FROM friendships WHERE user_a = $1 OR user_b = $1', params: [user.uid] },
+      { query: 'DELETE FROM dm_unread WHERE receiver_id = $1 OR sender_id = $1', params: [user.uid] },
       { query: 'DELETE FROM users WHERE key = $1', params: [user.key] },
     ]);
     return {};
@@ -820,7 +839,7 @@ export default {
       try { note = await unpack(env, url.searchParams.get('ticket')); } catch { return new Response('Please try joining again.', { status: 401 }); }
       if (note.room !== live[1] || !note.key) return new Response('Please try joining again.', { status: 401 });
       const headers = new Headers(request.headers);
-      headers.set('X-TechSparx-User', JSON.stringify({ key: note.key, name: note.name, dm: !!note.dm }));
+      headers.set('X-TechSparx-User', JSON.stringify({ key: note.key, name: note.name, dm: !!note.dm, from: note.from, to: note.to }));
       return env.ROOMS.get(env.ROOMS.idFromName(live[1])).fetch(new Request(request.url, { headers }));
     }
     const origin = allowedOrigin(request, env);
@@ -878,6 +897,17 @@ export class Room {
     return job;
   }
 
+  async markUnread(from, to, at) {
+    try {
+      await prepare(this.env);
+      await sql(this.env, {
+        query: `INSERT INTO dm_unread (receiver_id, sender_id, count, last_at) VALUES ($1,$2,1,$3)
+                ON CONFLICT (receiver_id, sender_id) DO UPDATE SET count = dm_unread.count + 1, last_at = $3`,
+        params: [to, from, at],
+      });
+    } catch (error) { console.error('unread message', error); }
+  }
+
   // Building together: everyone in a shared project with at least one other person gets
   // it counted once (per shared project) for their profile badges.
   async creditShare() {
@@ -915,7 +945,7 @@ export class Room {
     // In a dm the same person keeps one colour in every tab.
     const twin = dm && here.find((p) => p.key === user.key);
     const color = twin ? twin.color : dm ? COLORS[here.some((p) => p.color === COLORS[0]) ? 1 : 0] : COLORS[slot - 1];
-    const me = { key: user.key, name: String(user.name || 'Builder').slice(0, 20), slot, color, dm };
+    const me = { key: user.key, name: String(user.name || 'Builder').slice(0, 20), slot, color, dm, from: user.from, to: user.to };
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(me);
 
@@ -956,7 +986,8 @@ export class Room {
       const line = { key: me.key, name: me.name, color: me.color, slot: me.slot, text, at: Date.now() };
       const chat = ((await this.ctx.storage.get('chat')) ?? []).concat(line).slice(-100);
       await this.ctx.storage.put('chat', chat);
-      this.broadcast({ t: 'chat', line });
+      // Saved before it is passed on, so a friend who reads it at once can clear it.
+      if (me.dm && me.to) await this.markUnread(me.from, me.to, line.at);      this.broadcast({ t: 'chat', line });
       // Badges count real messages: a burst of spam only counts one every 2 seconds.
       this.counted ??= new Map();
       if (!(this.counted.get(me.key) > line.at - 2000)) {

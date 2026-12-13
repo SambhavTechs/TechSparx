@@ -25,7 +25,10 @@ export function initCollab(app) {
   let leaving = false;
   let sending = false;
   let inbox = Promise.resolve();
-  let unread = 0;
+  let unread = 0;            // project chat messages not looked at yet
+  // Unread friend messages: uid -> { uid, name, count, at }. The server keeps them too,
+  // so a reply shows up even when that chat was never opened here.
+  const waiting = new Map();
   let wanted = null;         // a room to join once signed in
   let retries = 0;
   // The chat panel has up to two channels: the shared project's room, and a direct
@@ -286,7 +289,7 @@ export function initCollab(app) {
     const hasRoom = !!me, hasDm = !!dm;
     if (channel === 'dm' && !hasDm) channel = 'room';
     if (channel === 'room' && !hasRoom && hasDm) channel = 'dm';
-    $('#chatBtn').hidden = !hasRoom && !hasDm;
+    drawBadge();
     if (!hasRoom && !hasDm) { $('#chatPanel').hidden = true; return; }
     $('#chatTitle').textContent = channel === 'dm' ? `Chat with ${dm.name}` : 'Project chat';
     $('#chatSwitch').hidden = !(hasRoom && hasDm);
@@ -307,17 +310,63 @@ export function initCollab(app) {
     $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
   }
 
+  const isMine = (line, where) => (line.key ? line.key === cloud.user()?.key : where === 'room' && line.slot === me?.slot);
+
+  // "3:42 pm", with the date too for anything older than today.
+  function stamp(at) {
+    const d = new Date(at);
+    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`;
+  }
+
+  // A message bubble: the name, the words, and the time in the bottom right corner.
   function lineRow(line) {
+    const mine = isMine(line, channel);
     const row = document.createElement('div');
-    row.className = 'chat-line';
-    const who = Object.assign(document.createElement('b'), { textContent: line.name });
+    row.className = `chat-line${mine ? ' mine' : ''}`;
+    const who = Object.assign(document.createElement('b'), { textContent: mine ? 'You' : line.name });
     who.style.color = line.color;
     const text = Object.assign(document.createElement('span'), { textContent: line.text });
-    const when = Object.assign(document.createElement('small'), {
-      textContent: new Date(line.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    });
-    row.append(who, when, text);
+    const when = Object.assign(document.createElement('small'), { textContent: stamp(line.at), title: new Date(line.at).toLocaleString() });
+    row.append(who, text, when);
     return row;
+  }
+
+  /* ----------------------------------------------------- unread messages */
+
+  // The chat button shows when there is a chat open or a message waiting, with a count.
+  function drawBadge() {
+    const total = unread + [...waiting.values()].reduce((n, w) => n + w.count, 0);
+    $('#chatBtn').hidden = !me && !dm && !total;
+    $('#chatBadge').hidden = !total;
+    $('#chatBadge').textContent = total > 9 ? '9+' : String(total);
+    $('#chatBtn').classList.toggle('has-unread', !!total);
+    document.title = `${total ? `(${total > 9 ? '9+' : total}) ` : ''}${document.title.replace(/^\(\d\+?\) /, '')}`;
+  }
+
+  const looking = (where) => !$('#chatPanel').hidden && channel === where && !document.hidden;
+
+  // The messages on screen have been seen: clear them here and on the server.
+  function seen() {
+    if (looking('room')) unread = 0;
+    if (dm && looking('dm')) {
+      waiting.delete(dm.uid);
+      cloud.call('dmread', { friend: dm.uid }).catch(() => {});       // an older server has no dmread
+    }
+    drawBadge();
+  }
+
+  // What the server says is waiting (friends.js asks every few seconds).
+  function setUnread(list) {
+    const before = new Map(waiting);
+    waiting.clear();
+    for (const w of list) {
+      if (dm?.uid === w.uid && looking('dm')) continue;
+      waiting.set(w.uid, { ...w });
+      const had = before.get(w.uid);
+      if (w.count > (had?.count ?? 0) && dm?.uid !== w.uid) app.toast(`New message from ${w.name}, ${stamp(w.at)}`);
+    }
+    drawBadge();
   }
 
   function addLine(line, live, where) {
@@ -332,30 +381,38 @@ export function initCollab(app) {
       log.append(lineRow(line));
       log.scrollTop = log.scrollHeight;
     }
-    const mine = line.key ? line.key === cloud.user()?.key : where === 'room' && line.slot === me?.slot;
-    if (live && !shown && !mine) {
-      unread++;
-      $('#chatBadge').textContent = unread > 9 ? '9+' : String(unread);
-      $('#chatBadge').hidden = false;
-      if (where === 'dm' && $('#chatPanel').hidden) app.toast(`${line.name}: ${line.text.slice(0, 60)}`);
-    }
+    if (!live || isMine(line, where)) return;
+    if (shown && !document.hidden) { if (where === 'dm') seen(); return; }
+    if (where === 'dm') {
+      const w = waiting.get(dm.uid) ?? { uid: dm.uid, name: dm.name, count: 0 };
+      waiting.set(dm.uid, { ...w, count: w.count + 1, at: line.at });
+      app.toast(`${line.name}: ${line.text.slice(0, 60)}`);
+    } else unread++;
+    drawBadge();
   }
 
   function toggleChat(show) {
     const open = show ?? $('#chatPanel').hidden;
     $('#chatPanel').hidden = !open;
     if (open) {
-      unread = 0;
-      $('#chatBadge').hidden = true;
       drawChat();
+      seen();
       if (!$('#chatInput').disabled) $('#chatInput').focus();
     }
   }
 
-  $('#chatBtn').addEventListener('click', () => toggleChat());
+  // The chat button: a friend's waiting message opens that chat, newest first.
+  function pressChat() {
+    const latest = [...waiting.values()].sort((a, b) => b.at - a.at)[0];
+    if (latest && $('#chatPanel').hidden) openDirect(latest).catch((error) => app.toast(error.message));
+    else toggleChat();
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#chatPanel').hidden) seen(); });
+
+  $('#chatBtn').addEventListener('click', pressChat);
   $('#chatClose').addEventListener('click', () => toggleChat(false));
-  $('#chatRoomTab').addEventListener('click', () => { channel = 'room'; drawChat(); });
-  $('#chatDmTab').addEventListener('click', () => { channel = 'dm'; drawChat(); });
+  $('#chatRoomTab').addEventListener('click', () => { channel = 'room'; drawChat(); seen(); });
+  $('#chatDmTab').addEventListener('click', () => { channel = 'dm'; drawChat(); seen(); });
   $('#chatEndDm').addEventListener('click', () => closeDirect());
   $('#chatForm').addEventListener('submit', (event) => {
     event.preventDefault();
@@ -517,7 +574,7 @@ export function initCollab(app) {
 
   app.userHooks.push((user) => {
     if (!user && room) disconnect(false);
-    if (!user) closeDirect();
+    if (!user) { closeDirect(); waiting.clear(); unread = 0; drawBadge(); }
     if (user && wanted) join(wanted);
     if (!$('#collab').hidden) drawDialog();
   });
@@ -533,6 +590,6 @@ export function initCollab(app) {
 
   app.collab = {
     room: () => room, people: () => people, me: () => me, connected: () => ws?.readyState === 1,
-    openDirect, closeDirect, direct: () => (dm ? { uid: dm.uid, name: dm.name, connected: dm.ws?.readyState === 1 } : null),
+    openDirect, closeDirect, setUnread, unreadFrom: (uid) => waiting.get(uid)?.count ?? 0, direct: () => (dm ? { uid: dm.uid, name: dm.name, connected: dm.ws?.readyState === 1 } : null),
   };
 }

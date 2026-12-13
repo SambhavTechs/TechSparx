@@ -64,6 +64,8 @@ Roles: every account starts as `user`. An admin can make an account a `beta_test
 
 To keep a feature for beta testers only: in the page, add `data-beta` to its button (or `data-admin` for admins only); in the Worker, start its route with `allow(env, user, 'beta')`. The page check only hides things; the server check is the one that counts.
 
+**Unread messages** are kept in a `dm_unread` table: the `Room` adds to it for each friend message, `ping` (every 15 seconds) returns the counts, and `dmread` clears them. Run `cloud\deploy.ps1` after updating.
+
 **Scapes** are beta-only: the page hides them from plain users and refuses to switch to one.
 
 **Profiles and badges** need the Worker updated too (run `cloud\deploy.ps1`). New `users` columns are added by themselves: `bio`, `banner`, `build_seconds`, `build_reported`, `messages`, `shares`. Routes: `profile` (anyone signed in can look at anyone's card), `profileedit`, `buildtime`. Building time is sent by the page every 5 minutes; the server never adds more than the time since the last report, or more than 10 minutes at once. Chat messages and shared projects are counted by the `Room` itself (each person once per shared project, once someone else is in it), so the page cannot inflate them.
