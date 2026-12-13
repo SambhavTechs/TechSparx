@@ -526,7 +526,7 @@
         </select></label>
       <details>
         <summary>For teachers: connection helper</summary>
-        <p class="note">If search says it cannot reach Poly Pizza, paste your helper’s web address here. The README explains how to make one.</p>
+        <p class="note">Only needed if the extra model search does not connect. Ask your teacher for the address.</p>
         <input type="url" id="proxyUrl" placeholder="https://my-helper.example.workers.dev">
       </details>
       <div class="two">
@@ -688,7 +688,7 @@
       <button type="button" class="tab" data-pane="requests" role="tab">Requests <b id="requestsCount" class="count-badge" hidden></b></button>
       <button type="button" class="tab" data-pane="add" role="tab">Add Friend</button>
     </div>
-    <p id="friendsOld" class="note warn" hidden>The TechSparx server needs updating for friends. Run cloud\deploy.ps1 (see cloud/README.md).</p>
+    <p id="friendsOld" class="note warn" hidden>Friends are not available right now. Please try again later.</p>
     <section class="drawer-pane" data-pane="list">
       <div id="friendList" class="friend-list"></div>
     </section>
@@ -743,7 +743,7 @@
           <div class="profile-actions" id="profileActions"></div>
         </div>
         <form id="profileEdit" hidden>
-          <p class="profile-old" id="profileOld" hidden>The TechSparx server has not been updated yet, so photos, banners and effects cannot be saved. You can still try the effects below. To save them, run <b>cloud\deploy.ps1</b> (see cloud/README.md), then reload this page.</p>
+          <p class="profile-old" id="profileOld" hidden>Photos, banners and effects cannot be saved right now. You can still try the effects below.</p>
           <label>About me <textarea id="profileBioInput" maxlength="190" rows="3" placeholder="What do you like to build?"></textarea></label>
           <small class="note" id="profileBioCount">0 / 190</small>
           <h4 class="profile-label">Profile photo</h4>

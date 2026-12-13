@@ -458,7 +458,7 @@ export function initProfile(app) {
     return { data, crop: '', note: file.type === 'image/gif' ? ' This browser could not shrink that GIF, so it was saved as a still picture.' : '' };
   }
 
-  const OLD_SERVER = 'Photos, banners and effects cannot be saved yet: the TechSparx server needs updating. Run cloud\\deploy.ps1 (see cloud/README.md).';
+  const OLD_SERVER = 'Photos, banners and effects cannot be saved right now. Please try again later.';
   async function upload(kind, file) {
     if (!file || !shown?.me) return;
     if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) { message('Pick a PNG, JPG, WebP or GIF picture.'); return; }
@@ -604,7 +604,7 @@ export function initProfile(app) {
     } catch (error) {
       if (mine !== asked) return;
       $('#profileCard').classList.remove('loading');
-      message(/not found/i.test(error.message) && !uid ? 'The TechSparx server needs updating for profiles. Run cloud\\deploy.ps1.' : error.message);
+      message(/not found/i.test(error.message) && !uid ? 'Profiles are not available right now. Please try again later.' : error.message);
     }
   }
   function close() {

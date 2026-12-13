@@ -278,7 +278,7 @@ export function initFriends(app) {
         return row(u, status, toggle);
       }) : [empty('No accounts found.')]));
     } catch (error) {
-      adminMessage(/not found/i.test(error.message) ? 'The server needs updating for the admin panel. Run cloud\\deploy.ps1.' : error.message);
+      adminMessage(/not found/i.test(error.message) ? 'The admin panel is not available right now.' : error.message);
     }
   }
 
