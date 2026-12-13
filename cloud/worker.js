@@ -84,6 +84,15 @@ async function prepare(env) {
       user_a text NOT NULL, user_b text NOT NULL, created_at bigint NOT NULL,
       PRIMARY KEY (user_a, user_b), CHECK (user_a < user_b))` },
     { query: 'CREATE INDEX IF NOT EXISTS friendships_b ON friendships (user_b)' },
+    // Profiles: a short "about me", a banner colour, and the counts behind the badges.
+    // build_seconds is sent by the website (time actually spent building); messages and
+    // shares are counted by the chat rooms themselves.
+    { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text NOT NULL DEFAULT ''" },
+    { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS banner text NOT NULL DEFAULT ''" },
+    { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS build_seconds bigint NOT NULL DEFAULT 0' },
+    { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS build_reported bigint NOT NULL DEFAULT 0' },
+    { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS messages int NOT NULL DEFAULT 0' },
+    { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS shares int NOT NULL DEFAULT 0' },
   ]);
   ready = true;
 }
@@ -93,6 +102,8 @@ async function prepare(env) {
 const ROLES = ['user', 'beta_tester'];          // what an admin can give; admin itself comes from the secret
 const UID = /^[0-9a-f]{32}$/;
 const ONLINE_MS = 90 * 1000;                    // seen within this long = online
+const MAX_BUILD_REPORT = 600;                   // seconds of building one report can add
+const MAX_BIO = 190;
 
 // ADMIN_USERNAME (a Worker secret or variable) names the admin accounts, comma separated.
 const adminNames = (env) => (env.ADMIN_USERNAME || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -531,6 +542,53 @@ const ROUTES = {
     return { ticket, room, name: them.display };
   },
 
+  /* -------------------------------------------------------------- profiles */
+
+  // The website adds up the time someone is really building (the tab in front, and
+  // used in the last couple of minutes) and sends it every few minutes. The server
+  // never counts more time than has passed since the last report.
+  async buildtime(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const seconds = Math.max(0, Math.min(MAX_BUILD_REPORT, Math.floor(Number(body.seconds) || 0)));
+    const now = Date.now();
+    const [row] = await sql(env, {
+      query: `UPDATE users SET build_seconds = build_seconds + LEAST($2::bigint, GREATEST(0, ($3::bigint - build_reported) / 1000 + 5)),
+                build_reported = $3, last_seen = $3 WHERE key = $1 RETURNING build_seconds`,
+      params: [user.key, seconds, now],
+    });
+    return { buildSeconds: Number(row?.build_seconds) || 0 };
+  },
+
+  // Anyone signed in can look at anyone's profile card, like on Discord.
+  async profile(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const uid = body.uid === undefined ? user.uid : need(body, 'uid', UID);
+    const [row] = await sql(env, {
+      query: `SELECT u.uid, u.display, u.role, u.key, u.created, u.last_seen, u.bio, u.banner, u.build_seconds, u.messages, u.shares,
+                (SELECT count(*)::int FROM friendships f WHERE f.user_a = u.uid OR f.user_b = u.uid) AS friends
+              FROM users u WHERE u.uid = $1`,
+      params: [uid],
+    });
+    if (!row) throw new Problem('That person could not be found.', 404);
+    return {
+      ...person(env, row), created: Number(row.created), bio: row.bio || '', banner: row.banner || '',
+      me: row.uid === user.uid, friend: row.uid !== user.uid && await areFriends(env, user.uid, row.uid),
+      stats: {
+        buildSeconds: Number(row.build_seconds) || 0, messages: Number(row.messages) || 0,
+        shares: Number(row.shares) || 0, friends: Number(row.friends) || 0,
+      },
+    };
+  },
+
+  async profileedit(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const bio = String(body.bio ?? user.bio ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim().slice(0, MAX_BIO);
+    const banner = String(body.banner ?? user.banner ?? '');
+    if (banner && !/^#[0-9a-f]{6}$/i.test(banner)) throw new Problem('Pick one of the banner colours.');
+    await sql(env, { query: 'UPDATE users SET bio = $2, banner = $3 WHERE key = $1', params: [user.key, bio, banner.toLowerCase()] });
+    return { bio, banner: banner.toLowerCase() };
+  },
+
   /* ----------------------------------------------------------------- admin */
 
   async adminusers(body, env, request) {
@@ -663,8 +721,12 @@ const ROUTES = {
       // One all-or-nothing batch: make the new name, move everything over, drop the old one.
       // The uid, role and friends stay with the account.
       await sql(env, [
-        { query: 'INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, has_password, role, last_seen) VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8,$9)',
-          params: [key, display, a.salt, a.hash, b.salt, b.hash, Number(user.created), user.role || 'user', Number(user.last_seen) || 0] },
+        { query: `INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, has_password, role, last_seen,
+                    bio, banner, build_seconds, build_reported, messages, shares)
+                  VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          params: [key, display, a.salt, a.hash, b.salt, b.hash, Number(user.created), user.role || 'user', Number(user.last_seen) || 0,
+            user.bio || '', user.banner || '', Number(user.build_seconds) || 0, Number(user.build_reported) || 0,
+            Number(user.messages) || 0, Number(user.shares) || 0] },
         { query: 'UPDATE sessions SET owner = $2 WHERE owner = $1', params: [user.key, key] },
         { query: 'UPDATE projects SET owner = $2 WHERE owner = $1', params: [user.key, key] },
         { query: 'UPDATE identities SET owner = $2 WHERE owner = $1', params: [user.key, key] },
@@ -802,6 +864,32 @@ export class Room {
 
   broadcast(data, except) { for (const ws of this.open()) if (ws !== except) this.send(ws, data); }
 
+  // Adds one to a profile count (messages or shares) for these usernames. Runs in the
+  // background, so a slow database never holds up the chat.
+  bump(column, keys) {
+    if (!['messages', 'shares'].includes(column) || !keys.length) return;
+    const job = (async () => {
+      try {
+        await prepare(this.env);
+        await sql(this.env, { query: `UPDATE users SET ${column} = ${column} + 1 WHERE key = ANY(string_to_array($1, ','))`, params: [keys.join(',')] });
+      } catch (error) { console.error('profile count', error); }
+    })();
+    this.ctx.waitUntil?.(job);
+    return job;
+  }
+
+  // Building together: everyone in a shared project with at least one other person gets
+  // it counted once (per shared project) for their profile badges.
+  async creditShare() {
+    const keys = [...new Set(this.people().map((p) => p.key))];
+    if (keys.length < 2) return;
+    const credited = (await this.ctx.storage.get('credited')) ?? [];
+    const fresh = keys.filter((k) => !credited.includes(k));
+    if (!fresh.length) return;
+    await this.ctx.storage.put('credited', credited.concat(fresh).slice(-200));
+    this.bump('shares', fresh);
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === '/close') {
@@ -835,6 +923,7 @@ export class Room {
     const shapes = [...stored].map(([k, v]) => ({ id: Number(k.slice(2)), ...v }));
     this.send(server, { t: 'hello', you: me, people: this.people(), shapes, chat: (await this.ctx.storage.get('chat')) ?? [] });
     this.broadcast({ t: 'people', people: this.people() }, server);
+    if (!dm) await this.creditShare();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -868,6 +957,12 @@ export class Room {
       const chat = ((await this.ctx.storage.get('chat')) ?? []).concat(line).slice(-100);
       await this.ctx.storage.put('chat', chat);
       this.broadcast({ t: 'chat', line });
+      // Badges count real messages: a burst of spam only counts one every 2 seconds.
+      this.counted ??= new Map();
+      if (!(this.counted.get(me.key) > line.at - 2000)) {
+        this.counted.set(me.key, line.at);
+        this.bump('messages', [me.key]);
+      }
     }
   }
 

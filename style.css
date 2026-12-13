@@ -585,6 +585,74 @@ body:not(.role-beta) [data-beta], body:not(.role-admin) [data-admin] { display: 
 .seg-toggle .btn { height: 26px !important; padding: 0 8px !important; border: 0; background: transparent; font-size: 11.5px !important; }
 .seg-toggle .btn.active { background: var(--cyan-soft); color: var(--cyan); }
 .note.locked { white-space: nowrap; }
+body:not(.role-beta) #tabs { grid-template-columns: repeat(4, 1fr); }   /* no Scapes tab */
+.admin-open.me-open { color: var(--cyan); border-color: rgba(62, 230, 255, .4); }
+
+/* Profile card (profile.js): Discord-style banner, face, badges and milestones */
+.card.profile-card { position: relative; width: min(440px, 100%); padding: 0; overflow-x: hidden; text-align: left; }
+.profile-card.loading .profile-body, .profile-card.loading .profile-head { opacity: .35; }
+.profile-banner { height: 96px; background: linear-gradient(135deg, #3ec6ff, #1a2a4a); }
+.profile-card .close { position: absolute; top: 10px; right: 10px; z-index: 2; background: rgba(8, 12, 20, .55); border-radius: 50%; }
+.profile-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin-top: -44px; padding: 0 18px; }
+.profile-avatar { position: relative; display: grid; place-items: center; flex: none; width: 88px; height: 88px; border: 6px solid var(--panel); border-radius: 50%;
+  color: #0b0f18; font: 700 36px/1 var(--head); box-shadow: 0 4px 18px rgba(0, 0, 0, .35); }
+.profile-avatar .presence { position: absolute; right: 0; bottom: 2px; width: 20px; height: 20px; border: 4px solid var(--panel); border-radius: 50%; background: #4a5670; }
+.profile-avatar.online .presence { background: #7be36b; }
+.profile-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; max-width: 250px; margin-bottom: 4px; padding: 4px 6px; border-radius: 9px; background: rgba(8, 12, 20, .55); }
+.profile-badges:empty { display: none; }
+.profile-body { padding: 10px 18px 18px; }
+.profile-body h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 21px; }
+.profile-status { margin: 2px 0 12px; color: var(--muted); font-size: 12.5px; }
+.profile-status.online { color: #7be36b; }
+.profile-box { padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--raised); }
+.profile-box h4, .profile-label { margin: 0 0 4px; color: var(--muted); font: 700 10.5px/1.4 var(--head); letter-spacing: .1em; text-transform: uppercase; }
+.profile-label { margin: 14px 0 7px; }
+.profile-box p { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.profile-box p:last-child { margin-bottom: 0; }
+#profileBio.empty { color: var(--muted); font-style: italic; }
+.profile-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+.pstat { display: grid; justify-items: center; gap: 2px; padding: 9px 4px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); text-align: center; }
+.pstat-icon svg { width: 18px; height: 18px; fill: none; stroke: var(--cyan); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.pstat b { font: 700 16px/1.2 var(--head); }
+.pstat small { color: var(--muted); font-size: 10.5px; line-height: 1.2; }
+.profile-tracks { display: grid; gap: 7px; }
+.ptrack { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--raised); }
+.ptrack-info { flex: 1; min-width: 0; }
+.ptrack-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ptrack-top b { font-size: 13px; }
+.ptrack-top small, .ptrack-next { color: var(--muted); font-size: 11px; }
+.pbar { height: 6px; margin: 5px 0 3px; overflow: hidden; border-radius: 3px; background: var(--bg); }
+.pbar i { display: block; height: 100%; border-radius: 3px; background: #4a5670; transition: width .4s; }
+.ppips { display: flex; gap: 4px; margin-top: 4px; }
+.ppips span { width: 14px; height: 4px; border-radius: 2px; background: var(--line); }
+.profile-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.profile-card textarea { display: block; width: 100%; margin-top: 5px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--text); font: inherit; resize: vertical; }
+.profile-card textarea:focus { border-color: var(--cyan); outline: none; box-shadow: 0 0 0 3px var(--cyan-soft); }
+.profile-swatches { display: flex; flex-wrap: wrap; gap: 7px; }
+.pswatch { width: 30px; height: 30px; border: 2px solid transparent; border-radius: 50%; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
+.pswatch.chosen { border-color: #fff; box-shadow: 0 0 0 2px var(--cyan); }
+#profileMessage { min-height: 1.2em; margin: 8px 0 0; color: #ff8a8a; font-size: 12.5px; }
+#profileMessage.good { color: var(--cyan); }
+
+/* Badges: a hexagon with an icon, coloured by tier */
+.pbadge { display: inline-grid; place-items: center; flex: none; width: 26px; height: 28px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: #4a5670; cursor: default; }
+.pbadge.big { width: 38px; height: 42px; }
+.pbadge svg { width: 15px; height: 15px; fill: none; stroke: #0b0f18; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.pbadge.big svg { width: 21px; height: 21px; }
+.pbadge.locked { background: var(--line); }
+.pbadge.locked svg { stroke: var(--muted); }
+.profile-card .t0 { background: linear-gradient(150deg, #f0a86a, #a3582a) !important; }
+.profile-card .t1 { background: linear-gradient(150deg, #f4f7fb, #8f9db3) !important; }
+.profile-card .t2 { background: linear-gradient(150deg, #ffe27a, #d98f12) !important; }
+.profile-card .t3 { background: linear-gradient(150deg, #b8fbff, #2bb5e8) !important; }
+.profile-card .t4 { background: linear-gradient(150deg, #ff7cc0, #8f5cff) !important; }
+.pbadge.t4 svg, .pbadge.role-admin svg, .pbadge.early svg { stroke: #fff; }
+.pbadge.role-admin { background: linear-gradient(150deg, #ff5fa2, #b58cff); }
+.pbadge.role-beta { background: linear-gradient(150deg, #8ff4ff, #1fa3c9); }
+.pbadge.early { background: linear-gradient(150deg, #7c8cff, #3a3f9e); }
+.friend-row .face.clickable, .friend-row .who.clickable { cursor: pointer; }
+.friend-row .who.clickable:hover b { text-decoration: underline; }
+body.blueprint .profile-badges { background: rgba(255, 255, 255, .7); }
 
 /* Chat panel: project chat and a direct chat with a friend */
 .chat-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin: 8px 10px 0; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }

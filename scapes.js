@@ -1117,10 +1117,18 @@ export function initScapes(app) {
     return { id: spec.id, group, config, env };
   }
 
-  function choose(id) {
-    if (state.busy) return;
+  // Scapes are for beta testers and admins for now; everyone else keeps the studio.
+  const allowed = () => !!app.cloud?.can?.('beta');
+
+  function choose(id, force = false) {
+    if (state.busy && !force) return;
     if ((current?.id ?? 'studio') === id) return;
     const spec = SCAPES.find((s) => s.id === id);
+    if (!spec) return;
+    if (spec.build && !allowed()) {
+      app.toast('Scapes are only for beta testers for now.');
+      return;
+    }
     const job = () => {
       if (current) dispose(current);
       current = null;
@@ -1239,6 +1247,17 @@ export function initScapes(app) {
     for (const b of gridEl.children) b.classList.toggle('chosen', b.dataset.scape === id);
   }
   markChosen();
+
+  // Losing the beta role (or signing out) takes the scape away and hides the tab.
+  sectionEl.dataset.beta = '';
+  (app.roleHooks ??= []).push(() => {
+    if (!allowed()) {
+      if (current) choose('studio', true);
+      const tab = document.querySelector('#tabs .tab.active');
+      if (tab?.dataset.tab === 'scapes') document.querySelector('#tabs [data-tab="shapes"]')?.click();
+    }
+    app.filterLibrary?.();
+  });
 
   app.scapes = { choose, list: SCAPES, get current() { return current?.id ?? 'studio'; } };
 }

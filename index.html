@@ -175,7 +175,7 @@
         <button class="tab" data-tab="parts" data-tip="Gears, bolts, wheels and other parts for building machines.">Parts</button>
         <button class="tab" data-tab="people" data-tip="People you can pose and dress.">People</button>
         <button class="tab" data-tab="models" data-tip="Hundreds of ready 3D models like furniture, food and buildings.">Models</button>
-        <button class="tab" data-tab="scapes" data-tip="Surroundings for your build: desert, snow, beach, forest, city, the Moon and more.">Scapes</button>
+        <button class="tab" data-tab="scapes" data-beta data-tip="Surroundings for your build: desert, snow, beach, forest, city, the Moon and more.">Scapes</button>
       </div>
       <label class="check sticky" data-tip="On: new shapes rest on the floor and on each other. Off: they stay exactly where you put them. Machine parts always float."><input type="checkbox" id="stickyNew" checked> New shapes stick to things</label>
       <div id="sections"></div>
@@ -609,6 +609,7 @@
       </div>
 
       <div id="signedIn" hidden>
+        <button class="btn wide primary" id="myProfileBtn" hidden><i data-icon="user"></i><span>My Profile and Badges</span></button>
         <button class="btn wide accent" id="myProjectsBtn"><i data-icon="folder"></i><span>My Projects</span></button>
         <button class="btn wide" id="signOutBtn"><span>Sign out</span></button>
         <details id="linkBox" hidden>
@@ -678,6 +679,7 @@
   <aside id="friendsDrawer" class="glass-drawer" hidden aria-labelledby="friendsTitle">
     <header>
       <h3 id="friendsTitle">Friends</h3>
+      <button type="button" class="btn admin-open me-open" id="friendsMe" data-tip="Your profile card and badges."><i data-icon="user"></i><span>Profile</span></button>
       <button type="button" class="btn admin-open" id="adminOpen" hidden data-tip="Admin panel: look up accounts and choose beta testers."><i data-icon="shield"></i><span>Admin</span></button>
       <button class="close" id="friendsClose" aria-label="Close friends"><i data-icon="close"></i></button>
     </header>
@@ -712,6 +714,44 @@
       <label class="search-field"><i data-icon="search"></i><input type="search" id="adminSearch" maxlength="20" autocomplete="off" placeholder="Search usernames" aria-label="Search usernames"></label>
       <div id="adminList" class="friend-list admin-list"></div>
       <p id="adminMessage" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+
+  <div class="overlay" id="profilePanel" hidden>
+    <div class="card profile-card" id="profileCard" role="dialog" aria-labelledby="profileName">
+      <div class="profile-banner" id="profileBanner"></div>
+      <button class="close" id="profileClose" aria-label="Close"><i data-icon="close"></i></button>
+      <div class="profile-head">
+        <span class="profile-avatar" id="profileAvatar"><span></span><i class="presence"></i></span>
+        <div class="profile-badges" id="profileBadges"></div>
+      </div>
+      <div class="profile-body">
+        <h2 id="profileName"></h2>
+        <p class="profile-status" id="profileStatus"></p>
+        <div id="profileView">
+          <div class="profile-box">
+            <h4>About me</h4>
+            <p id="profileBio"></p>
+            <h4>Member since</h4>
+            <p id="profileSince"></p>
+          </div>
+          <div class="profile-stats" id="profileStats"></div>
+          <h4 class="profile-label">Badges</h4>
+          <div class="profile-tracks" id="profileTracks"></div>
+          <div class="profile-actions" id="profileActions"></div>
+        </div>
+        <form id="profileEdit" hidden>
+          <label>About me <textarea id="profileBioInput" maxlength="190" rows="3" placeholder="What do you like to build?"></textarea></label>
+          <small class="note" id="profileBioCount">0 / 190</small>
+          <h4 class="profile-label">Banner colour</h4>
+          <div class="profile-swatches" id="profileSwatches"></div>
+          <div class="profile-actions">
+            <button type="button" class="btn" id="profileCancel"><span>Cancel</span></button>
+            <button type="submit" class="btn primary"><span>Save</span></button>
+          </div>
+        </form>
+        <p id="profileMessage" role="status" aria-live="polite"></p>
+      </div>
     </div>
   </div>
 

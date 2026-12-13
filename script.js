@@ -28,6 +28,7 @@ import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
 import { initAccounts } from './accounts.js';
 import { initCollab } from './collab.js';
 import { initFriends } from './friends.js';
+import { initProfile } from './profile.js';
 import { initStudio } from './studio.js';
 import { initScapes } from './scapes.js';
 import { detailUniform } from './detail.js';
@@ -1287,8 +1288,10 @@ function filterLibrary() {
   const query = $('#search').value.trim().toLowerCase();
   for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'parts', 'electronics', 'people', 'local', 'scapes']) {
     let shown = 0;
+    // Scapes are only for beta testers and admins for now (see friends.js for roles).
+    const locked = id === 'scapes' && !app.cloud?.can?.('beta');
     for (const button of $$(`#${id}Grid .item`)) {
-      button.hidden = !button.dataset.search.includes(query);
+      button.hidden = locked || !button.dataset.search.includes(query);
       if (!button.hidden) shown++;
     }
     $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== ({ parts: 'parts', electronics: 'parts', people: 'people', scapes: 'scapes' }[id] ?? 'shapes'));
@@ -3206,6 +3209,7 @@ initBuild(app);
 initHouse(app);
 initLook(app);
 initStudio(app);
+app.filterLibrary = filterLibrary;
 initScapes(app);
 initMotion(app);
 initWalk(app);
@@ -3214,6 +3218,7 @@ initVision(app);
 initAccounts(app);
 initCollab(app);
 initFriends(app);
+initProfile(app);
 rememberToolDefaults();
 resize();
 const clock = new THREE.Clock();

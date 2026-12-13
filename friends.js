@@ -27,7 +27,7 @@ export function initFriends(app) {
   const role = () => profile?.role ?? null;
   // can('beta'): admins and beta testers. can('admin'): admins only.
   const can = (what) => (what === 'admin' ? role() === 'admin' : role() === 'admin' || role() === 'beta_tester');
-  app.roleHooks = [];
+  app.roleHooks ??= [];
 
   function setProfile(next) {
     const before = role();
@@ -98,7 +98,16 @@ export function initFriends(app) {
     who.append(top, line);
     const actions = el('div', 'actions');
     actions.append(...buttons.filter(Boolean));
-    r.append(avatar(p), who, actions);
+    const face = avatar(p);
+    // The face and name open their profile card (profile.js).
+    if (p.uid) {
+      for (const part of [face, who]) {
+        part.classList.add('clickable');
+        part.dataset.tip = `See ${p.name}'s profile and badges.`;
+        part.addEventListener('click', () => app.profile?.open(p.uid));
+      }
+    }
+    r.append(face, who, actions);
     return r;
   }
   const empty = (text) => el('p', 'note empty', text);

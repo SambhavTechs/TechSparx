@@ -102,6 +102,8 @@ The library models from KayKit are made in a simple low-poly style on purpose. T
 
 ## Scapes: surroundings for your build
 
+Scapes are for **beta testers and admins** for now: everyone else does not see the Scapes tab, and scapes do not show up in their search.
+
 The **Scapes** tab on the left changes what is around your build: the ground, the sky, the light and reflections, the mist, and things drifting in the air. Your models are never moved or changed. The middle of every scape is a flat, level area at floor height, so everything stays exactly where it stood, and the ground rises gently into hills, dunes or walls further out.
 
 You can also find scapes with the search box, by name, by words such as *sahara*, *glacier*, *cyberpunk*, *rock garden* or *red planet*, or by typing *scape* or *environment* to list them all. Each one is marked **Environment**.
@@ -113,7 +115,7 @@ You can also find scapes with the search box, by name, by words such as *sahara*
 | Arctic Snow | Snowbanks and peaks, glittering snow with icy patches, frosted rocks, falling snow |
 | Lush Grassland | Thousands of grass blades swaying in the wind, wildflowers, pebbles, trees on the hills, pollen |
 | Tropical Beach | Dry sand turning to wet, shiny sand, moving see-through sea with foam, shells, driftwood, palms |
-| Misty Pine Forest | Moss and pine needles, tall pines, ferns, rays of sun through the mist, glowing spores |
+| Pine Forest | Moss and pine needles, tall pines, ferns, rays of sun through the trees, glowing spores |
 | Japanese Zen Garden | Raked gravel that circles round the stones, mossy rocks, stone lanterns that glow, a wooden deck, cherry trees dropping petals |
 | Rustic Village | Cobbled square and lanes with moss in the gaps, cottages with lit windows, fences, lantern posts, dusk |
 | Rainy Night City | Wet road with mirror-like puddles, road markings, curbs, lit towers, streetlights, pink and cyan neon, rain |
@@ -182,6 +184,21 @@ When you are signed in, the **Friends** button (next to your name) opens a drawe
 
 Admins (set on the server, see [cloud/README.md](cloud/README.md#friends-direct-chat-and-roles-admin-beta-testers)) get an **Admin** panel in the Friends drawer to look up accounts and make them **beta testers**, who can try features before everyone else.
 
+## Profiles and badges
+
+Everyone signed in has a profile card, like on Discord: a banner, their face, name and role, an **About me**, the date they joined, four counts and their badges. Open your own with **My Profile and Badges** (click your name) or **Profile** in the Friends drawer; click a friend's face or name to see theirs. Your card has **Edit Profile** for the About me (up to 190 letters) and the banner colour. Someone else's card has **Message** (friends) or **Add Friend**.
+
+Badges are hexagons in tiers: bronze, silver, gold, diamond, and pink-purple legend. Hover one to see what it is for.
+
+| Badge track | Counts | Tiers |
+|---|---|---|
+| Hours building | Time with TechSparx in front and used in the last 2 minutes | First Hour 1 h, Builder 10 h, Master Builder 50 h, Architect 100 h, Legend Builder 500 h |
+| Built together | Shared projects you built in with at least one other person | Team Player 1, Collaborator 5, Crew Captain 25, Studio Lead 100 |
+| Messages sent | Chat messages (project and friend chats; quick bursts count once every 2 seconds) | Chatty 10, Talker 100, Storyteller 1,000, Voice of TechSparx 5,000 |
+| Friends | Number of friends | First Friend 1, Friendly 5, Popular 25, Superstar 100 |
+
+There are also **Admin**, **Beta Tester** and **Early Builder** (joined before July 2027) badges. The card shows how far you are from the next tier of each track.
+
 ## Models
 
 ### Built-in library (no key needed)
@@ -244,6 +261,7 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `vision.js` | Sketch Scan and Hand Control |
 | `accounts.js` | Accounts and saved projects |
 | `friends.js` | Friends drawer, friend requests, roles (admin, beta tester) and the Admin panel |
+| `profile.js` | Profile cards, badges and their tiers, and measuring building time |
 | `config.js` | Address of the online accounts server (optional) |
 | `cloud/` | Online accounts server and setup guide |
 | `geometry.js` | Shapes and cutting math |

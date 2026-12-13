@@ -1,0 +1,314 @@
+// TechSparx profiles: a Discord-style card for every account, with badges.
+//
+// The card shows a banner, the person's face and name, their role, an "about me",
+// when they joined, four counts, and badges. Badges come in tiers (bronze, silver,
+// gold, diamond, legend) for four milestones:
+//   hours spent building, shared projects built with others, chat messages, friends
+// plus role badges (Admin, Beta Tester) and Early Builder for the first members.
+//
+// Building time is measured here: a second counts when TechSparx is the tab in front
+// and was used (mouse, keys, scroll) in the last two minutes. It is sent to the server
+// every few minutes. Messages and shared projects are counted by the server's chat
+// rooms, and friends are counted from the friend list.
+
+const IDLE_MS = 2 * 60 * 1000;      // no input for this long = not building
+const REPORT_EVERY = 300;           // seconds of building per report
+const EARLY_UNTIL = Date.UTC(2027, 6, 1);   // accounts made before July 2027
+
+const ICON = {
+  build: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  shares: '<circle cx="9" cy="9" r="3"/><circle cx="17" cy="10" r="2.4"/><path d="M3 19c0-3.3 2.7-5 6-5s6 1.7 6 5M15.5 14.6c2.9.1 5.5 1.3 5.5 4.4"/>',
+  messages: '<path d="M4 5h16v11H10l-6 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+  friends: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20z"/>',
+  admin: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  beta: '<path d="M9 3h6M10 3v6l-5.4 9.2A2 2 0 0 0 6.3 21h11.4a2 2 0 0 0 1.7-2.8L14 9V3"/><path d="M7.5 15h9"/>',
+  early: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+};
+const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+
+const TIER_NAMES = ['Bronze', 'Silver', 'Gold', 'Diamond', 'Legend'];
+
+// The milestone badges. value() turns the counts into the number the tiers are about.
+export const TRACKS = [
+  { id: 'build', label: 'Hours building', value: (s) => s.buildSeconds / 3600, unit: (n) => hours(n),
+    tiers: [[1, 'First Hour'], [10, 'Builder'], [50, 'Master Builder'], [100, 'Architect'], [500, 'Legend Builder']] },
+  { id: 'shares', label: 'Built together', value: (s) => s.shares, unit: (n) => `${n} shared project${n === 1 ? '' : 's'}`,
+    tiers: [[1, 'Team Player'], [5, 'Collaborator'], [25, 'Crew Captain'], [100, 'Studio Lead']] },
+  { id: 'messages', label: 'Messages sent', value: (s) => s.messages, unit: (n) => `${n.toLocaleString()} message${n === 1 ? '' : 's'}`,
+    tiers: [[10, 'Chatty'], [100, 'Talker'], [1000, 'Storyteller'], [5000, 'Voice of TechSparx']] },
+  { id: 'friends', label: 'Friends', value: (s) => s.friends, unit: (n) => `${n} friend${n === 1 ? '' : 's'}`,
+    tiers: [[1, 'First Friend'], [5, 'Friendly'], [25, 'Popular'], [100, 'Superstar']] },
+];
+
+function hours(h) {
+  if (h < 1) return `${Math.floor(h * 60)} min`;
+  if (Number.isInteger(h)) return `${h} h`;
+  return `${h < 10 ? (Math.floor(h * 10) / 10).toFixed(1) : Math.floor(h)} h`;
+}
+
+// How far along one milestone track someone is: the tier reached (-1 for none) and the next.
+export function progress(track, stats) {
+  const n = track.value(stats);
+  let tier = -1;
+  track.tiers.forEach(([need], i) => { if (n >= need) tier = i; });
+  return { n, tier, next: track.tiers[tier + 1] ?? null };
+}
+
+// Every badge a profile has earned, most special first.
+export function badgesOf(p) {
+  const list = [];
+  if (p.role === 'admin') list.push({ icon: 'admin', cls: 'role-admin', tip: 'Admin: runs TechSparx' });
+  if (p.role === 'admin' || p.role === 'beta_tester') list.push({ icon: 'beta', cls: 'role-beta', tip: 'Beta Tester: tries new features first' });
+  if (p.created && p.created < EARLY_UNTIL) list.push({ icon: 'early', cls: 'early', tip: 'Early Builder: joined in the first months of TechSparx' });
+  for (const track of TRACKS) {
+    const { tier } = progress(track, p.stats);
+    if (tier < 0) continue;
+    const [need, name] = track.tiers[tier];
+    list.push({ icon: track.id, cls: `t${tier}`, tip: `${name} (${TIER_NAMES[tier]}): ${track.unit(need)}${track.id === 'build' ? ' building' : ''}` });
+  }
+  return list;
+}
+
+export function initProfile(app) {
+  const { $ } = app;
+  const cloud = app.cloud;
+
+  /* ------------------------------------------------------- building time */
+
+  let lastInput = 0;
+  let pending = 0;                  // building seconds not yet sent
+  let serverOld = false;            // the Worker has not been updated for profiles
+  const used = () => { lastInput = Date.now(); };
+  for (const type of ['pointerdown', 'keydown', 'wheel', 'pointermove']) addEventListener(type, used, { passive: true, capture: true });
+
+  setInterval(() => {
+    if (!cloud.online || !cloud.user() || serverOld || document.hidden || Date.now() - lastInput > IDLE_MS) return;
+    pending++;
+    if (pending >= REPORT_EVERY) report();
+  }, 1000);
+
+  let reporting = false;
+  async function report() {
+    if (!pending || reporting || !cloud.user() || serverOld) return;
+    const seconds = Math.min(pending, 600);
+    pending -= seconds;
+    reporting = true;
+    try {
+      const r = await cloud.call('buildtime', { seconds });
+      if (shown?.me) { shown.stats.buildSeconds = r.buildSeconds; draw(); }
+    } catch (error) {
+      if (/not found/i.test(error.message)) serverOld = true;
+      else pending = Math.min(pending + seconds, 600);        // try again next time
+    } finally {
+      reporting = false;
+    }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) report(); });
+  app.userHooks.push(() => { pending = 0; serverOld = false; close(); });
+
+  /* ---------------------------------------------------------------- card */
+
+  let shown = null;                 // the profile on screen
+  let editing = false;
+  const BANNERS = ['#ff5fa2', '#b58cff', '#5b7cff', '#3ec6ff', '#3ee6b0', '#7be36b', '#ffb547', '#ff7a59', '#46506a'];
+  const hue = (uid) => [...String(uid)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  // A chosen banner colour, or (with none chosen) one made from the person's own colour.
+  function bannerStyle(color, uid) {
+    if (color) return `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 45%, #0b0f18))`;
+    const h = hue(uid);
+    return `linear-gradient(135deg, hsl(${h} 70% 58%), hsl(${(h + 50) % 360} 60% 32%))`;
+  }
+
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const button = (label, className, onClick) => {
+    const b = el('button', `btn ${className}`);
+    b.type = 'button';
+    b.append(el('span', '', label));
+    b.addEventListener('click', onClick);
+    return b;
+  };
+  const message = (text, good = false) => {
+    $('#profileMessage').textContent = text;
+    $('#profileMessage').classList.toggle('good', good);
+  };
+  function badgeChip(b, big = false) {
+    const chip = el('span', `pbadge ${b.cls}${big ? ' big' : ''}`);
+    chip.innerHTML = svg(b.icon);
+    chip.dataset.tip = b.tip;
+    chip.setAttribute('aria-label', b.tip);
+    chip.setAttribute('role', 'img');
+    return chip;
+  }
+  function ago(t) {
+    if (!t) return 'Not seen yet';
+    const m = Math.round((Date.now() - t) / 60000);
+    if (m < 60) return `Seen ${Math.max(1, m)} min ago`;
+    const h = Math.round(m / 60);
+    return h < 48 ? `Seen ${h} h ago` : `Seen ${Math.round(h / 24)} days ago`;
+  }
+
+  function draw() {
+    const p = shown;
+    if (!p) return;
+    const stats = p.me ? { ...p.stats, buildSeconds: p.stats.buildSeconds + pending } : p.stats;
+    const view = { ...p, stats };
+    const h = hue(p.uid);
+    $('#profileBanner').style.background = bannerStyle(editing ? pickedBanner : p.banner, p.uid);
+    const face = $('#profileAvatar');
+    face.firstChild.textContent = (p.name || '?')[0].toUpperCase();
+    face.style.background = `hsl(${h} 80% 68%)`;
+    face.classList.toggle('online', !!p.online);
+
+    $('#profileBadges').replaceChildren(...badgesOf(view).map((b) => badgeChip(b)));
+    const name = $('#profileName');
+    name.replaceChildren(document.createTextNode(p.name));
+    if (p.role === 'admin') name.append(el('small', 'role-badge admin', 'ADMIN'));
+    else if (p.role === 'beta_tester') name.append(el('small', 'role-badge beta', 'BETA'));
+    $('#profileStatus').textContent = p.me ? 'This is you' : p.online ? 'Online now' : ago(p.lastSeen);
+    $('#profileStatus').classList.toggle('online', !!p.online && !p.me);
+
+    $('#profileBio').textContent = p.bio || (p.me ? 'Nothing here yet. Use Edit Profile to say something about yourself.' : 'Nothing here yet.');
+    $('#profileBio').classList.toggle('empty', !p.bio);
+    $('#profileSince').textContent = p.created ? new Date(p.created).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '';
+
+    $('#profileStats').replaceChildren(...TRACKS.map((t) => {
+      const tile = el('div', 'pstat');
+      const icon = el('span', 'pstat-icon');
+      icon.innerHTML = svg(t.id);
+      const n = t.value(stats);
+      tile.append(icon, el('b', '', t.id === 'build' ? hours(n) : n.toLocaleString()), el('small', '', t.label));
+      return tile;
+    }));
+
+    $('#profileTracks').replaceChildren(...TRACKS.map((t) => {
+      const { n, tier, next } = progress(t, stats);
+      const row = el('div', 'ptrack');
+      const chip = badgeChip({ icon: t.id, cls: tier < 0 ? 'locked' : `t${tier}`, tip: tier < 0 ? `Not earned yet: ${t.tiers[0][1]} at ${t.unit(t.tiers[0][0])}` : `${t.tiers[tier][1]} (${TIER_NAMES[tier]})` }, true);
+      const info = el('div', 'ptrack-info');
+      const top = el('div', 'ptrack-top');
+      top.append(el('b', '', tier < 0 ? t.label : t.tiers[tier][1]), el('small', '', t.unit(t.id === 'build' ? n : Math.floor(n))));
+      const bar = el('div', 'pbar');
+      const fill = el('i', tier < 0 ? '' : `t${tier}`);
+      const from = tier < 0 ? 0 : t.tiers[tier][0];
+      fill.style.width = `${next ? Math.max(3, Math.min(100, ((n - from) / (next[0] - from)) * 100)) : 100}%`;
+      bar.append(fill);
+      const pips = el('div', 'ppips');
+      t.tiers.forEach(([need, label], i) => {
+        const pip = el('span', i <= tier ? `on t${i}` : '');
+        pip.dataset.tip = `${label} (${TIER_NAMES[i]}): ${t.unit(need)}`;
+        pips.append(pip);
+      });
+      info.append(top, bar, el('small', 'ptrack-next', next ? `Next: ${next[1]} at ${t.unit(next[0])}` : 'Every tier earned!'), pips);
+      row.append(chip, info);
+      return row;
+    }));
+
+    const actions = [];
+    if (p.me) actions.push(button('Edit Profile', 'accent', () => startEdit()));
+    else if (p.friend) actions.push(button(`Message ${p.name}`, 'accent', async () => {
+      try { await app.collab.openDirect({ uid: p.uid, name: p.name, role: p.role, online: p.online }); close(); } catch (error) { message(error.message); }
+    }));
+    else actions.push(button('Add Friend', 'accent', async () => {
+      try {
+        const r = await cloud.call('friendrequest', { to: p.uid });
+        message(r.friends ? `You and ${p.name} are friends now.` : `Friend request sent to ${p.name}.`, true);
+        app.friends?.refresh();
+      } catch (error) { message(error.message); }
+    }));
+    $('#profileActions').replaceChildren(...actions);
+    $('#profileView').hidden = editing;
+    $('#profileEdit').hidden = !editing;
+  }
+
+  /* -------------------------------------------------------------- editing */
+
+  let pickedBanner = '';
+  function startEdit() {
+    editing = true;
+    pickedBanner = shown.banner;
+    $('#profileBioInput').value = shown.bio;
+    drawSwatches();
+    message('');
+    draw();
+    $('#profileBioInput').focus();
+  }
+  function drawSwatches() {
+    $('#profileSwatches').replaceChildren(...['', ...BANNERS].map((c) => {
+      const s = el('button', `pswatch${c === pickedBanner ? ' chosen' : ''}`);
+      s.type = 'button';
+      s.style.background = c || bannerStyle('', shown.uid);
+      s.dataset.tip = c ? 'Banner colour' : 'Your own colour';
+      s.setAttribute('aria-label', c ? `Banner colour ${c}` : 'Your own colour');
+      s.addEventListener('click', () => {
+        pickedBanner = c;
+        drawSwatches();
+        $('#profileBanner').style.background = bannerStyle(c, shown.uid);
+      });
+      return s;
+    }));
+  }
+  $('#profileBioInput').addEventListener('input', () => {
+    $('#profileBioCount').textContent = `${$('#profileBioInput').value.length} / 190`;
+  });
+  $('#profileEdit').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      const r = await cloud.call('profileedit', { bio: $('#profileBioInput').value, banner: pickedBanner });
+      Object.assign(shown, r);
+      editing = false;
+      draw();
+      message('Profile saved.', true);
+    } catch (error) {
+      message(error.message);
+    }
+  });
+  $('#profileCancel').addEventListener('click', () => { editing = false; message(''); draw(); });
+
+  /* ---------------------------------------------------------- open/close */
+
+  async function open(uid) {
+    if (!cloud.online) return;
+    if (!cloud.user()) { cloud.signIn('Sign in to see profiles.'); return; }
+    editing = false;
+    message('');
+    $('#profilePanel').hidden = false;
+    $('#profileCard').classList.add('loading');
+    try {
+      const p = await cloud.call('profile', uid ? { uid } : {});
+      shown = p;
+      $('#profileCard').classList.remove('loading');
+      draw();
+      $('#profileBioCount').textContent = `${p.bio.length} / 190`;
+    } catch (error) {
+      $('#profileCard').classList.remove('loading');
+      shown = null;
+      message(/not found/i.test(error.message) && !uid ? 'The TechSparx server needs updating for profiles. Run cloud\\deploy.ps1.' : error.message);
+    }
+  }
+  function close() {
+    $('#profilePanel').hidden = true;
+    shown = null;
+    editing = false;
+  }
+  $('#profileClose').addEventListener('click', close);
+  $('#profilePanel').addEventListener('click', (event) => { if (event.target.id === 'profilePanel') close(); });
+  // Typing in the card must not trigger the editor's keyboard shortcuts.
+  $('#profilePanel').addEventListener('keydown', (event) => { if (event.key !== 'Escape') event.stopPropagation(); });
+  app.closers.push(close);
+
+  $('#myProfileBtn').addEventListener('click', () => {
+    document.querySelector('#auth')?.setAttribute('hidden', '');
+    open();
+  });
+  $('#friendsMe').addEventListener('click', () => open());
+  const showButton = (user) => { $('#myProfileBtn').hidden = !(cloud.online && user); };
+  app.userHooks.push(showButton);
+  showButton(cloud.user());
+
+  app.profile = { open, close, report, get pendingSeconds() { return pending; }, get shown() { return shown; } };
+}
