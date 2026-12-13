@@ -608,9 +608,24 @@ body:not(.role-beta) #tabs { grid-template-columns: repeat(4, 1fr); }   /* no Sc
 .effect-tile.chosen { border-color: var(--cyan); box-shadow: 0 0 0 2px var(--cyan-soft), 0 0 14px var(--cyan-soft); }
 .face { position: relative; }
 .face img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
-.btn.account em.has-photo { background-size: cover; background-position: center; color: transparent; }
+.btn.account em { position: relative; overflow: hidden; }
+.btn.account em img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.profile-banner img.cropped, .profile-avatar img.cropped, .face img.cropped, .btn.account em img.cropped { right: auto; bottom: auto; height: auto; max-width: none; object-fit: fill; }
+.profile-old { padding: 8px 10px; border: 1px solid rgba(255, 181, 71, .5); border-radius: 9px; background: rgba(255, 181, 71, .08); color: #ffb547; font-size: 12.5px; }
+.profile-edit-locked { opacity: .45; pointer-events: none; }
+
+/* Crop window: the picture moves and zooms behind a see-through circle (photo) or strip (banner) */
+#cropPanel { z-index: 22; }
+.crop-card { position: relative; width: min(460px, 100%); }
+.crop-stage { position: relative; margin: 12px auto 4px; overflow: hidden; border-radius: 12px; background: #05080f; cursor: grab; touch-action: none; user-select: none; }
+.crop-stage.dragging { cursor: grabbing; }
+.crop-stage img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.crop-hole { position: absolute; box-shadow: 0 0 0 999px rgba(4, 7, 13, .68); border: 2px solid rgba(255, 255, 255, .9); pointer-events: none; }
+.crop-hole.round { border-radius: 50%; }
+.crop-zoom { display: flex !important; align-items: center; gap: 10px; }
+.crop-zoom input { flex: 1; }
 .profile-card.loading .profile-body, .profile-card.loading .profile-head { opacity: .35; }
-.profile-banner { height: 96px; background: linear-gradient(135deg, #3ec6ff, #1a2a4a); }
+.profile-banner { aspect-ratio: 11 / 3; background: linear-gradient(135deg, #3ec6ff, #1a2a4a); }
 .profile-card .close { position: absolute; top: 10px; right: 10px; z-index: 3; background: rgba(8, 12, 20, .55); border-radius: 50%; }
 .profile-head { position: relative; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin-top: -44px; padding: 0 18px; }
 .profile-avatar { position: relative; display: grid; place-items: center; flex: none; width: 88px; height: 88px; border: 6px solid var(--panel); border-radius: 50%;

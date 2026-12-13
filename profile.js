@@ -175,8 +175,8 @@ export function initProfile(app) {
     face.firstChild.textContent = (p.name || '?')[0].toUpperCase();
     face.style.background = `hsl(${h} 80% 68%)`;
     face.classList.toggle('online', !!p.online);
-    showPicture($('#profileAvatarImg'), p.avatarV && (app.imageUrl ?? imageUrl)(p.uid, 'avatar', p.avatarV));
-    showPicture($('#profileBannerImg'), p.bannerV && (app.imageUrl ?? imageUrl)(p.uid, 'banner', p.bannerV));
+    place($('#profileAvatarImg'), p.avatarV && (app.imageUrl ?? imageUrl)(p.uid, 'avatar', p.avatarV), p.avatarCrop);
+    place($('#profileBannerImg'), p.bannerV && (app.imageUrl ?? imageUrl)(p.uid, 'banner', p.bannerV), p.bannerCrop, ratioOf($('#profileBanner')));
     fx?.set(editing ? pickedEffect : p.effect);
 
     $('#profileBadges').replaceChildren(...badgesOf(view).map((b) => badgeChip(b)));
@@ -256,7 +256,8 @@ export function initProfile(app) {
     $('#profileBioInput').value = shown.bio;
     drawSwatches();
     drawEffects();
-    message('');
+    message(shown.old ? OLD_SERVER : '');
+    for (const id of ['#profilePhotoBtn', '#profilePhotoRemove', '#profileBannerBtn', '#profileBannerRemove', '#profileEffects']) $(id).classList.toggle('profile-edit-locked', !!shown.old);
     draw();
     $('#profileBioInput').focus();
   }
@@ -267,12 +268,6 @@ export function initProfile(app) {
     $('#profileEffects').replaceChildren();
   }
 
-  function showPicture(img, src) {
-    img.onerror = () => { img.hidden = true; };          // a picture that will not load just disappears
-    img.hidden = !src;
-    if (src && img.getAttribute('src') !== src) img.src = src;
-    if (!src) img.removeAttribute('src');
-  }
 
   // The effect choices, each with a small live preview.
   function drawEffects() {
@@ -298,6 +293,7 @@ export function initProfile(app) {
   /* ------------------------------------------------------------ pictures */
 
   const LIMITS = { avatar: 1024 * 1024, banner: 3 * 1024 * 1024 };
+  const OUT = { avatar: [256, 256], banner: [1100, 300] };      // the banner is 11 : 3, like on the card
   const readAsDataUrl = (blob) => new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
@@ -306,38 +302,160 @@ export function initProfile(app) {
   });
   const sizeOf = (dataUrl) => Math.floor((dataUrl.length - dataUrl.indexOf(',') - 1) * 3 / 4);
 
-  // A photo becomes a 256 x 256 square and a banner 1200 x 400, cut to fit. Animated GIFs
-  // that are small enough are kept exactly as they are, so they keep moving.
-  async function preparePicture(file, kind) {
-    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error('Pick a PNG, JPG, WebP or GIF picture.');
-    if (file.type === 'image/gif' && file.size <= LIMITS[kind]) return { data: await readAsDataUrl(file), note: '' };
-    let bitmap;
-    try { bitmap = await createImageBitmap(file); } catch { throw new Error('That picture could not be opened.'); }
-    const [W, H] = kind === 'avatar' ? [256, 256] : [1200, 400];
-    const canvas = el('canvas');
-    canvas.width = W; canvas.height = H;
-    const scale = Math.max(W / bitmap.width, H / bitmap.height);
-    const dw = bitmap.width * scale, dh = bitmap.height * scale;
-    canvas.getContext('2d').drawImage(bitmap, (W - dw) / 2, (H - dh) / 2, dw, dh);
-    bitmap.close?.();
-    let data = canvas.toDataURL('image/webp', 0.86);
-    if (!data.startsWith('data:image/webp')) data = canvas.toDataURL('image/jpeg', 0.86);
-    if (sizeOf(data) > LIMITS[kind]) data = canvas.toDataURL('image/jpeg', 0.7);
-    return { data, note: file.type === 'image/gif' ? ` That GIF was over ${LIMITS[kind] / 1024 / 1024} MB, so it was saved as a still picture.` : '' };
+  // Shows a picture in a box. crop ('x,y,w,r', for GIFs) says which part of the picture
+  // fills the box: its left and top and width as parts of the picture, and the picture's
+  // height / width. boxRatio is the box's height / width.
+  function place(img, src, crop = '', boxRatio = 1) {
+    img.onerror = () => { img.hidden = true; };          // a picture that will not load just disappears
+    img.hidden = !src;
+    if (src && img.getAttribute('src') !== src) img.src = src;
+    if (!src) img.removeAttribute('src');
+    const [x, y, w, r] = String(crop).split(',').map(Number);
+    const cropped = !!(src && w > 0 && r > 0);
+    img.classList.toggle('cropped', cropped);
+    img.style.width = cropped ? `${100 / w}%` : '';
+    img.style.left = cropped ? `${(-x / w) * 100}%` : '';
+    img.style.top = cropped ? `${((-y * r) / w / boxRatio) * 100}%` : '';
+  }
+  const ratioOf = (box) => (box.offsetWidth ? box.offsetHeight / box.offsetWidth : 1);
+
+  /* The crop window: drag the picture, zoom with the wheel or slider. Resolves with the
+     part of the picture inside the circle (photo) or strip (banner), in picture pixels. */
+  let cropJob = null;
+  function cropPicture(file, kind) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = $('#cropImg');
+      img.onload = () => {
+        const W = img.naturalWidth, H = img.naturalHeight;
+        if (!W || !H) { URL.revokeObjectURL(url); reject(new Error('That picture could not be opened.')); return; }
+        const round = kind === 'avatar';
+        const [sw, sh] = round ? [300, 300] : [400, 220];
+        const [fw, fh] = round ? [250, 250] : [380, 380 * 3 / 11];
+        const fx = (sw - fw) / 2, fy = (sh - fh) / 2;
+        const stage = $('#cropStage');
+        stage.style.width = `${sw}px`;
+        stage.style.height = `${sh}px`;
+        const hole = $('#cropHole');
+        Object.assign(hole.style, { left: `${fx}px`, top: `${fy}px`, width: `${fw}px`, height: `${fh}px` });
+        hole.classList.toggle('round', round);
+        $('#cropTitle').textContent = round ? 'Crop your photo' : 'Crop your banner';
+        const smin = Math.max(fw / W, fh / H);
+        const job = { W, H, smin, s: smin, ox: 0, oy: 0, fw, fh, fx, fy, url, resolve, reject };
+        job.ox = fx + (fw - W * smin) / 2;
+        job.oy = fy + (fh - H * smin) / 2;
+        cropJob = job;
+        $('#cropZoom').value = 1;
+        drawCrop();
+        $('#cropPanel').hidden = false;
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That picture could not be opened.')); };
+      img.src = url;
+    });
+  }
+  function drawCrop() {
+    const j = cropJob;
+    if (!j) return;
+    // keep the circle (or strip) filled with picture
+    j.ox = Math.min(j.fx, Math.max(j.fx + j.fw - j.W * j.s, j.ox));
+    j.oy = Math.min(j.fy, Math.max(j.fy + j.fh - j.H * j.s, j.oy));
+    const img = $('#cropImg');
+    img.style.width = `${j.W}px`;
+    img.style.height = `${j.H}px`;
+    img.style.transform = `translate(${j.ox}px, ${j.oy}px) scale(${j.s})`;
+  }
+  function zoomCrop(next, cx = cropJob.fx + cropJob.fw / 2, cy = cropJob.fy + cropJob.fh / 2) {
+    const j = cropJob;
+    const s = j.smin * Math.min(5, Math.max(1, next));
+    j.ox = cx - ((cx - j.ox) * s) / j.s;           // zoom around that point
+    j.oy = cy - ((cy - j.oy) * s) / j.s;
+    j.s = s;
+    $('#cropZoom').value = s / j.smin;
+    drawCrop();
+  }
+  function endCrop(apply) {
+    const j = cropJob;
+    if (!j) return;
+    cropJob = null;
+    $('#cropPanel').hidden = true;
+    URL.revokeObjectURL(j.url);
+    $('#cropImg').removeAttribute('src');
+    j.resolve(apply ? { left: (j.fx - j.ox) / j.s, top: (j.fy - j.oy) / j.s, width: j.fw / j.s, height: j.fh / j.s, W: j.W, H: j.H } : null);
+  }
+  {
+    const stage = $('#cropStage');
+    let drag = null;
+    stage.addEventListener('pointerdown', (event) => {
+      if (!cropJob) return;
+      drag = { x: event.clientX, y: event.clientY, ox: cropJob.ox, oy: cropJob.oy };
+      stage.setPointerCapture(event.pointerId);
+      stage.classList.add('dragging');
+    });
+    stage.addEventListener('pointermove', (event) => {
+      if (!drag || !cropJob) return;
+      cropJob.ox = drag.ox + event.clientX - drag.x;
+      cropJob.oy = drag.oy + event.clientY - drag.y;
+      drawCrop();
+    });
+    const stop = () => { drag = null; stage.classList.remove('dragging'); };
+    stage.addEventListener('pointerup', stop);
+    stage.addEventListener('pointercancel', stop);
+    stage.addEventListener('wheel', (event) => {
+      if (!cropJob) return;
+      event.preventDefault();
+      const box = stage.getBoundingClientRect();
+      zoomCrop((cropJob.s / cropJob.smin) * Math.exp(-event.deltaY * 0.0015), event.clientX - box.left, event.clientY - box.top);
+    }, { passive: false });
+    $('#cropZoom').addEventListener('input', () => { if (cropJob) zoomCrop(Number($('#cropZoom').value)); });
+    $('#cropApply').addEventListener('click', () => endCrop(true));
+    $('#cropCancel').addEventListener('click', () => endCrop(false));
+    $('#cropPanel').addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Escape') endCrop(false);
+      if (event.key === 'Enter') endCrop(true);
+    });
   }
 
+  // Still pictures are cut to the chosen part and made the right size here. Animated GIFs
+  // that are small enough are sent as they are (so they keep moving) with the crop beside them.
+  async function preparePicture(file, kind, area) {
+    const fmt = (n) => Math.max(0, n).toFixed(5);
+    if (file.type === 'image/gif' && file.size <= LIMITS[kind]) {
+      return { data: await readAsDataUrl(file), crop: `${fmt(area.left / area.W)},${fmt(area.top / area.H)},${fmt(area.width / area.W)},${fmt(area.H / area.W)}`, note: '' };
+    }
+    let bitmap;
+    try { bitmap = await createImageBitmap(file); } catch { throw new Error('That picture could not be opened.'); }
+    const [W, H] = OUT[kind];
+    const canvas = el('canvas');
+    canvas.width = W; canvas.height = H;
+    const g = canvas.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(bitmap, area.left, area.top, area.width, area.height, 0, 0, W, H);
+    bitmap.close?.();
+    let data = canvas.toDataURL('image/webp', 0.88);
+    if (!data.startsWith('data:image/webp')) data = canvas.toDataURL('image/jpeg', 0.88);
+    if (sizeOf(data) > LIMITS[kind]) data = canvas.toDataURL('image/jpeg', 0.7);
+    return { data, crop: '', note: file.type === 'image/gif' ? ` That GIF was over ${LIMITS[kind] / 1024 / 1024} MB, so it was saved as a still picture.` : '' };
+  }
+
+  const OLD_SERVER = 'Photos, banners and effects cannot be saved yet: the TechSparx server needs updating. Run cloud\\deploy.ps1 (see cloud/README.md).';
   async function upload(kind, file) {
     if (!file || !shown?.me) return;
-    message(kind === 'avatar' ? 'Uploading your photo...' : 'Uploading your banner...', true);
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) { message('Pick a PNG, JPG, WebP or GIF picture.'); return; }
+    if (shown.old) { message(OLD_SERVER); return; }
     try {
-      const { data, note } = await preparePicture(file, kind);
-      const r = await cloud.call('profileimage', { kind, data });
+      const area = await cropPicture(file, kind);
+      if (!area) return;
+      message(kind === 'avatar' ? 'Uploading your photo...' : 'Uploading your banner...', true);
+      const { data, crop, note } = await preparePicture(file, kind, area);
+      const r = await cloud.call('profileimage', { kind, data, crop });
       shown[`${kind}V`] = r[`${kind}V`];
-      if (kind === 'avatar') paintMe(r.avatarV);
+      shown[`${kind}Crop`] = r[`${kind}Crop`] ?? crop;
+      if (kind === 'avatar') paintMe(r.avatarV, shown.avatarCrop);
       draw();
       message(`${kind === 'avatar' ? 'Photo' : 'Banner'} saved.${note}`, true);
     } catch (error) {
-      message(/not found/i.test(error.message) ? 'The TechSparx server needs updating for pictures. Run cloud\\deploy.ps1.' : error.message);
+      message(/not found/i.test(error.message) ? OLD_SERVER : error.message);
     }
   }
   async function removePicture(kind) {
@@ -345,7 +463,8 @@ export function initProfile(app) {
     try {
       await cloud.call('profileimage', { kind, data: '' });
       shown[`${kind}V`] = 0;
-      if (kind === 'avatar') paintMe(0);
+      shown[`${kind}Crop`] = '';
+      if (kind === 'avatar') paintMe(0, '');
       draw();
       message(kind === 'avatar' ? 'Photo removed.' : 'Banner picture removed.', true);
     } catch (error) { message(error.message); }
@@ -358,13 +477,15 @@ export function initProfile(app) {
   }
 
   // Your photo on the account button at the top.
-  function paintMe(v = cloud.profile?.()?.avatarV) {
+  function paintMe(v = cloud.profile?.()?.avatarV, crop = cloud.profile?.()?.avatarCrop) {
     const me = cloud.profile?.();
-    if (me && v !== undefined) me.avatarV = v;
+    if (me && v !== undefined) { me.avatarV = v; me.avatarCrop = crop ?? ''; }
     const face = $('#avatar');
     const src = me?.uid && v ? (app.imageUrl ?? imageUrl)(me.uid, 'avatar', v) : '';
+    let img = face.querySelector('img');
+    if (src && !img) { img = el('img'); img.alt = ''; face.append(img); }
+    if (img) place(img, src, crop);
     face.classList.toggle('has-photo', !!src);
-    face.style.backgroundImage = src ? `url("${src}")` : '';
   }
   function drawSwatches() {
     $('#profileSwatches').replaceChildren(...['', ...BANNERS].map((c) => {
@@ -388,10 +509,12 @@ export function initProfile(app) {
     event.preventDefault();
     try {
       const r = await cloud.call('profileedit', { bio: $('#profileBioInput').value, banner: pickedBanner, effect: pickedEffect });
+      // An old server keeps the words and colour but drops the effect: say so, never pretend.
+      const lost = r.effect === undefined && pickedEffect !== (shown.effect ?? '');
       Object.assign(shown, r);
       stopEdit();
       draw();
-      message('Profile saved.', true);
+      message(lost ? `Saved your words and colour, but not the effect. ${OLD_SERVER}` : 'Profile saved.', !lost);
     } catch (error) {
       message(error.message);
     }
@@ -415,6 +538,9 @@ export function initProfile(app) {
     $('#profileCard').classList.add('loading');
     try {
       const p = await cloud.call('profile', uid ? { uid } : {});
+      // A server from before photos and effects sends neither: note it, so nothing is lost silently.
+      p.old = !('effect' in p);
+      p.effect ??= '';
       shown = p;
       $('#profileCard').classList.remove('loading');
       draw();
@@ -447,5 +573,6 @@ export function initProfile(app) {
   app.userHooks.push(showButton);
   showButton(cloud.user());
 
-  app.profile = { open, close, report, paintMe, imageUrl: (...a) => (app.imageUrl ?? imageUrl)(...a), get pendingSeconds() { return pending; }, get shown() { return shown; } };
+  app.profile = {
+    open, close, report, paintMe, place, imageUrl: (...a) => (app.imageUrl ?? imageUrl)(...a), get pendingSeconds() { return pending; }, get shown() { return shown; } };
 }

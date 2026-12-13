@@ -104,7 +104,11 @@ async function prepare(env) {
       PRIMARY KEY (uid, kind))` },
     { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_v bigint NOT NULL DEFAULT 0' },
     { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS banner_v bigint NOT NULL DEFAULT 0' },
-    { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS effect text NOT NULL DEFAULT ''" },  ]);
+    { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS effect text NOT NULL DEFAULT ''" },
+    // Where an animated GIF is cropped ('x,y,w,r'); still pictures are cropped before upload.
+    { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_crop text NOT NULL DEFAULT ''" },
+    { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS banner_crop text NOT NULL DEFAULT ''" },
+  ]);
   ready = true;
 }
 
@@ -146,7 +150,7 @@ function allow(env, user, what) {
 const pairOf = (a, b) => (a < b ? [a, b] : [b, a]);
 const person = (env, row, now = Date.now()) => ({
   uid: row.uid, name: row.display, role: roleOf(env, row),
-  online: Number(row.last_seen) > now - ONLINE_MS, lastSeen: Number(row.last_seen) || 0, avatarV: Number(row.avatar_v) || 0,
+  online: Number(row.last_seen) > now - ONLINE_MS, lastSeen: Number(row.last_seen) || 0, avatarV: Number(row.avatar_v) || 0, avatarCrop: row.avatar_crop || '',
 });
 
 async function areFriends(env, a, b) {
@@ -436,7 +440,7 @@ const ROUTES = {
     // Keep the stored role in step with ADMIN_USERNAME (someone taken off it is a user again).
     const stored = role === 'admin' ? 'admin' : user.role === 'admin' ? 'user' : user.role;
     await sql(env, { query: 'UPDATE users SET last_seen = $2, role = $3 WHERE key = $1', params: [user.key, Date.now(), stored] });
-    return { key: user.key, display: user.display, hasPassword: user.has_password !== false, uid: user.uid, role, avatarV: Number(user.avatar_v) || 0 };
+    return { key: user.key, display: user.display, hasPassword: user.has_password !== false, uid: user.uid, role, avatarV: Number(user.avatar_v) || 0, avatarCrop: user.avatar_crop || '' };
   },
 
   /* ------------------------------------------------- friends and presence */
@@ -459,12 +463,12 @@ const ROUTES = {
     const { user } = await signedIn(request, env);
     const me = user.uid;
     const [friends, incoming, outgoing] = await sql(env, [
-      { query: `SELECT u.uid, u.key, u.display, u.role, u.last_seen, u.avatar_v, f.created_at FROM friendships f
+      { query: `SELECT u.uid, u.key, u.display, u.role, u.last_seen, u.avatar_v, u.avatar_crop, f.created_at FROM friendships f
                 JOIN users u ON u.uid = CASE WHEN f.user_a = $1 THEN f.user_b ELSE f.user_a END
                 WHERE f.user_a = $1 OR f.user_b = $1 ORDER BY lower(u.display)`, params: [me] },
-      { query: `SELECT r.id, r.created_at, u.uid, u.key, u.display, u.role, u.last_seen, u.avatar_v FROM friend_requests r
+      { query: `SELECT r.id, r.created_at, u.uid, u.key, u.display, u.role, u.last_seen, u.avatar_v, u.avatar_crop FROM friend_requests r
                 JOIN users u ON u.uid = r.sender_id WHERE r.receiver_id = $1 AND r.status = 'pending' ORDER BY r.created_at DESC`, params: [me] },
-      { query: `SELECT r.id, r.created_at, u.uid, u.key, u.display, u.role, u.last_seen, u.avatar_v FROM friend_requests r
+      { query: `SELECT r.id, r.created_at, u.uid, u.key, u.display, u.role, u.last_seen, u.avatar_v, u.avatar_crop FROM friend_requests r
                 JOIN users u ON u.uid = r.receiver_id WHERE r.sender_id = $1 AND r.status = 'pending' ORDER BY r.created_at DESC`, params: [me] },
     ]);
     const now = Date.now();
@@ -481,7 +485,7 @@ const ROUTES = {
     const q = String(body.q || '').trim().toLowerCase();
     if (!/^[a-z0-9_-]{3,20}$/.test(q)) return { users: [] };
     const rows = await sql(env, {
-      query: "SELECT uid, key, display, role, last_seen, avatar_v FROM users WHERE key LIKE $1 AND uid <> $2 ORDER BY key = $3 DESC, key LIMIT 12",
+      query: "SELECT uid, key, display, role, last_seen, avatar_v, avatar_crop FROM users WHERE key LIKE $1 AND uid <> $2 ORDER BY key = $3 DESC, key LIMIT 12",
       params: [`${q.replace(/[\\%_]/g, '\\$&')}%`, user.uid, q],
     });
     return { users: rows.map((r) => person(env, r)) };
@@ -603,7 +607,7 @@ const ROUTES = {
     const { user } = await signedIn(request, env);
     const uid = body.uid === undefined ? user.uid : need(body, 'uid', UID);
     const [row] = await sql(env, {
-      query: `SELECT u.uid, u.display, u.role, u.key, u.created, u.last_seen, u.bio, u.banner, u.banner_v, u.avatar_v, u.effect, u.build_seconds, u.messages, u.shares,
+      query: `SELECT u.uid, u.display, u.role, u.key, u.created, u.last_seen, u.bio, u.banner, u.banner_v, u.avatar_v, u.avatar_crop, u.banner_crop, u.effect, u.build_seconds, u.messages, u.shares,
                 (SELECT count(*)::int FROM friendships f WHERE f.user_a = u.uid OR f.user_b = u.uid) AS friends
               FROM users u WHERE u.uid = $1`,
       params: [uid],
@@ -611,7 +615,7 @@ const ROUTES = {
     if (!row) throw new Problem('That person could not be found.', 404);
     return {
       ...person(env, row), created: Number(row.created), bio: row.bio || '', banner: row.banner || '',
-      bannerV: Number(row.banner_v) || 0, effect: row.effect || '',
+      bannerV: Number(row.banner_v) || 0, bannerCrop: row.banner_crop || '', effect: row.effect || '',
       me: row.uid === user.uid, friend: row.uid !== user.uid && await areFriends(env, user.uid, row.uid),
       stats: {
         buildSeconds: Number(row.build_seconds) || 0, messages: Number(row.messages) || 0,
@@ -636,11 +640,15 @@ const ROUTES = {
     const { user } = await signedIn(request, env);
     const kind = need(body, 'kind', /^(avatar|banner)$/);
     const column = kind === 'avatar' ? 'avatar_v' : 'banner_v';
+    const cropColumn = kind === 'avatar' ? 'avatar_crop' : 'banner_crop';
+    // A GIF's crop: left, top and width as parts of the picture (0 to 1), and its height / width.
+    const crop = String(body.crop ?? '');
+    if (crop && !/^\d?\.?\d{1,6},\d?\.?\d{1,6},\d?\.?\d{1,6},\d{1,3}(\.\d{1,6})?$/.test(crop)) throw new Problem('That crop could not be used.');
     const data = String(body.data ?? '');
     if (!data) {
       await sql(env, [
         { query: 'DELETE FROM user_images WHERE uid = $1 AND kind = $2', params: [user.uid, kind] },
-        { query: `UPDATE users SET ${column} = 0 WHERE key = $1`, params: [user.key] },
+        { query: `UPDATE users SET ${column} = 0, ${cropColumn} = '' WHERE key = $1`, params: [user.key] },
       ]);
       return { [`${kind}V`]: 0 };
     }
@@ -654,9 +662,9 @@ const ROUTES = {
     await sql(env, [
       { query: `INSERT INTO user_images (uid, kind, mime, data, updated) VALUES ($1,$2,$3,$4,$5)
                 ON CONFLICT (uid, kind) DO UPDATE SET mime = $3, data = $4, updated = $5`, params: [user.uid, kind, m[1], m[2], now] },
-      { query: `UPDATE users SET ${column} = $2 WHERE key = $1`, params: [user.key, now] },
+      { query: `UPDATE users SET ${column} = $2, ${cropColumn} = $3 WHERE key = $1`, params: [user.key, now, crop] },
     ]);
-    return { [`${kind}V`]: now };
+    return { [`${kind}V`]: now, [`${kind}Crop`]: crop };
   },
 
   // Admins can take down someone's photo and banner picture.
@@ -666,7 +674,7 @@ const ROUTES = {
     const uid = need(body, 'uid', UID);
     await sql(env, [
       { query: 'DELETE FROM user_images WHERE uid = $1', params: [uid] },
-      { query: 'UPDATE users SET avatar_v = 0, banner_v = 0 WHERE uid = $1', params: [uid] },
+      { query: "UPDATE users SET avatar_v = 0, banner_v = 0, avatar_crop = '', banner_crop = '' WHERE uid = $1", params: [uid] },
     ]);
     return {};
   },
@@ -678,8 +686,8 @@ const ROUTES = {
     allow(env, user, 'admin');
     const q = String(body.q || '').trim().toLowerCase().slice(0, 20);
     const rows = await sql(env, q
-      ? { query: 'SELECT key, uid, display, role, created, last_seen, avatar_v FROM users WHERE key LIKE $1 ORDER BY key LIMIT 50', params: [`${q.replace(/[\\%_]/g, '\\$&')}%`] }
-      : { query: 'SELECT key, uid, display, role, created, last_seen, avatar_v FROM users ORDER BY last_seen DESC, created DESC LIMIT 50', params: [] });
+      ? { query: 'SELECT key, uid, display, role, created, last_seen, avatar_v, avatar_crop FROM users WHERE key LIKE $1 ORDER BY key LIMIT 50', params: [`${q.replace(/[\\%_]/g, '\\$&')}%`] }
+      : { query: 'SELECT key, uid, display, role, created, last_seen, avatar_v, avatar_crop FROM users ORDER BY last_seen DESC, created DESC LIMIT 50', params: [] });
     return { users: rows.map((r) => ({ ...person(env, r), key: r.key, created: Number(r.created) })) };
   },
 
@@ -804,11 +812,12 @@ const ROUTES = {
       // The uid, role and friends stay with the account.
       await sql(env, [
         { query: `INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, has_password, role, last_seen,
-                    bio, banner, build_seconds, build_reported, messages, shares, avatar_v, banner_v, effect)
-                  VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+                    bio, banner, build_seconds, build_reported, messages, shares, avatar_v, banner_v, effect, avatar_crop, banner_crop)
+                  VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
           params: [key, display, a.salt, a.hash, b.salt, b.hash, Number(user.created), user.role || 'user', Number(user.last_seen) || 0,
             user.bio || '', user.banner || '', Number(user.build_seconds) || 0, Number(user.build_reported) || 0,
-            Number(user.messages) || 0, Number(user.shares) || 0, Number(user.avatar_v) || 0, Number(user.banner_v) || 0, user.effect || ''] },
+            Number(user.messages) || 0, Number(user.shares) || 0, Number(user.avatar_v) || 0, Number(user.banner_v) || 0, user.effect || '',
+            user.avatar_crop || '', user.banner_crop || ''] },
         { query: 'UPDATE sessions SET owner = $2 WHERE owner = $1', params: [user.key, key] },
         { query: 'UPDATE projects SET owner = $2 WHERE owner = $1', params: [user.key, key] },
         { query: 'UPDATE identities SET owner = $2 WHERE owner = $1', params: [user.key, key] },
