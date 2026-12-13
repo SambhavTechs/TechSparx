@@ -44,6 +44,15 @@ export function initStudio(app) {
   composer.addPass(ao);
 
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.14, 0.32, 1.6);
+  // A few broken pixels (too bright to store, or not a number) would be smeared by the glow
+  // over the whole screen and turn it black on some graphics cards. The glow skips them.
+  const pick = bloom.materialHighPassFilter;
+  pick.fragmentShader = pick.fragmentShader.replace(
+    /vec4 texel = texture2D\( ?tDiffuse, ?vUv ?\);/,
+    `vec4 texel = texture2D( tDiffuse, vUv );
+     texel.rgb = min( max( texel.rgb, vec3( 0.0 ) ), vec3( 32.0 ) );
+     if ( !( texel.r + texel.g + texel.b < 1000.0 ) ) texel = vec4( 0.0 );`);
+  pick.needsUpdate = true;
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
@@ -247,5 +256,6 @@ export function initStudio(app) {
     get level() { return level; },
     set: setMode,
     refresh: apply,          // after Blueprint turns on or off
+    passes: { ao, bloom },
   };
 }

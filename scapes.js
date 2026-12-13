@@ -12,6 +12,7 @@ import * as K from './scapekit.js';
 const { PAD, GROUND_Y, rise, fbm, noise2, ridge, smooth, rng } = K;
 const SIZE = 1024;           // ground textures are 1024 x 1024, tiled
 const TAU = Math.PI * 2;
+const FOG = 0.4;             // all fog is kept light: the far edge fades, the build stays crisp
 
 /* ============================================================ textures */
 
@@ -580,7 +581,7 @@ function forest(ctx) {
   // god rays slanting down through the mist
   const r = rng(17);
   for (let k = 0; k < 7; k++) {
-    const shaft = K.lightShaft(0xfff1c9, 46, 3 + r() * 3, 0.04 + r() * 0.03);
+    const shaft = K.lightShaft(0xfff1c9, 46, 3 + r() * 3, 0.015 + r() * 0.015);
     const p = ringSpot(r, 6, 34);
     shaft.position.set(p.x + dir.x * 24, 24, p.z + dir.z * 24);
     shaft.lookAt(p.x, 0, p.z);
@@ -591,7 +592,7 @@ function forest(ctx) {
   ctx.add(K.particles({ count: 400, color: 0xfff6dc, size: 0.03, opacity: 0.4, motion: 'drift', additive: true, height: 12 }, ctx.time));
   return {
     sun: { dir, color: 0xfff0d0, intensity: 2.4 }, fill: { sky: 0x9fb8a0, ground: 0x3a3020, intensity: 0.55 }, rim: { color: 0xd8f0c8, intensity: 0.4 },
-    sky: { top: 0x8aa39c, horizon: 0xb9c7bd, bottom: 0x58614f, sunColor: 0xfff4d8, glow: 0.5, haze: 0.4 },
+    sky: { top: 0x8aa39c, horizon: 0xb9c7bd, bottom: 0x58614f, sunColor: 0xfff4d8, glow: 0.5, haze: 0.15 },
     fog: { color: 0x9fb0a3, density: 0.0065 }, env: 0.7, exposure: 1.0,
   };
 }
@@ -1025,7 +1026,7 @@ export const SCAPES = [
   { id: 'arctic', name: 'Arctic Snow', group: 'Natural', tags: 'snow winter arctic glacier ice cold', build: arctic, thumb: ['#7aa2d6', '#e3eefa', '#f2f6fb', '#bcd2ea', 'peaks', '#fff7ea'] },
   { id: 'grassland', name: 'Lush Grassland', group: 'Natural', tags: 'grassland meadow field valley grass flowers green', build: grassland, thumb: ['#5a92d8', '#cfe4f2', '#5d8a33', '#3b6524', 'hills', '#fff0c8'] },
   { id: 'beach', name: 'Tropical Beach', group: 'Natural', tags: 'beach coast ocean shore sea sand tropical island', build: beach, thumb: ['#3a8de0', '#bfe6ff', '#e6d3a8', '#1f8a92', 'sea', '#fff6e0'] },
-  { id: 'forest', name: 'Misty Pine Forest', group: 'Natural', tags: 'forest woods jungle nature trees pine mist', build: forest, thumb: ['#8aa39c', '#b9c7bd', '#3a3a22', '#1f3a22', 'trees', null] },
+  { id: 'forest', name: 'Pine Forest', group: 'Natural', tags: 'forest woods jungle nature trees pine mist', build: forest, thumb: ['#8aa39c', '#b9c7bd', '#3a3a22', '#1f3a22', 'trees', null] },
   { id: 'zen', name: 'Japanese Zen Garden', group: 'Natural', tags: 'zen japanese garden rock garden cherry blossom gravel', build: zen, thumb: ['#8db2dc', '#e8eef2', '#e6e4dc', '#6b6a64', 'garden', '#f7b8cf'] },
   { id: 'village', name: 'Rustic Village', group: 'Urban', tags: 'village town cottage cobblestone houses medieval', build: village, thumb: ['#26305e', '#f0a070', '#6b5a48', '#3b2f2a', 'village', '#ffb15e'] },
   { id: 'city', name: 'Rainy Night City', group: 'Urban', tags: 'night city urban cyberpunk street rain neon', build: nightCity, thumb: ['#04060d', '#262a4a', '#15171f', '#ff2e93', 'city', '#22e0ff'] },
@@ -1178,7 +1179,7 @@ export function initScapes(app) {
     if (c.fog) {
       if (!scene.fog) scene.fog = new THREE.FogExp2(c.fog.color, c.fog.density);
       scene.fog.color.set(c.fog.color);
-      scene.fog.density = c.fog.density;
+      scene.fog.density = c.fog.density * FOG;
     } else scene.fog = null;
   }
 
