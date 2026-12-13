@@ -12,6 +12,10 @@ $account = (Read-Host 'Cloudflare Account ID').Trim()
 $secure = Read-Host 'Cloudflare API token (typing is hidden)' -AsSecureString
 $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)).Trim()
 $code = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'worker.js'))
+# The scapes are kept out of GitHub, in private\scapes-pack.js (keep a backup of it).
+$packFile = Join-Path (Split-Path $PSScriptRoot) 'private\scapes-pack.js'
+if (-not (Test-Path $packFile)) { Write-Host "Missing $packFile. Nothing was uploaded." -ForegroundColor Red; exit 1 }
+$pack = 'export default ' + (ConvertTo-Json -InputObject ([IO.File]::ReadAllText($packFile)) -Compress) + ';'
 $base = "https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/$Worker"
 $headers = @{ Authorization = "Bearer $token" }
 
@@ -28,6 +32,7 @@ function Send-Worker([bool]$withMigration) {
   $nl = "`r`n"
   $body = "--$b$nl" + "Content-Disposition: form-data; name=`"metadata`"$nl" + "Content-Type: application/json$nl$nl" + $json + $nl +
           "--$b$nl" + "Content-Disposition: form-data; name=`"worker.js`"; filename=`"worker.js`"$nl" + "Content-Type: application/javascript+module$nl$nl" + $code + $nl +
+          "--$b$nl" + "Content-Disposition: form-data; name=`"pack.js`"; filename=`"pack.js`"$nl" + "Content-Type: application/javascript+module$nl$nl" + $pack + $nl +
           "--$b--$nl"
   Invoke-RestMethod -Method Put -Uri $base -Headers $headers -ContentType "multipart/form-data; boundary=$b" -Body ([Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
 }
