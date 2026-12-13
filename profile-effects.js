@@ -61,156 +61,283 @@ function glowRing(c, a, color, width, alpha, pad = 4) {
 
 /* ======================================================================= */
 
+// Soft round glows, drawn once and stamped many times (far faster than a gradient each time).
+const sprites = new Map();
+function sprite(key, stops) {
+  if (sprites.has(key)) return sprites.get(key);
+  const s = document.createElement('canvas');
+  s.width = s.height = 64;
+  const g = s.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [o, col] of stops) gr.addColorStop(o, col);
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 64, 64);
+  sprites.set(key, s);
+  return s;
+}
+function stamp(c, img, x, y, size, alpha = 1) {
+  c.globalAlpha = Math.max(0, Math.min(1, alpha));
+  c.drawImage(img, x - size / 2, y - size / 2, size, size);
+  c.globalAlpha = 1;
+}
+
+/* ======================================================================= */
+
 const lightning = {
-  id: 'lightning', name: 'Lightning', tip: 'Bolts of lightning strike around your photo.',
-  make: () => ({ bolts: [], next: 0.2 }),
+  id: 'lightning', name: 'Lightning', tip: 'A thunderstorm: bolts strike your photo and crackle round the card.',
+  make: () => ({ bolts: [], next: 0.1, flash: 0 }),
   draw(c, s, t, dt, w, h, a) {
+    const glow = sprite('bolt', [[0, 'rgba(220, 240, 255, 1)'], [0.25, 'rgba(120, 180, 255, 0.6)'], [1, 'rgba(60, 110, 255, 0)']]);
     s.next -= dt;
     if (s.next <= 0) {
-      s.next = rnd(0.45, 1.3);
-      const ang = rnd(TAU);
-      const tx = a.x + Math.cos(ang) * a.r * 1.1, ty = a.y + Math.sin(ang) * a.r * 1.1;
-      const fromTop = Math.random() < 0.65;
-      const x1 = fromTop ? rnd(w) : pick([0, w]), y1 = fromTop ? 0 : rnd(h * 0.4);
-      const main = boltPoints(x1, y1, fromTop ? tx : rnd(w * 0.2, w * 0.8), fromTop ? ty : rnd(h * 0.05, h * 0.3));
-      const branches = [];
-      for (let k = 0; k < 3; k++) {
-        const [bx, by] = main[Math.floor(rnd(main.length * 0.2, main.length * 0.8))];
-        branches.push(boltPoints(bx, by, bx + rnd(-70, 70), by + rnd(20, 70), 0.5));
+      s.next = rnd(0.12, 0.42);
+      const kind = Math.random();
+      let x1, y1, x2, y2;
+      if (kind < 0.5) {                          // down from the sky onto the photo
+        const q = rnd(TAU);
+        x1 = rnd(w); y1 = -5; x2 = a.x + Math.cos(q) * a.r; y2 = a.y + Math.sin(q) * a.r;
+      } else if (kind < 0.75) {                  // across the banner
+        x1 = -5; y1 = rnd(10, 90); x2 = w + 5; y2 = rnd(10, 110);
+      } else {                                   // down one side of the card
+        x1 = Math.random() < 0.5 ? rnd(0, 40) : rnd(w - 40, w); y1 = -5; x2 = x1 + rnd(-40, 40); y2 = rnd(h * 0.5, h);
       }
-      s.bolts.push({ main, branches, life: 0.5, max: 0.5 });
+      const main = boltPoints(x1, y1, x2, y2, 0.28);
+      const branches = [];
+      for (let k = 0, n = Math.floor(rnd(3, 7)); k < n; k++) {
+        const [bx, by] = main[Math.floor(rnd(main.length * 0.15, main.length * 0.85))];
+        const len = rnd(40, 120), q = Math.atan2(y2 - y1, x2 - x1) + rnd(-1, 1);
+        branches.push(boltPoints(bx, by, bx + Math.cos(q) * len, by + Math.sin(q) * len, 0.45));
+      }
+      s.bolts.push({ main, branches, end: [x2, y2], life: 0.7, max: 0.7, seed: rnd(100) });
+      s.flash = 1;
     }
     c.save();
+    // the storm sky over the banner, lighting up with each strike
+    s.flash = Math.max(0, s.flash - dt * 3);
+    const sky = c.createLinearGradient(0, 0, 0, 170);
+    sky.addColorStop(0, `rgba(80, 100, 230, ${0.4 + s.flash * 0.4 + 0.08 * Math.sin(t * 17) * Math.sin(t * 5)})`);
+    sky.addColorStop(1, 'rgba(70, 90, 200, 0)');
+    c.fillStyle = sky;
+    c.fillRect(0, 0, w, 170);
+    if (s.flash > 0.6) { c.fillStyle = `rgba(190, 220, 255, ${(s.flash - 0.6) * 0.5})`; c.fillRect(0, 0, w, h); }
     c.globalCompositeOperation = 'lighter';
     c.lineJoin = 'round';
+    c.lineCap = 'round';
     for (let i = s.bolts.length - 1; i >= 0; i--) {
       const b = s.bolts[i];
       b.life -= dt;
       if (b.life <= 0) { s.bolts.splice(i, 1); continue; }
       const f = b.life / b.max;
-      if (Math.random() < 0.18) continue;                      // flicker
-      if (f > 0.85) { c.fillStyle = `rgba(160, 210, 255, ${0.08 * f})`; c.fillRect(0, 0, w, h); }
-      for (const [pts, width] of [[b.main, 1], ...b.branches.map((p) => [p, 0.55])]) {
+      // real lightning flickers: it strikes, dims, and strikes again down the same path
+      const al = f > 0.75 ? 1 : (Math.sin(b.life * 55 + b.seed) > -0.2 ? f * 1.2 : f * 0.25);
+      for (const [pts, k] of [[b.main, 1], ...b.branches.map((p) => [p, 0.5])]) {
         path(c, pts);
-        c.strokeStyle = `rgba(120, 190, 255, ${0.35 * f})`;
-        c.lineWidth = 7 * width;
+        c.strokeStyle = `rgba(80, 130, 255, ${0.22 * al})`;
+        c.lineWidth = 22 * k;
         c.stroke();
-        c.strokeStyle = `rgba(235, 248, 255, ${0.95 * f})`;
-        c.lineWidth = 1.6 * width;
+        c.shadowColor = '#7ab8ff';
+        c.shadowBlur = 26;
+        c.strokeStyle = `rgba(160, 210, 255, ${0.85 * al})`;
+        c.lineWidth = 7 * k;
+        c.stroke();
+        c.shadowBlur = 0;
+        c.strokeStyle = `rgba(255, 255, 255, ${al})`;
+        c.lineWidth = 2.6 * k;
         c.stroke();
       }
+      stamp(c, glow, b.end[0], b.end[1], 110 * f, al);
     }
-    // little sparks crackling round the photo
-    for (let k = 0; k < 3; k++) {
-      const ang = rnd(TAU), len = rnd(0.25, 0.6);
+    // a crackling electric aura round the photo
+    c.shadowColor = '#8fd0ff';
+    c.shadowBlur = 12;
+    for (let k = 0; k < 9; k++) {
+      const q = rnd(TAU), len = rnd(0.3, 0.9);
       const pts = [];
-      for (let i = 0; i <= 6; i++) {
-        const q = ang + (len * i) / 6, rr = a.r + 5 + rnd(-3, 5);
-        pts.push([a.x + Math.cos(q) * rr, a.y + Math.sin(q) * rr]);
+      for (let i = 0; i <= 8; i++) {
+        const qq = q + (len * i) / 8, rr = a.r + 5 + rnd(-2, 14);
+        pts.push([a.x + Math.cos(qq) * rr, a.y + Math.sin(qq) * rr]);
       }
       path(c, pts);
-      c.strokeStyle = `rgba(170, 225, 255, ${rnd(0.3, 0.8)})`;
-      c.lineWidth = 1.2;
+      c.strokeStyle = `rgba(200, 235, 255, ${rnd(0.5, 1)})`;
+      c.lineWidth = rnd(1.4, 2.8);
+      c.stroke();
+    }
+    // sparks jumping off the card's edges now and then
+    for (let n = 0; n < 2; n++) if (Math.random() < 0.35) {
+      const side = Math.floor(rnd(4));
+      const along = rnd(side % 2 ? h : w);
+      const [px, py] = side === 0 ? [along, 2] : side === 1 ? [w - 2, along] : side === 2 ? [along, h - 2] : [2, along];
+      const [qx, qy] = side % 2 ? [px + (side === 1 ? -1 : 1) * rnd(15, 40), py + rnd(-30, 30)] : [px + rnd(-30, 30), py + (side === 0 ? 1 : -1) * rnd(15, 40)];
+      path(c, boltPoints(px, py, qx, qy, 0.5));
+      c.strokeStyle = 'rgba(210, 240, 255, 0.9)';
+      c.lineWidth = 2;
       c.stroke();
     }
     c.restore();
-    glowRing(c, a, '#7cc8ff', 2, 0.5 + 0.3 * Math.sin(t * 9));
+    glowRing(c, a, '#8fd0ff', 3, 0.75 + 0.25 * Math.sin(t * 13));
   },
 };
 
 const fire = {
-  id: 'fire', name: 'Inferno', tip: 'Flames and embers rise from the bottom and around your photo.',
-  make: () => ({ p: [], acc: 0 }),
+  id: 'fire', name: 'Inferno', tip: 'Roaring flames along the bottom, a ring of fire round your photo, and flying embers.',
+  make: () => ({ p: [], sparks: [], acc: 0, sacc: 0 }),
   draw(c, s, t, dt, w, h, a) {
-    s.acc += dt * 90;
+    const hot = sprite('flameHot', [[0, 'rgba(255, 250, 220, 1)'], [0.2, 'rgba(255, 200, 80, 0.9)'], [0.55, 'rgba(255, 90, 10, 0.4)'], [1, 'rgba(255, 40, 0, 0)']]);
+    const cool = sprite('flameCool', [[0, 'rgba(255, 130, 30, 0.9)'], [0.45, 'rgba(230, 50, 0, 0.4)'], [1, 'rgba(140, 0, 0, 0)']]);
+    const smoke = sprite('smoke', [[0, 'rgba(40, 28, 28, 0.55)'], [1, 'rgba(20, 14, 14, 0)']]);
+    s.acc += dt * 300;
     while (s.acc > 1) {
       s.acc--;
-      const ring = Math.random() < 0.35;
-      const ang = rnd(Math.PI * 1.05, Math.PI * 1.95);
-      const max = rnd(0.8, 2.2);
-      s.p.push(ring
-        ? { x: a.x + Math.cos(ang) * (a.r + 2), y: a.y + Math.sin(ang) * (a.r + 2), vx: rnd(-8, 8), vy: rnd(-45, -20), life: max * 0.6, max: max * 0.6, size: rnd(1.5, 3.5), seed: rnd(TAU) }
-        : { x: rnd(w), y: h + 4, vx: rnd(-10, 10), vy: rnd(-90, -35), life: max, max, size: rnd(1.5, 4), seed: rnd(TAU) });
+      if (Math.random() < 0.3) {                  // the ring of fire round the photo
+        const q = rnd(TAU), life = rnd(0.3, 0.6);
+        s.p.push({ x: a.x + Math.cos(q) * (a.r + 5), y: a.y + Math.sin(q) * (a.r + 5), vx: rnd(-10, 10), vy: rnd(-90, -50), life, max: life, size: rnd(14, 28), seed: rnd(TAU) });
+      } else {                                    // the fire along the bottom, tallest at the corners
+        const x = rnd(-10, w + 10);
+        const tall = 1 + 0.8 * Math.pow(Math.abs(x / w - 0.5) * 2, 2) + 0.35 * Math.sin(x * 0.02 + t * 1.7);
+        const life = rnd(0.6, 1.2) * tall;
+        s.p.push({ x, y: h + rnd(0, 25), vx: rnd(-15, 15), vy: rnd(-150, -80), life, max: life, size: rnd(34, 72), seed: rnd(TAU) });
+      }
     }
-    stepParticles(s.p, dt, 320);
+    s.sacc += dt * 30;
+    while (s.sacc > 1) {
+      s.sacc--;
+      const fromRing = Math.random() < 0.35, q = rnd(Math.PI, TAU);
+      s.sparks.push({ x: fromRing ? a.x + Math.cos(q) * a.r : rnd(w), y: fromRing ? a.y + Math.sin(q) * a.r : h - rnd(10, 60), vx: rnd(-40, 40), vy: rnd(-260, -110), life: rnd(0.9, 2.4), max: 2.4, seed: rnd(TAU) });
+    }
+    stepParticles(s.p, dt, 700);
+    stepParticles(s.sparks, dt, 120);
     c.save();
-    // glowing bed of flames along the bottom
-    const g = c.createLinearGradient(0, h, 0, h - 90);
-    g.addColorStop(0, 'rgba(255, 90, 20, 0.45)');
-    g.addColorStop(1, 'rgba(255, 90, 20, 0)');
-    c.fillStyle = g;
-    c.beginPath();
-    c.moveTo(0, h);
-    for (let x = 0; x <= w; x += 6) {
-      const y = h - 30 - 26 * Math.abs(Math.sin(x * 0.035 + t * 2.6)) * (0.6 + 0.4 * Math.sin(x * 0.011 - t * 1.3));
-      c.lineTo(x, y);
+    // heat: the bottom and sides glow orange
+    const heat = c.createLinearGradient(0, h, 0, h * 0.45);
+    heat.addColorStop(0, 'rgba(255, 90, 10, 0.55)');
+    heat.addColorStop(1, 'rgba(255, 60, 0, 0)');
+    c.fillStyle = heat;
+    c.fillRect(0, h * 0.45, w, h * 0.55);
+    for (const p of s.p) {
+      const f = p.life / p.max;
+      if (f < 0.3) stamp(c, smoke, p.x, p.y - 10, p.size * 1.4, f * 1.2);
     }
-    c.lineTo(w, h);
-    c.fill();
     c.globalCompositeOperation = 'lighter';
     for (const p of s.p) {
       const f = p.life / p.max;
-      p.x += Math.sin(t * 4 + p.seed) * 12 * dt;
-      c.fillStyle = `hsla(${12 + 40 * f}, 100%, ${45 + 25 * f}%, ${0.85 * f})`;
+      p.x += Math.sin(t * 7 + p.seed) * 30 * dt;
+      p.vy -= 40 * dt;                           // flames speed up as they rise
+      const alpha = Math.min(1, (1 - f) * 7) * Math.pow(f, 0.6);
+      stamp(c, f > 0.55 ? hot : cool, p.x, p.y, p.size * (0.3 + 0.7 * f), alpha);
+    }
+    c.lineCap = 'round';
+    for (const p of s.sparks) {
+      p.vx += Math.sin(t * 5 + p.seed) * 60 * dt;
+      const f = p.life / p.max;
+      c.strokeStyle = `rgba(255, ${170 + 60 * f}, 80, ${Math.min(1, f * 1.6)})`;
+      c.lineWidth = 1.8;
       c.beginPath();
-      c.arc(p.x, p.y, p.size * (0.4 + 0.6 * f), 0, TAU);
-      c.fill();
+      c.moveTo(p.x, p.y);
+      c.lineTo(p.x - p.vx * 0.025, p.y - p.vy * 0.025);
+      c.stroke();
     }
     c.restore();
-    glowRing(c, a, '#ff7a2a', 2.5, 0.55 + 0.25 * Math.sin(t * 7));
+    glowRing(c, a, '#ff8a2a', 3.5, 0.8 + 0.2 * Math.sin(t * 11));
   },
 };
 
 const water = {
-  id: 'water', name: 'Ocean', tip: 'Waves, bubbles and ripples around your photo.',
-  make: () => ({ b: [], acc: 0, rings: [], next: 0 }),
+  id: 'water', name: 'Ocean', tip: 'Under the sea: sunbeams, rolling waves with foam, bubbles and ripples.',
+  make: (w) => ({
+    b: [], acc: 0, rings: [], next: 0, drops: [],
+    rays: Array.from({ length: 6 }, () => ({ x: rnd(-40, w), wd: rnd(25, 70), ph: rnd(TAU), sp: rnd(0.4, 1) })),
+  }),
   draw(c, s, t, dt, w, h, a) {
-    s.acc += dt * 14;
-    while (s.acc > 1) {
-      s.acc--;
-      const max = rnd(3, 6);
-      s.b.push({ x: rnd(w), y: h + 6, vx: 0, vy: rnd(-55, -25), life: max, max, r: rnd(1.5, 5), seed: rnd(TAU) });
-    }
-    stepParticles(s.b, dt, 90);
-    s.next -= dt;
-    if (s.next <= 0) { s.next = 1.1; s.rings.push(0); }
+    const bub = sprite('bubble', [[0, 'rgba(200, 245, 255, 0)'], [0.6, 'rgba(160, 230, 255, 0.15)'], [0.85, 'rgba(200, 245, 255, 0.85)'], [1, 'rgba(200, 245, 255, 0)']]);
     c.save();
-    for (let i = 0; i < 3; i++) {
-      c.fillStyle = `rgba(40, ${140 + i * 25}, 255, ${0.13 + i * 0.05})`;
+    // deep water round the edges
+    const deep = c.createRadialGradient(w / 2, h * 0.45, Math.min(w, h) * 0.3, w / 2, h * 0.45, Math.max(w, h) * 0.75);
+    deep.addColorStop(0, 'rgba(0, 80, 160, 0)');
+    deep.addColorStop(1, 'rgba(0, 70, 170, 0.5)');
+    c.fillStyle = deep;
+    c.fillRect(0, 0, w, h);
+    // sunbeams slanting down from the surface
+    c.globalCompositeOperation = 'lighter';
+    for (const r of s.rays) {
+      const x = r.x + Math.sin(t * r.sp + r.ph) * 25, al = 0.16 + 0.1 * Math.sin(t * 1.3 + r.ph);
+      const g = c.createLinearGradient(0, 0, 0, h * 0.75);
+      g.addColorStop(0, `rgba(150, 225, 255, ${al})`);
+      g.addColorStop(1, 'rgba(150, 225, 255, 0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(x, 0); c.lineTo(x + r.wd, 0); c.lineTo(x + r.wd * 2.2 + 90, h * 0.75); c.lineTo(x + 90, h * 0.75);
+      c.fill();
+    }
+    c.globalCompositeOperation = 'source-over';
+    // rolling waves along the bottom
+    const wave = (x, i) => h - 120 + i * 24 + Math.sin(x * 0.018 + t * (1 + i * 0.3) + i * 1.3) * 11 + Math.sin(x * 0.047 - t * 1.9 + i) * 4;
+    for (let i = 0; i < 4; i++) {
+      const g = c.createLinearGradient(0, h - 130 + i * 24, 0, h);
+      g.addColorStop(0, `rgba(${40 - i * 8}, ${170 - i * 20}, 255, ${0.45 + i * 0.08})`);
+      g.addColorStop(1, `rgba(0, ${60 - i * 8}, 150, ${0.8})`);
+      c.fillStyle = g;
       c.beginPath();
       c.moveTo(0, h);
-      for (let x = 0; x <= w; x += 5) {
-        c.lineTo(x, h - 42 + i * 13 + Math.sin(x * 0.02 + t * (1.1 + i * 0.35) + i) * 7 + Math.sin(x * 0.051 - t * 1.7) * 3);
-      }
+      for (let x = 0; x <= w + 5; x += 5) c.lineTo(x, wave(x, i));
       c.lineTo(w, h);
       c.fill();
-    }
-    for (const p of s.b) {
-      const f = Math.min(1, p.life / p.max * 2);
-      p.x += Math.sin(t * 2.5 + p.seed) * 14 * dt;
-      c.strokeStyle = `rgba(180, 235, 255, ${0.6 * f})`;
-      c.lineWidth = 1;
+      // foam on each crest
+      c.strokeStyle = `rgba(230, 250, 255, ${0.75 - i * 0.12})`;
+      c.lineWidth = 2.2 - i * 0.3;
       c.beginPath();
-      c.arc(p.x, p.y, p.r, 0, TAU);
+      for (let x = 0; x <= w + 5; x += 5) x ? c.lineTo(x, wave(x, i)) : c.moveTo(x, wave(x, i));
       c.stroke();
-      c.fillStyle = `rgba(255, 255, 255, ${0.6 * f})`;
+    }
+    // light dancing on the water (caustics)
+    c.globalCompositeOperation = 'lighter';
+    c.strokeStyle = 'rgba(170, 240, 255, 0.35)';
+    c.lineWidth = 1.2;
+    for (let k = 0; k < 16; k++) {
+      const x0 = ((k * 53 + t * 18) % (w + 60)) - 30, y0 = h - 70 + (k % 4) * 16;
       c.beginPath();
-      c.arc(p.x - p.r * 0.35, p.y - p.r * 0.35, p.r * 0.25, 0, TAU);
+      for (let j = 0; j <= 6; j++) {
+        const x = x0 + j * 5, y = y0 + Math.sin(t * 3 + k + j * 0.9) * 3;
+        j ? c.lineTo(x, y) : c.moveTo(x, y);
+      }
+      c.stroke();
+    }
+    // bubbles from the sea and from round the photo
+    s.acc += dt * 38;
+    while (s.acc > 1) {
+      s.acc--;
+      const ring = Math.random() < 0.25, q = rnd(TAU), life = rnd(3, 6);
+      s.b.push({ x: ring ? a.x + Math.cos(q) * (a.r + 4) : rnd(w), y: ring ? a.y + Math.sin(q) * (a.r + 4) : h - rnd(0, 60), vx: 0, vy: rnd(-70, -30), life, max: life, r: rnd(3, 11), seed: rnd(TAU) });
+    }
+    stepParticles(s.b, dt, 160);
+    for (const p of s.b) {
+      const f = Math.min(1, (p.life / p.max) * 3);
+      p.x += Math.sin(t * 3 + p.seed) * 22 * dt;
+      stamp(c, bub, p.x, p.y, p.r * 2.4, f);
+      c.fillStyle = `rgba(255, 255, 255, ${0.9 * f})`;
+      c.beginPath();
+      c.arc(p.x - p.r * 0.35, p.y - p.r * 0.4, p.r * 0.22, 0, TAU);
       c.fill();
     }
+    // ripples spreading from the photo
+    s.next -= dt;
+    if (s.next <= 0) { s.next = 0.75; s.rings.push(0); }
+    c.shadowColor = '#5fd4ff';
+    c.shadowBlur = 10;
     for (let i = s.rings.length - 1; i >= 0; i--) {
       s.rings[i] += dt;
-      const k = s.rings[i] / 2.4;
+      const k = s.rings[i] / 2.2;
       if (k >= 1) { s.rings.splice(i, 1); continue; }
-      c.strokeStyle = `rgba(90, 200, 255, ${0.6 * (1 - k)})`;
-      c.lineWidth = 2 * (1 - k) + 0.5;
+      c.strokeStyle = `rgba(140, 225, 255, ${0.9 * (1 - k)})`;
+      c.lineWidth = 3.5 * (1 - k) + 0.6;
       c.beginPath();
-      c.arc(a.x, a.y, a.r + 3 + k * 42, 0, TAU);
+      c.arc(a.x, a.y, a.r + 4 + k * 55, 0, TAU);
       c.stroke();
     }
     c.restore();
+    glowRing(c, a, '#5fd4ff', 3, 0.8);
   },
 };
+
 
 function snowflake(c, x, y, size, rot, alpha) {
   c.save();
@@ -384,35 +511,63 @@ const wind = {
   },
 };
 
-const GLYPHS = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホ0123456789ABCDEF<>/=+';
+const GLYPHS = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワ0123456789ABCDEF<>/=+*';
 const matrix = {
-  id: 'matrix', name: 'Code Rain', tip: 'Green code pours down the banner and the sides.',
-  make: (w, h) => ({
-    cols: Array.from({ length: Math.ceil(w / 13) }, (_, i) => ({ x: i * 13 + 2, y: rnd(-h, h * 0.5), speed: rnd(50, 130), g: Array.from({ length: 16 }, () => pick(GLYPHS)) })),
-  }),
+  id: 'matrix', name: 'Code Rain', tip: 'Glowing green code pours down the whole card, near and far.',
+  make(w, h) {
+    const layer = (size, gap, speed, depth) => Array.from({ length: Math.ceil(w / gap) + 1 }, (_, i) => ({
+      x: i * gap + rnd(-2, 2), y: rnd(-h, h), speed: rnd(speed[0], speed[1]), size, depth,
+      len: Math.floor(rnd(10, 26)), g: Array.from({ length: 26 }, () => pick(GLYPHS)),
+    }));
+    return { cols: [...layer(11, 12, [45, 100], 0.65), ...layer(16, 18, [100, 210], 1)], ring: Array.from({ length: 18 }, () => pick(GLYPHS)) };
+  },
   draw(c, s, t, dt, w, h, a) {
     c.save();
-    c.font = '12px ui-monospace, Consolas, monospace';
+    c.fillStyle = 'rgba(0, 40, 14, 0.32)';
+    c.fillRect(0, 0, w, h);
     c.textBaseline = 'top';
+    c.textAlign = 'center';
     for (const col of s.cols) {
+      const step = col.size * 1.15;
       col.y += col.speed * dt;
-      if (col.y - 16 * 14 > h) { col.y = rnd(-120, 0); col.speed = rnd(50, 130); }
-      if (Math.random() < 0.05) col.g[Math.floor(rnd(16))] = pick(GLYPHS);
-      const side = col.x < 34 || col.x > w - 40;
-      for (let k = 0; k < 16; k++) {
-        const y = col.y - k * 14;
-        if (y < -14 || y > h) continue;
-        const where = y < 120 ? 1 : side ? 0.8 : 0.1;    // keep the writing readable
-        const alpha = (1 - k / 16) * where;
+      if (col.y - col.len * step > h) { col.y = rnd(-150, 0); col.speed *= rnd(0.85, 1.15); col.len = Math.floor(rnd(10, 26)); }
+      if (Math.random() < 0.12) col.g[Math.floor(rnd(col.len))] = pick(GLYPHS);
+      c.font = `${col.size}px ui-monospace, Consolas, monospace`;
+      const side = col.x < 40 || col.x > w - 40;
+      for (let k = col.len - 1; k >= 0; k--) {
+        const y = col.y - k * step;
+        if (y < -step || y > h) continue;
+        const where = y < 130 || side ? 1 : 0.62;         // a little softer behind the writing
+        const alpha = Math.pow(1 - k / col.len, 0.7) * where * col.depth;
         if (alpha < 0.03) continue;
-        c.fillStyle = k === 0 ? `rgba(220, 255, 225, ${alpha})` : `rgba(40, 255, 110, ${alpha * 0.8})`;
-        c.fillText(col.g[k], col.x, y);
+        if (k === 0) {
+          c.shadowColor = '#4dff7c';
+          c.shadowBlur = 16;
+          c.fillStyle = `rgba(240, 255, 242, ${Math.min(1, alpha * 1.4)})`;
+        } else {
+          c.shadowBlur = k < 4 ? 8 : 0;
+          c.fillStyle = `rgba(${k < 4 ? 150 : 60}, 255, ${k < 4 ? 170 : 110}, ${Math.min(1, alpha * 1.1)})`;
+        }
+        c.fillText(col.g[k % col.g.length], col.x, y);
       }
     }
+    c.shadowBlur = 0;
+    // code circling the photo
+    c.font = '11px ui-monospace, Consolas, monospace';
+    c.textBaseline = 'middle';
+    c.shadowColor = '#4dff7c';
+    c.shadowBlur = 8;
+    if (Math.random() < 0.2) s.ring[Math.floor(rnd(s.ring.length))] = pick(GLYPHS);
+    s.ring.forEach((g, k) => {
+      const q = t * 0.8 + (k / s.ring.length) * TAU;
+      c.fillStyle = `rgba(120, 255, 150, ${0.55 + 0.45 * Math.sin(t * 4 + k)})`;
+      c.fillText(g, a.x + Math.cos(q) * (a.r + 14), a.y + Math.sin(q) * (a.r + 14));
+    });
     c.restore();
-    glowRing(c, a, '#30ff7a', 2, 0.55 + 0.2 * Math.sin(t * 5));
+    glowRing(c, a, '#3dff70', 3, 0.8 + 0.2 * Math.sin(t * 6));
   },
 };
+
 
 const circuit = {
   id: 'circuit', name: 'Circuit Board', tip: 'Signals race along glowing circuit traces.',
