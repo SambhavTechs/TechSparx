@@ -102,7 +102,7 @@ The library models from KayKit are made in a simple low-poly style on purpose. T
 
 ## Scapes: surroundings for your build
 
-Scapes are for **beta testers and admins** for now: everyone else does not see the Scapes tab, and scapes do not show up in their search.
+Scapes are in **beta**: everyone can see the Scapes tab, but only beta testers and admins can use them. Everyone else sees them darkened, with a lock and a **BETA** badge.
 
 The **Scapes** tab on the left changes what is around your build: the ground, the sky, the light and reflections, the mist, and things drifting in the air. Your models are never moved or changed. The middle of every scape is a flat, level area at floor height, so everything stays exactly where it stood, and the ground rises gently into hills, dunes or walls further out.
 

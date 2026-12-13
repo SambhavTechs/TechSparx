@@ -1126,7 +1126,7 @@ export function initScapes(app) {
     const spec = SCAPES.find((s) => s.id === id);
     if (!spec) return;
     if (spec.build && !allowed()) {
-      app.toast('Scapes are only for beta testers for now.');
+      app.toast('This scape is in beta: only beta testers can use it for now.');
       return;
     }
     const job = () => {
@@ -1237,8 +1237,16 @@ export function initScapes(app) {
     label.textContent = spec.name;
     const badge = document.createElement('small');
     badge.className = 'badge';
-    badge.textContent = 'Environment';
+    badge.textContent = spec.build ? 'BETA' : 'Environment';
     button.append(img, label, badge);
+    if (spec.build) {
+      button.dataset.betaOnly = '';
+      const lock = document.createElement('span');
+      lock.className = 'lock';
+      lock.setAttribute('aria-hidden', 'true');
+      lock.innerHTML = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+      button.append(lock);
+    }
     button.addEventListener('click', () => choose(spec.id));
     gridEl.append(button);
   }
@@ -1248,15 +1256,20 @@ export function initScapes(app) {
   }
   markChosen();
 
-  // Losing the beta role (or signing out) takes the scape away and hides the tab.
-  sectionEl.dataset.beta = '';
-  (app.roleHooks ??= []).push(() => {
-    if (!allowed()) {
-      if (current) choose('studio', true);
-      const tab = document.querySelector('#tabs .tab.active');
-      if (tab?.dataset.tab === 'scapes') document.querySelector('#tabs [data-tab="shapes"]')?.click();
+  // A locked scape says why when pointed at.
+  function markLocks() {
+    for (const b of gridEl.querySelectorAll('[data-beta-only]')) {
+      const spec = SCAPES.find((s) => s.id === b.dataset.scape);
+      b.dataset.tip = allowed() ? `Puts your build in the ${spec.name}.` : `${spec.name} is in beta: only beta testers can use it for now.`;
+      b.setAttribute('aria-disabled', String(!allowed()));
     }
-    app.filterLibrary?.();
+  }
+  markLocks();
+
+  // Losing the beta role (or signing out) takes the scape away.
+  (app.roleHooks ??= []).push(() => {
+    markLocks();
+    if (!allowed() && current) choose('studio', true);
   });
 
   app.scapes = { choose, list: SCAPES, get current() { return current?.id ?? 'studio'; } };

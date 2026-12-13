@@ -1288,10 +1288,8 @@ function filterLibrary() {
   const query = $('#search').value.trim().toLowerCase();
   for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'parts', 'electronics', 'people', 'local', 'scapes']) {
     let shown = 0;
-    // Scapes are only for beta testers and admins for now (see friends.js for roles).
-    const locked = id === 'scapes' && !app.cloud?.can?.('beta');
     for (const button of $$(`#${id}Grid .item`)) {
-      button.hidden = locked || !button.dataset.search.includes(query);
+      button.hidden = !button.dataset.search.includes(query);
       if (!button.hidden) shown++;
     }
     $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== ({ parts: 'parts', electronics: 'parts', people: 'people', scapes: 'scapes' }[id] ?? 'shapes'));

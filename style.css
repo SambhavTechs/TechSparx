@@ -588,7 +588,14 @@ body:not(.role-beta) [data-beta], body:not(.role-admin) [data-admin] { display: 
 .seg-toggle .btn { height: 26px !important; padding: 0 8px !important; border: 0; background: transparent; font-size: 11.5px !important; }
 .seg-toggle .btn.active { background: var(--cyan-soft); color: var(--cyan); }
 .note.locked { white-space: nowrap; }
-body:not(.role-beta) #tabs { grid-template-columns: repeat(4, 1fr); }   /* no Scapes tab */
+/* Scapes still in beta: everyone sees them, only beta testers and admins can use them. */
+.scape-item .lock { display: none; }
+body:not(.role-beta) .scape-item[data-beta-only] { position: relative; cursor: not-allowed; }
+body:not(.role-beta) .scape-item[data-beta-only] img { filter: brightness(.3) saturate(.6); }
+body:not(.role-beta) .scape-item[data-beta-only] .name { color: var(--muted); }
+body:not(.role-beta) .scape-item[data-beta-only] .lock { display: grid; place-items: center; position: absolute; left: 50%; top: 41px; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: rgba(8, 12, 22, .78); color: #dbe6ff; box-shadow: 0 0 0 1px rgba(160, 180, 220, .35); }
+.scape-item .lock svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.scape-item[data-beta-only] .badge { padding: 0 7px; border-radius: 8px; font-weight: 700; letter-spacing: .12em; background: rgba(62, 230, 255, .16); box-shadow: inset 0 0 0 1px rgba(62, 230, 255, .5); }
 .admin-open.me-open { color: var(--cyan); border-color: rgba(62, 230, 255, .4); }
 
 /* Profile card (profile.js): Discord-style banner, face, badges and milestones */
