@@ -97,7 +97,14 @@ async function prepare(env) {
     { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS build_reported bigint NOT NULL DEFAULT 0' },
     { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS messages int NOT NULL DEFAULT 0' },
     { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS shares int NOT NULL DEFAULT 0' },
-  ]);
+    // Profile photo and banner pictures (base64), served at /img/<uid>/<kind>. avatar_v and
+    // banner_v are when each was last changed (0 = none), so their links change with them.
+    { query: `CREATE TABLE IF NOT EXISTS user_images (
+      uid text NOT NULL, kind text NOT NULL, mime text NOT NULL, data text NOT NULL, updated bigint NOT NULL,
+      PRIMARY KEY (uid, kind))` },
+    { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_v bigint NOT NULL DEFAULT 0' },
+    { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS banner_v bigint NOT NULL DEFAULT 0' },
+    { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS effect text NOT NULL DEFAULT ''" },  ]);
   ready = true;
 }
 
@@ -108,7 +115,21 @@ const UID = /^[0-9a-f]{32}$/;
 const ONLINE_MS = 90 * 1000;                    // seen within this long = online
 const MAX_BUILD_REPORT = 600;                   // seconds of building one report can add
 const MAX_BIO = 190;
+// Profile effects (the animations on a profile card, made in profile-effects.js).
+const EFFECTS = ['', 'lightning', 'fire', 'water', 'ice', 'earth', 'wind', 'matrix', 'circuit', 'hologram', 'plasma', 'galaxy', 'cybergrid'];
+// Largest pictures, in bytes. The page shrinks photos itself; animated GIFs are kept as they are.
+const IMAGE_LIMITS = { avatar: 1024 * 1024, banner: 3 * 1024 * 1024 };
 
+// Checks the first bytes too, so only real pictures are stored.
+function looksLike(mime, base64) {
+  const head = [...atob(base64.slice(0, 24))].map((c) => c.charCodeAt(0));
+  const starts = (...b) => b.every((x, i) => head[i] === x);
+  if (mime === 'image/png') return starts(0x89, 0x50, 0x4e, 0x47);
+  if (mime === 'image/jpeg') return starts(0xff, 0xd8, 0xff);
+  if (mime === 'image/gif') return starts(0x47, 0x49, 0x46, 0x38);
+  if (mime === 'image/webp') return starts(0x52, 0x49, 0x46, 0x46) && String.fromCharCode(...head.slice(8, 12)) === 'WEBP';
+  return false;
+}
 // ADMIN_USERNAME (a Worker secret or variable) names the admin accounts, comma separated.
 const adminNames = (env) => (env.ADMIN_USERNAME || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 function roleOf(env, user) {
@@ -125,7 +146,7 @@ function allow(env, user, what) {
 const pairOf = (a, b) => (a < b ? [a, b] : [b, a]);
 const person = (env, row, now = Date.now()) => ({
   uid: row.uid, name: row.display, role: roleOf(env, row),
-  online: Number(row.last_seen) > now - ONLINE_MS, lastSeen: Number(row.last_seen) || 0,
+  online: Number(row.last_seen) > now - ONLINE_MS, lastSeen: Number(row.last_seen) || 0, avatarV: Number(row.avatar_v) || 0,
 });
 
 async function areFriends(env, a, b) {
@@ -415,7 +436,7 @@ const ROUTES = {
     // Keep the stored role in step with ADMIN_USERNAME (someone taken off it is a user again).
     const stored = role === 'admin' ? 'admin' : user.role === 'admin' ? 'user' : user.role;
     await sql(env, { query: 'UPDATE users SET last_seen = $2, role = $3 WHERE key = $1', params: [user.key, Date.now(), stored] });
-    return { key: user.key, display: user.display, hasPassword: user.has_password !== false, uid: user.uid, role };
+    return { key: user.key, display: user.display, hasPassword: user.has_password !== false, uid: user.uid, role, avatarV: Number(user.avatar_v) || 0 };
   },
 
   /* ------------------------------------------------- friends and presence */
@@ -438,12 +459,12 @@ const ROUTES = {
     const { user } = await signedIn(request, env);
     const me = user.uid;
     const [friends, incoming, outgoing] = await sql(env, [
-      { query: `SELECT u.uid, u.key, u.display, u.role, u.last_seen, f.created_at FROM friendships f
+      { query: `SELECT u.uid, u.key, u.display, u.role, u.last_seen, u.avatar_v, f.created_at FROM friendships f
                 JOIN users u ON u.uid = CASE WHEN f.user_a = $1 THEN f.user_b ELSE f.user_a END
                 WHERE f.user_a = $1 OR f.user_b = $1 ORDER BY lower(u.display)`, params: [me] },
-      { query: `SELECT r.id, r.created_at, u.uid, u.key, u.display, u.role, u.last_seen FROM friend_requests r
+      { query: `SELECT r.id, r.created_at, u.uid, u.key, u.display, u.role, u.last_seen, u.avatar_v FROM friend_requests r
                 JOIN users u ON u.uid = r.sender_id WHERE r.receiver_id = $1 AND r.status = 'pending' ORDER BY r.created_at DESC`, params: [me] },
-      { query: `SELECT r.id, r.created_at, u.uid, u.key, u.display, u.role, u.last_seen FROM friend_requests r
+      { query: `SELECT r.id, r.created_at, u.uid, u.key, u.display, u.role, u.last_seen, u.avatar_v FROM friend_requests r
                 JOIN users u ON u.uid = r.receiver_id WHERE r.sender_id = $1 AND r.status = 'pending' ORDER BY r.created_at DESC`, params: [me] },
     ]);
     const now = Date.now();
@@ -460,7 +481,7 @@ const ROUTES = {
     const q = String(body.q || '').trim().toLowerCase();
     if (!/^[a-z0-9_-]{3,20}$/.test(q)) return { users: [] };
     const rows = await sql(env, {
-      query: "SELECT uid, key, display, role, last_seen FROM users WHERE key LIKE $1 AND uid <> $2 ORDER BY key = $3 DESC, key LIMIT 12",
+      query: "SELECT uid, key, display, role, last_seen, avatar_v FROM users WHERE key LIKE $1 AND uid <> $2 ORDER BY key = $3 DESC, key LIMIT 12",
       params: [`${q.replace(/[\\%_]/g, '\\$&')}%`, user.uid, q],
     });
     return { users: rows.map((r) => person(env, r)) };
@@ -582,7 +603,7 @@ const ROUTES = {
     const { user } = await signedIn(request, env);
     const uid = body.uid === undefined ? user.uid : need(body, 'uid', UID);
     const [row] = await sql(env, {
-      query: `SELECT u.uid, u.display, u.role, u.key, u.created, u.last_seen, u.bio, u.banner, u.build_seconds, u.messages, u.shares,
+      query: `SELECT u.uid, u.display, u.role, u.key, u.created, u.last_seen, u.bio, u.banner, u.banner_v, u.avatar_v, u.effect, u.build_seconds, u.messages, u.shares,
                 (SELECT count(*)::int FROM friendships f WHERE f.user_a = u.uid OR f.user_b = u.uid) AS friends
               FROM users u WHERE u.uid = $1`,
       params: [uid],
@@ -590,6 +611,7 @@ const ROUTES = {
     if (!row) throw new Problem('That person could not be found.', 404);
     return {
       ...person(env, row), created: Number(row.created), bio: row.bio || '', banner: row.banner || '',
+      bannerV: Number(row.banner_v) || 0, effect: row.effect || '',
       me: row.uid === user.uid, friend: row.uid !== user.uid && await areFriends(env, user.uid, row.uid),
       stats: {
         buildSeconds: Number(row.build_seconds) || 0, messages: Number(row.messages) || 0,
@@ -603,8 +625,50 @@ const ROUTES = {
     const bio = String(body.bio ?? user.bio ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim().slice(0, MAX_BIO);
     const banner = String(body.banner ?? user.banner ?? '');
     if (banner && !/^#[0-9a-f]{6}$/i.test(banner)) throw new Problem('Pick one of the banner colours.');
-    await sql(env, { query: 'UPDATE users SET bio = $2, banner = $3 WHERE key = $1', params: [user.key, bio, banner.toLowerCase()] });
-    return { bio, banner: banner.toLowerCase() };
+    const effect = body.effect === undefined ? user.effect || '' : String(body.effect);
+    if (!EFFECTS.includes(effect)) throw new Problem('Pick one of the profile effects.');
+    await sql(env, { query: 'UPDATE users SET bio = $2, banner = $3, effect = $4 WHERE key = $1', params: [user.key, bio, banner.toLowerCase(), effect] });
+    return { bio, banner: banner.toLowerCase(), effect };
+  },
+
+  // A new profile photo or banner picture (a data: link), or none (data empty).
+  async profileimage(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const kind = need(body, 'kind', /^(avatar|banner)$/);
+    const column = kind === 'avatar' ? 'avatar_v' : 'banner_v';
+    const data = String(body.data ?? '');
+    if (!data) {
+      await sql(env, [
+        { query: 'DELETE FROM user_images WHERE uid = $1 AND kind = $2', params: [user.uid, kind] },
+        { query: `UPDATE users SET ${column} = 0 WHERE key = $1`, params: [user.key] },
+      ]);
+      return { [`${kind}V`]: 0 };
+    }
+    const m = data.match(/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
+    if (!m) throw new Problem('Use a PNG, JPG, WebP or GIF picture.');
+    if (Math.floor(m[2].length * 3 / 4) > IMAGE_LIMITS[kind]) {
+      throw new Problem(`That picture is too big. The most is ${IMAGE_LIMITS[kind] / 1024 / 1024} MB.`, 413);
+    }
+    if (!looksLike(m[1], m[2])) throw new Problem('That file is not really a picture.');
+    const now = Date.now();
+    await sql(env, [
+      { query: `INSERT INTO user_images (uid, kind, mime, data, updated) VALUES ($1,$2,$3,$4,$5)
+                ON CONFLICT (uid, kind) DO UPDATE SET mime = $3, data = $4, updated = $5`, params: [user.uid, kind, m[1], m[2], now] },
+      { query: `UPDATE users SET ${column} = $2 WHERE key = $1`, params: [user.key, now] },
+    ]);
+    return { [`${kind}V`]: now };
+  },
+
+  // Admins can take down someone's photo and banner picture.
+  async adminclearimages(body, env, request) {
+    const { user } = await signedIn(request, env);
+    allow(env, user, 'admin');
+    const uid = need(body, 'uid', UID);
+    await sql(env, [
+      { query: 'DELETE FROM user_images WHERE uid = $1', params: [uid] },
+      { query: 'UPDATE users SET avatar_v = 0, banner_v = 0 WHERE uid = $1', params: [uid] },
+    ]);
+    return {};
   },
 
   /* ----------------------------------------------------------------- admin */
@@ -614,8 +678,8 @@ const ROUTES = {
     allow(env, user, 'admin');
     const q = String(body.q || '').trim().toLowerCase().slice(0, 20);
     const rows = await sql(env, q
-      ? { query: 'SELECT key, uid, display, role, created, last_seen FROM users WHERE key LIKE $1 ORDER BY key LIMIT 50', params: [`${q.replace(/[\\%_]/g, '\\$&')}%`] }
-      : { query: 'SELECT key, uid, display, role, created, last_seen FROM users ORDER BY last_seen DESC, created DESC LIMIT 50', params: [] });
+      ? { query: 'SELECT key, uid, display, role, created, last_seen, avatar_v FROM users WHERE key LIKE $1 ORDER BY key LIMIT 50', params: [`${q.replace(/[\\%_]/g, '\\$&')}%`] }
+      : { query: 'SELECT key, uid, display, role, created, last_seen, avatar_v FROM users ORDER BY last_seen DESC, created DESC LIMIT 50', params: [] });
     return { users: rows.map((r) => ({ ...person(env, r), key: r.key, created: Number(r.created) })) };
   },
 
@@ -740,11 +804,11 @@ const ROUTES = {
       // The uid, role and friends stay with the account.
       await sql(env, [
         { query: `INSERT INTO users (key, display, salt, hash, rsalt, rhash, created, has_password, role, last_seen,
-                    bio, banner, build_seconds, build_reported, messages, shares)
-                  VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8,$9,$10,$11,$12,$13,$14,$15)`,
+                    bio, banner, build_seconds, build_reported, messages, shares, avatar_v, banner_v, effect)
+                  VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
           params: [key, display, a.salt, a.hash, b.salt, b.hash, Number(user.created), user.role || 'user', Number(user.last_seen) || 0,
             user.bio || '', user.banner || '', Number(user.build_seconds) || 0, Number(user.build_reported) || 0,
-            Number(user.messages) || 0, Number(user.shares) || 0] },
+            Number(user.messages) || 0, Number(user.shares) || 0, Number(user.avatar_v) || 0, Number(user.banner_v) || 0, user.effect || ''] },
         { query: 'UPDATE sessions SET owner = $2 WHERE owner = $1', params: [user.key, key] },
         { query: 'UPDATE projects SET owner = $2 WHERE owner = $1', params: [user.key, key] },
         { query: 'UPDATE identities SET owner = $2 WHERE owner = $1', params: [user.key, key] },
@@ -763,6 +827,7 @@ const ROUTES = {
       { query: 'DELETE FROM friend_requests WHERE sender_id = $1 OR receiver_id = $1', params: [user.uid] },
       { query: 'DELETE FROM friendships WHERE user_a = $1 OR user_b = $1', params: [user.uid] },
       { query: 'DELETE FROM dm_unread WHERE receiver_id = $1 OR sender_id = $1', params: [user.uid] },
+      { query: 'DELETE FROM user_images WHERE uid = $1', params: [user.uid] },
       { query: 'DELETE FROM users WHERE key = $1', params: [user.key] },
     ]);
     return {};
@@ -826,6 +891,27 @@ export default {
       } catch (error) {
         if (!(error instanceof Problem)) console.error(error);
         return page('Oops', error instanceof Problem ? error.message : 'Something went wrong. Please try again.');
+      }
+    }
+    // Profile photos and banners: plain pictures anyone can load, cached for good
+    // (the page adds ?v=<when it changed> so a new picture gets a new link).
+    const picture = url.pathname.match(/^\/img\/([0-9a-f]{32})\/(avatar|banner)$/);
+    if (picture && request.method === 'GET') {
+      try {
+        await prepare(env);
+        const [row] = await sql(env, { query: 'SELECT mime, data FROM user_images WHERE uid = $1 AND kind = $2', params: [picture[1], picture[2]] });
+        if (!row) return new Response('No picture.', { status: 404, headers: { 'Cache-Control': 'public, max-age=60' } });
+        const bytes = Uint8Array.from(atob(row.data), (c) => c.charCodeAt(0));
+        return new Response(bytes, {
+          headers: {
+            'Content-Type': row.mime, 'Cache-Control': 'public, max-age=31536000, immutable',
+            'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'",
+            'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Allow-Origin': '*',
+          },
+        });
+      } catch (error) {
+        console.error(error);
+        return new Response('Could not load the picture.', { status: 500 });
       }
     }
     // Live sharing: the browser opens a WebSocket with a one-minute pass from roomjoin.

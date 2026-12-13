@@ -10,6 +10,11 @@
 // and was used (mouse, keys, scroll) in the last two minutes. It is sent to the server
 // every few minutes. Messages and shared projects are counted by the server's chat
 // rooms, and friends are counted from the friend list.
+//
+// Everyone can also upload a profile photo and a banner picture (animated GIFs stay
+// animated), and pick one of 12 profile effects (profile-effects.js) that play over
+// their card.
+import { EFFECTS, play } from './profile-effects.js';
 
 const IDLE_MS = 2 * 60 * 1000;      // no input for this long = not building
 const REPORT_EVERY = 300;           // seconds of building per report
@@ -70,7 +75,7 @@ export function badgesOf(p) {
 }
 
 export function initProfile(app) {
-  const { $ } = app;
+  const { $, $$ } = app;
   const cloud = app.cloud;
 
   /* ------------------------------------------------------- building time */
@@ -110,6 +115,13 @@ export function initProfile(app) {
 
   let shown = null;                 // the profile on screen
   let editing = false;
+  let fx = null;                    // the effect playing over the card
+  let previews = [];                // the little effect previews while editing
+  let pickedEffect = '';
+
+  // Profile photos and banners live on the server at /img/<uid>/<kind>; v changes the
+  // link whenever the picture changes, so browsers can keep them for good.
+  const imageUrl = (uid, kind, v) => `${cloud.url}/img/${uid}/${kind}?v=${v}`;
   const BANNERS = ['#ff5fa2', '#b58cff', '#5b7cff', '#3ec6ff', '#3ee6b0', '#7be36b', '#ffb547', '#ff7a59', '#46506a'];
   const hue = (uid) => [...String(uid)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
   // A chosen banner colour, or (with none chosen) one made from the person's own colour.
@@ -163,6 +175,9 @@ export function initProfile(app) {
     face.firstChild.textContent = (p.name || '?')[0].toUpperCase();
     face.style.background = `hsl(${h} 80% 68%)`;
     face.classList.toggle('online', !!p.online);
+    showPicture($('#profileAvatarImg'), p.avatarV && (app.imageUrl ?? imageUrl)(p.uid, 'avatar', p.avatarV));
+    showPicture($('#profileBannerImg'), p.bannerV && (app.imageUrl ?? imageUrl)(p.uid, 'banner', p.bannerV));
+    fx?.set(editing ? pickedEffect : p.effect);
 
     $('#profileBadges').replaceChildren(...badgesOf(view).map((b) => badgeChip(b)));
     const name = $('#profileName');
@@ -209,6 +224,12 @@ export function initProfile(app) {
     }));
 
     const actions = [];
+    if (!p.me && cloud.can?.('admin') && (p.avatarV || p.bannerV)) {
+      actions.push(button('Remove their pictures', 'danger', async () => {
+        if (!confirm(`Remove ${p.name}'s profile photo and banner picture?`)) return;
+        try { await cloud.call('adminclearimages', { uid: p.uid }); p.avatarV = p.bannerV = 0; draw(); message('Pictures removed.', true); } catch (error) { message(error.message); }
+      }));
+    }
     if (p.me) actions.push(button('Edit Profile', 'accent', () => startEdit()));
     else if (p.friend) actions.push(button(`Message ${p.name}`, 'accent', async () => {
       try { await app.collab.openDirect({ uid: p.uid, name: p.name, role: p.role, online: p.online }); close(); } catch (error) { message(error.message); }
@@ -231,11 +252,119 @@ export function initProfile(app) {
   function startEdit() {
     editing = true;
     pickedBanner = shown.banner;
+    pickedEffect = shown.effect;
     $('#profileBioInput').value = shown.bio;
     drawSwatches();
+    drawEffects();
     message('');
     draw();
     $('#profileBioInput').focus();
+  }
+  function stopEdit() {
+    editing = false;
+    previews.forEach((p) => p.stop());
+    previews = [];
+    $('#profileEffects').replaceChildren();
+  }
+
+  function showPicture(img, src) {
+    img.onerror = () => { img.hidden = true; };          // a picture that will not load just disappears
+    img.hidden = !src;
+    if (src && img.getAttribute('src') !== src) img.src = src;
+    if (!src) img.removeAttribute('src');
+  }
+
+  // The effect choices, each with a small live preview.
+  function drawEffects() {
+    previews.forEach((p) => p.stop());
+    previews = [];
+    $('#profileEffects').replaceChildren(...[{ id: '', name: 'None', tip: 'No effect.' }, ...EFFECTS].map((e) => {
+      const tile = el('button', `effect-tile${e.id === pickedEffect ? ' chosen' : ''}`);
+      tile.type = 'button';
+      tile.dataset.tip = e.tip;
+      tile.dataset.effect = e.id;
+      const canvas = el('canvas');
+      tile.append(el('i', 'dot'), canvas, el('b', '', e.name));
+      if (e.id) previews.push(play(canvas, e.id, (w, h) => ({ x: w / 2, y: h * 0.4, r: 13 })));
+      tile.addEventListener('click', () => {
+        pickedEffect = e.id;
+        $$('#profileEffects .effect-tile').forEach((t) => t.classList.toggle('chosen', t.dataset.effect === e.id));
+        fx?.set(e.id);
+      });
+      return tile;
+    }));
+  }
+
+  /* ------------------------------------------------------------ pictures */
+
+  const LIMITS = { avatar: 1024 * 1024, banner: 3 * 1024 * 1024 };
+  const readAsDataUrl = (blob) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('That file could not be read.'));
+    reader.readAsDataURL(blob);
+  });
+  const sizeOf = (dataUrl) => Math.floor((dataUrl.length - dataUrl.indexOf(',') - 1) * 3 / 4);
+
+  // A photo becomes a 256 x 256 square and a banner 1200 x 400, cut to fit. Animated GIFs
+  // that are small enough are kept exactly as they are, so they keep moving.
+  async function preparePicture(file, kind) {
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error('Pick a PNG, JPG, WebP or GIF picture.');
+    if (file.type === 'image/gif' && file.size <= LIMITS[kind]) return { data: await readAsDataUrl(file), note: '' };
+    let bitmap;
+    try { bitmap = await createImageBitmap(file); } catch { throw new Error('That picture could not be opened.'); }
+    const [W, H] = kind === 'avatar' ? [256, 256] : [1200, 400];
+    const canvas = el('canvas');
+    canvas.width = W; canvas.height = H;
+    const scale = Math.max(W / bitmap.width, H / bitmap.height);
+    const dw = bitmap.width * scale, dh = bitmap.height * scale;
+    canvas.getContext('2d').drawImage(bitmap, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    bitmap.close?.();
+    let data = canvas.toDataURL('image/webp', 0.86);
+    if (!data.startsWith('data:image/webp')) data = canvas.toDataURL('image/jpeg', 0.86);
+    if (sizeOf(data) > LIMITS[kind]) data = canvas.toDataURL('image/jpeg', 0.7);
+    return { data, note: file.type === 'image/gif' ? ` That GIF was over ${LIMITS[kind] / 1024 / 1024} MB, so it was saved as a still picture.` : '' };
+  }
+
+  async function upload(kind, file) {
+    if (!file || !shown?.me) return;
+    message(kind === 'avatar' ? 'Uploading your photo...' : 'Uploading your banner...', true);
+    try {
+      const { data, note } = await preparePicture(file, kind);
+      const r = await cloud.call('profileimage', { kind, data });
+      shown[`${kind}V`] = r[`${kind}V`];
+      if (kind === 'avatar') paintMe(r.avatarV);
+      draw();
+      message(`${kind === 'avatar' ? 'Photo' : 'Banner'} saved.${note}`, true);
+    } catch (error) {
+      message(/not found/i.test(error.message) ? 'The TechSparx server needs updating for pictures. Run cloud\\deploy.ps1.' : error.message);
+    }
+  }
+  async function removePicture(kind) {
+    if (!shown?.me || !shown[`${kind}V`]) return;
+    try {
+      await cloud.call('profileimage', { kind, data: '' });
+      shown[`${kind}V`] = 0;
+      if (kind === 'avatar') paintMe(0);
+      draw();
+      message(kind === 'avatar' ? 'Photo removed.' : 'Banner picture removed.', true);
+    } catch (error) { message(error.message); }
+  }
+  for (const [kind, name] of [['avatar', 'Photo'], ['banner', 'Banner']]) {
+    const input = $(`#profile${name}File`);
+    $(`#profile${name}Btn`).addEventListener('click', () => input.click());
+    input.addEventListener('change', () => { const file = input.files[0]; input.value = ''; upload(kind, file); });
+    $(`#profile${name}Remove`).addEventListener('click', () => removePicture(kind));
+  }
+
+  // Your photo on the account button at the top.
+  function paintMe(v = cloud.profile?.()?.avatarV) {
+    const me = cloud.profile?.();
+    if (me && v !== undefined) me.avatarV = v;
+    const face = $('#avatar');
+    const src = me?.uid && v ? (app.imageUrl ?? imageUrl)(me.uid, 'avatar', v) : '';
+    face.classList.toggle('has-photo', !!src);
+    face.style.backgroundImage = src ? `url("${src}")` : '';
   }
   function drawSwatches() {
     $('#profileSwatches').replaceChildren(...['', ...BANNERS].map((c) => {
@@ -258,25 +387,31 @@ export function initProfile(app) {
   $('#profileEdit').addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
-      const r = await cloud.call('profileedit', { bio: $('#profileBioInput').value, banner: pickedBanner });
+      const r = await cloud.call('profileedit', { bio: $('#profileBioInput').value, banner: pickedBanner, effect: pickedEffect });
       Object.assign(shown, r);
-      editing = false;
+      stopEdit();
       draw();
       message('Profile saved.', true);
     } catch (error) {
       message(error.message);
     }
   });
-  $('#profileCancel').addEventListener('click', () => { editing = false; message(''); draw(); });
+  $('#profileCancel').addEventListener('click', () => { stopEdit(); message(''); draw(); });
 
   /* ---------------------------------------------------------- open/close */
 
   async function open(uid) {
     if (!cloud.online) return;
     if (!cloud.user()) { cloud.signIn('Sign in to see profiles.'); return; }
-    editing = false;
+    stopEdit();
     message('');
     $('#profilePanel').hidden = false;
+    $('#profileScroll').scrollTop = 0;
+    fx ??= play($('#profileFx'), '', () => {
+      const card = $('#profileCard').getBoundingClientRect(), face = $('#profileAvatar').getBoundingClientRect();
+      return { x: face.left + face.width / 2 - card.left, y: face.top + face.height / 2 - card.top, r: face.width / 2 };
+    });
+    fx.set('');
     $('#profileCard').classList.add('loading');
     try {
       const p = await cloud.call('profile', uid ? { uid } : {});
@@ -293,7 +428,9 @@ export function initProfile(app) {
   function close() {
     $('#profilePanel').hidden = true;
     shown = null;
-    editing = false;
+    stopEdit();
+    fx?.stop();
+    fx = null;
   }
   $('#profileClose').addEventListener('click', close);
   $('#profilePanel').addEventListener('click', (event) => { if (event.target.id === 'profilePanel') close(); });
@@ -310,5 +447,5 @@ export function initProfile(app) {
   app.userHooks.push(showButton);
   showButton(cloud.user());
 
-  app.profile = { open, close, report, get pendingSeconds() { return pending; }, get shown() { return shown; } };
+  app.profile = { open, close, report, paintMe, imageUrl: (...a) => (app.imageUrl ?? imageUrl)(...a), get pendingSeconds() { return pending; }, get shown() { return shown; } };
 }

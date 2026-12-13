@@ -70,6 +70,14 @@ export function initFriends(app) {
   function avatar(p) {
     const a = el('span', 'face big', (p.name || '?')[0].toUpperCase());
     a.style.background = `hsl(${hue(p.uid)} 80% 68%)`;
+    if (p.avatarV && app.profile) {
+      const img = el('img');
+      img.alt = '';
+      img.loading = 'lazy';
+      img.onerror = () => img.remove();
+      img.src = app.profile.imageUrl(p.uid, 'avatar', p.avatarV);
+      a.append(img);
+    }
     return a;
   }
   function badge(p) {
@@ -324,7 +332,8 @@ export function initFriends(app) {
       const me = await cloud.call('me');
       if (cloud.user()?.key !== user.key) return;
       if (!me.uid) markOld();
-      setProfile({ key: user.key, uid: me.uid, role: me.role ?? 'user' });
+      setProfile({ key: user.key, uid: me.uid, role: me.role ?? 'user', avatarV: me.avatarV ?? 0 });
+      app.profile?.paintMe();
       ping();
       if (!$('#friendsDrawer').hidden) refresh();
     } catch { /* the account code shows sign-in problems */ }

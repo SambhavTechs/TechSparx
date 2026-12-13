@@ -186,7 +186,9 @@ Admins (set on the server, see [cloud/README.md](cloud/README.md#friends-direct-
 
 ## Profiles and badges
 
-Everyone signed in has a profile card, like on Discord: a banner, their face, name and role, an **About me**, the date they joined, four counts and their badges. Open your own with **My Profile and Badges** (click your name) or **Profile** in the Friends drawer; click a friend's face or name to see theirs. Your card has **Edit Profile** for the About me (up to 190 letters) and the banner colour. Someone else's card has **Message** (friends) or **Add Friend**.
+Everyone signed in has a profile card, like on Discord: a banner, their face, name and role, an **About me**, the date they joined, four counts and their badges. Open your own with **My Profile and Badges** (click your name) or **Profile** in the Friends drawer; click a friend's face or name to see theirs. Your card has **Edit Profile** for the About me (up to 190 letters), a **profile photo**, the **banner** (a colour, or your own picture or GIF), and a **profile effect**. Photos become a 256 x 256 square and banners 1200 x 400; an animated GIF stays animated if it is up to 1 MB (photo) or 3 MB (banner). Admins can remove anyone's pictures from their card.
+
+Profile effects play over your card for everyone who opens it: **Lightning**, **Inferno**, **Ocean**, **Frostbite**, **Planet Earth** (a tiny Earth and Moon orbit your photo), **Cyclone**, **Code Rain**, **Circuit Board**, **Hologram**, **Plasma Core**, **Galaxy** and **Synthwave**. Each has a live preview in the picker. Someone else's card has **Message** (friends) or **Add Friend**.
 
 Badges are hexagons in tiers: bronze, silver, gold, diamond, and pink-purple legend. Hover one to see what it is for.
 
@@ -261,7 +263,8 @@ Three.js, three-mesh-bvh and three-bvh-csg (MIT) and MediaPipe Tasks Vision (Apa
 | `vision.js` | Sketch Scan and Hand Control |
 | `accounts.js` | Accounts and saved projects |
 | `friends.js` | Friends drawer, friend requests, roles (admin, beta tester) and the Admin panel |
-| `profile.js` | Profile cards, badges and their tiers, and measuring building time |
+| `profile.js` | Profile cards, badges and their tiers, photos and banners, and measuring building time |
+| `profile-effects.js` | The 12 animated profile effects |
 | `config.js` | Address of the online accounts server (optional) |
 | `cloud/` | Online accounts server and setup guide |
 | `geometry.js` | Shapes and cutting math |

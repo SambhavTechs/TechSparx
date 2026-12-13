@@ -719,10 +719,12 @@
 
   <div class="overlay" id="profilePanel" hidden>
     <div class="card profile-card" id="profileCard" role="dialog" aria-labelledby="profileName">
-      <div class="profile-banner" id="profileBanner"></div>
       <button class="close" id="profileClose" aria-label="Close"><i data-icon="close"></i></button>
+      <canvas class="profile-fx" id="profileFx" aria-hidden="true"></canvas>
+      <div class="profile-scroll" id="profileScroll">
+      <div class="profile-banner" id="profileBanner"><img id="profileBannerImg" alt="" hidden></div>
       <div class="profile-head">
-        <span class="profile-avatar" id="profileAvatar"><span></span><i class="presence"></i></span>
+        <span class="profile-avatar" id="profileAvatar"><span></span><img id="profileAvatarImg" alt="" hidden><i class="presence"></i></span>
         <div class="profile-badges" id="profileBadges"></div>
       </div>
       <div class="profile-body">
@@ -743,14 +745,30 @@
         <form id="profileEdit" hidden>
           <label>About me <textarea id="profileBioInput" maxlength="190" rows="3" placeholder="What do you like to build?"></textarea></label>
           <small class="note" id="profileBioCount">0 / 190</small>
-          <h4 class="profile-label">Banner colour</h4>
+          <h4 class="profile-label">Profile photo</h4>
+          <div class="profile-upload">
+            <button type="button" class="btn accent" id="profilePhotoBtn"><span>Upload photo</span></button>
+            <button type="button" class="btn" id="profilePhotoRemove"><span>Remove photo</span></button>
+          </div>
+          <small class="note">PNG, JPG, WebP or GIF. An animated GIF up to 1 MB stays animated.</small>
+          <input type="file" id="profilePhotoFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <h4 class="profile-label">Banner</h4>
           <div class="profile-swatches" id="profileSwatches"></div>
+          <div class="profile-upload">
+            <button type="button" class="btn accent" id="profileBannerBtn"><span>Upload picture or GIF</span></button>
+            <button type="button" class="btn" id="profileBannerRemove"><span>Remove picture</span></button>
+          </div>
+          <small class="note">A wide picture works best. An animated GIF up to 3 MB stays animated. A picture covers the colour.</small>
+          <input type="file" id="profileBannerFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <h4 class="profile-label">Profile effect</h4>
+          <div class="effect-grid" id="profileEffects"></div>
           <div class="profile-actions">
             <button type="button" class="btn" id="profileCancel"><span>Cancel</span></button>
             <button type="submit" class="btn primary"><span>Save</span></button>
           </div>
         </form>
         <p id="profileMessage" role="status" aria-live="polite"></p>
+      </div>
       </div>
     </div>
   </div>
