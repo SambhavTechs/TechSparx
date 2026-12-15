@@ -75,6 +75,7 @@ While drawing, **right-drag** turns the view.
 - Write down your **recovery code**. It is the only way to reset a forgotten password.
 - **Save** keeps your project online. **Projects** opens your saved work.
 - Click your name to see your profile. Change your photo, banner and effect there, and earn badges. A banner and a chime tell you when you unlock one.
+- Change how TechSparx looks in **Account Settings → UI Style & Theme**: 5 styles and 5 colour themes. **Replay Tutorial** there (or **How to Start → Take the tour**) shows the tour again.
 - **Friends** (next to your name) lets you add friends and chat with them.
 
 ## Credits

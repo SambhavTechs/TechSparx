@@ -21,6 +21,20 @@
   <meta property="og:image:alt" content="The pink TechSparx logo">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://sambhavtechs.github.io/TechSparx/og-image.png">
+  <script>
+    // The chosen UI style and theme, set before anything is drawn (appearance.js does the rest).
+    (function () {
+      var styles = { 'cyber-cad': '', 'holo-glass': 'Exo+2', 'industrial-servo': 'Oxanium', 'neo-blueprint': 'IBM+Plex+Mono', 'organic-fluid': 'Nunito' };
+      var themes = ['obsidian-forge', 'studio-alabaster', 'mecha-amber', 'bio-luminescent', 'titanium-monolith'];
+      var style = 'cyber-cad', theme = 'obsidian-forge';
+      try { style = localStorage.getItem('techsparx.uiStyle') || style; theme = localStorage.getItem('techsparx.theme') || theme; } catch (e) {}
+      if (!Object.prototype.hasOwnProperty.call(styles, style)) style = 'cyber-cad';
+      if (themes.indexOf(theme) < 0) theme = 'obsidian-forge';
+      document.documentElement.setAttribute('data-ui-style', style);
+      document.documentElement.setAttribute('data-theme', theme);
+      if (styles[style]) document.write('<link id="font-' + style + '" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=' + styles[style] + ':wght@500;600;700&display=swap">');
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
@@ -507,6 +521,7 @@
         </div>
       </div>
       <button class="btn primary big-btn" id="welcomeClose"><span>Start Building</span></button>
+      <button class="btn" id="welcomeTour"><i data-icon="help"></i><span>Take the tour</span></button>
     </div>
   </div>
 

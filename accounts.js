@@ -8,6 +8,8 @@ import { PARAMETRIC } from './geometry.js';
 import { PARTS } from './machine.js';
 import { PEOPLE } from './people.js';
 import { CLOUD_URL } from './config.js';
+import { initAppearance, picker, previewFonts } from './appearance.js';
+import { initTour } from './tour.js';
 
 const ROUNDS = 210000;
 const SESSION = 'techsparxUser';
@@ -387,6 +389,24 @@ export function openText(app, text) {
 
 /* ================================================================== UI */
 
+// UI Style and Theme, and the first-time tour (appearance.js, tour.js).
+function initLookAndTour(app) {
+  initAppearance();
+  const section = document.createElement('section');
+  section.className = 'look-section';
+  const heading = document.createElement('h3');
+  heading.textContent = 'UI Style & Theme';
+  const box = document.createElement('div');
+  picker(box);
+  const replay = Object.assign(document.createElement('button'), { type: 'button', className: 'btn wide', id: 'replayTourBtn' });
+  replay.append(Object.assign(document.createElement('span'), { textContent: 'Replay Tutorial' }));
+  section.append(heading, box, replay);
+  document.querySelector('#signedIn').append(section);
+  const tour = initTour(app);
+  replay.addEventListener('click', () => tour.start());
+  return section;
+}
+
 export function initAccounts(app) {
   const { $, $$ } = app;
   let user = null;
@@ -398,6 +418,7 @@ export function initAccounts(app) {
 
   // Shared with live sharing (collab.js).
   app.userHooks = [];
+  initLookAndTour(app);
   app.cloud = {
     online: !!CLOUD, url: CLOUD, call,
     user: () => user,
@@ -570,6 +591,7 @@ export function initAccounts(app) {
   }
 
   function openAccount() {
+    if (user) previewFonts();
     $('#authForm').reset();
     $('#passwordForm').reset();
     $('#deletePassword').value = '';
