@@ -6,9 +6,9 @@ import { picker, previewFonts } from './appearance.js';
 
 const DONE = 'techsparx.tour.v1';
 const STEPS = [
-  { target: '#library', title: 'The model library', text: 'Shapes, machine parts, people and 771 ready-made models. Click one to add it, or type in the search box.' },
+  { target: '#library', phone: '#libToggle', title: 'The model library', text: 'Shapes, machine parts, people and 771 ready-made models. Click one to add it, or type in the search box.' },
   { target: '#tools', title: 'Your tool dock', text: 'Move, Resize and Rotate. Build walls and rooms, Sculpt like clay, run machines with HyperMotion, and wire up a Circuit.' },
-  { target: '#inspector', title: 'Part Settings and Wiggle', text: 'Click any shape you added: its size, colour, Part Settings and Wiggle show up here.' },
+  { target: '#inspector', phone: false, title: 'Part Settings and Wiggle', text: 'Click any shape you added: its size, colour, Part Settings and Wiggle show up here.' },
   { target: '#accountBtn', title: 'Your profile', text: 'Your badges, photo, banner and effects. Account Settings on your profile is where you change the look again.', out: 'Sign in here to get a profile with badges, a photo and effects. Its Account Settings is where you change the look again.' },
 ];
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -73,7 +73,9 @@ export function initTour(app) {
   }
 
   // The steps whose part of the screen is showing (a small window may hide the side panels).
-  const visible = () => STEPS.filter((s) => $(s.target)?.getBoundingClientRect().width > 0);
+  const phone = () => matchMedia('(max-width: 820px)').matches;
+  const aim = (s) => (phone() && s.phone !== undefined ? s.phone : s.target);
+  const visible = () => STEPS.filter((s) => aim(s) && $(aim(s))?.getBoundingClientRect().width > 0);
 
   function show(n) {
     const steps = visible();
@@ -127,7 +129,7 @@ export function initTour(app) {
       return;
     }
     const pad = 8;
-    const r = $(visible()[step].target).getBoundingClientRect();
+    const r = $(aim(visible()[step])).getBoundingClientRect();
     const box = { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 };
     Object.assign(hole.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
 

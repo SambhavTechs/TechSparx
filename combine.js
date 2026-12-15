@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { ADDITION, SUBTRACTION, INTERSECTION, UP, csg, weld, sealSeams, buildGeometry, centerGeometry, standardize } from './geometry.js';
-import { PARTS, GEAR_MODULE, makePart, gearInfo, gearDims, rotorInfo } from './machine.js';
+import { PARTS, GEAR_MODULE, makePart, gearInfo, gearDims, rotorInfo, defaultsFor } from './machine.js';
 
 const GEAR_PULL = 0.45;       // how close a dragged gear must be before it locks on
 
@@ -452,6 +452,73 @@ export function initCombine(app) {
     return true;
   }
 
+  /* ------------------------------------------- bolts through nuts and washers */
+
+  // Parts with a hole for a bolt: how wide the hole is and how thick the part is.
+  const HOLLOW = {
+    nut: (v) => ({ hole: v.hole, thick: v.thickness }),
+    washer: (v) => ({ hole: v.inner, thick: v.thickness }),
+    spacer: (v) => ({ hole: v.inner, thick: v.length }),
+  };
+  const valuesOf = (obj) => ({ ...defaultsFor(partOf(obj).kind), ...partOf(obj).values });
+  const kindOf = (obj) => (partOf(obj) && !obj.userData.hole ? partOf(obj).kind : null);
+
+  // A bolt pushed through a nut, washer or spacer (or one of those slid over a bolt) locks
+  // onto the bolt's line, and the two are attached, so they move together from then on.
+  function lockBolt(obj) {
+    const mine = kindOf(obj);
+    if (!(mine === 'bolt' || HOLLOW[mine]) || state.extra.has(obj)) return false;
+    const mineIsBolt = mine === 'bolt';
+    let best = null;
+    for (const other of world.children) {
+      if (other === obj || state.extra.has(other) || (obj.userData.link && obj.userData.link === other.userData.link)) continue;
+      const theirs = kindOf(other);
+      if (mineIsBolt ? !HOLLOW[theirs] : theirs !== 'bolt') continue;
+      const [bolt, hollow] = mineIsBolt ? [obj, other] : [other, obj];
+      const b = valuesOf(bolt), h = valuesOf(hollow);
+      const sb = Math.abs(bolt.scale.x), sh = Math.abs(hollow.scale.x);
+      const info = HOLLOW[partOf(hollow).kind](h);
+      const radius = (b.width * sb) / 2, hole = (info.hole * sh) / 2;
+      if (hole < radius * 0.85 || hole > radius * 2.4) continue;          // not a hole this bolt fits
+      const line = direction(bolt, [0, 1, 0]);
+      if (Math.abs(line.dot(direction(hollow, [0, 1, 0]))) < 0.8) continue;
+      const d = hollow.position.clone().sub(bolt.position);
+      const along = d.dot(line);
+      const off = d.clone().addScaledVector(line, -along).length();
+      // The bolt is centred on its middle: the threaded shaft runs from its tip up to under the head.
+      const shaft = (b.length + 0.05) * sb, total = shaft + Math.max(0.2, b.width * 0.65) * sb;
+      const tip = -total / 2, under = tip + shaft;
+      if (off < Math.max(hole * 1.3, radius * 1.6, 0.7) && along > tip - 0.3 && along < under + 0.3 && (!best || off < best.off)) {
+        best = { bolt, hollow, line, along, off, half: (info.thick * sh) / 2, tip, under, other };
+      }
+    }
+    if (!best) return false;
+    const { bolt, hollow, line, along, half, tip, under, other } = best;
+    // keep the part on the threaded stretch of the bolt
+    const mid = (tip + under) / 2;
+    const lo = Math.min(tip + half, mid), hi = Math.max(under - half, mid);
+    const slide = THREE.MathUtils.clamp(along, lo, hi);
+    if (obj === bolt) {
+      const turn = new THREE.Quaternion().setFromUnitVectors(line, direction(hollow, [0, 1, 0]).multiplyScalar(Math.sign(line.dot(direction(hollow, [0, 1, 0]))) || 1));
+      obj.quaternion.premultiply(turn);
+      const axis = direction(obj, [0, 1, 0]);
+      const gap = hollow.position.clone().sub(obj.position);
+      obj.position.add(gap.addScaledVector(axis, -gap.dot(axis)));              // axis through the hole
+      obj.position.addScaledVector(axis, hollow.position.clone().sub(obj.position).dot(axis) - slide);
+    } else {
+      const turn = new THREE.Quaternion().setFromUnitVectors(direction(hollow, [0, 1, 0]), line.clone().multiplyScalar(Math.sign(line.dot(direction(hollow, [0, 1, 0]))) || 1));
+      obj.quaternion.premultiply(turn);
+      obj.position.copy(bolt.position).addScaledVector(line, slide);
+    }
+    obj.userData.normal = [0, 1, 0];
+    app.setRotation(obj, obj.quaternion.clone());
+    obj.userData.free = true;
+    app.attach(obj, null);
+    obj.userData.axleOf = other.userData.id;
+    obj.updateMatrixWorld();
+    return true;
+  }
+
   // Parts that were dropped onto a shaft are attached to it.
   function settle(obj) {
     const id = obj.userData.axleOf;
@@ -612,7 +679,7 @@ export function initCombine(app) {
     });
   }
 
-  app.dragHooks.push((obj) => lockGear(obj) || lockShaft(obj));
+  app.dragHooks.push((obj) => lockGear(obj) || lockShaft(obj) || lockBolt(obj));
   app.dropHooks.push(settle);
   $('#attachBtn').addEventListener('click', attachParts);
   $('#detachBtn').addEventListener('click', detachParts);

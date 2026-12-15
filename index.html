@@ -153,6 +153,7 @@
   </script>
   <header id="topbar">
     <div class="logo"><img src="logo.svg" alt=""><span>Tech<b>Sparx</b></span></div>
+    <button class="btn square small-only" id="libToggle" aria-label="Add shapes and models" data-tip="Opens the shapes, parts and models."><i data-icon="plus"></i></button>
     <button class="btn" id="undoBtn" data-tip="Takes back the last thing you did." disabled><i data-icon="undo"></i><span>Undo</span></button>
     <button class="btn" id="redoBtn" data-tip="Brings back what you just undid." disabled><i data-icon="redo"></i><span>Redo</span></button>
     <button class="btn" id="clearBtn" data-tip="Clears everything so you can start a new creation."><i data-icon="reset"></i><span>Start Over</span></button>
@@ -177,6 +178,7 @@
   </header>
   <main>
     <aside id="library">
+      <button class="sheet-grip small-only" id="libGrip" aria-label="Close the library"><i></i></button>
       <div class="search-row">
         <div class="search-box" data-tip="Type a word like car, bed or tree to find things to add.">
           <i data-icon="search"></i>
@@ -292,7 +294,7 @@
               <button class="choice" data-brush="slice" data-tip="Draw a line and the smaller part comes off."><i data-icon="slice"></i>Slice</button>
               <button class="choice" data-brush="slot" data-tip="Draw a line to cut an even gap that glass can fill."><i data-icon="slot"></i>Gap</button>
               <button class="choice" data-brush="window" data-tip="Drag a rectangle on a side to cut a window."><i data-icon="window"></i>Window</button>
-              <button class="choice" data-brush="free" data-tip="Draw any loop around a part to trim it away."><i data-icon="free"></i>Free Trim</button>
+              <button class="choice" data-brush="free" data-tip="Draw any shape, straight or curved, to carve it out of a part."><i data-icon="free"></i>Free Trim</button>
             </div>
           </div>
           <div class="group settings">
@@ -361,6 +363,7 @@
     </div>
 
     <aside id="inspector">
+      <button class="sheet-grip small-only" id="inspGrip" aria-label="Open or close the shape settings"><i></i></button>
       <div id="nothingPicked">
         <i data-icon="cursor"></i>
         <p>Add something, then <b>click it</b> to change its size, angle and color.</p>

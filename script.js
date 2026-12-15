@@ -31,6 +31,7 @@ import { initFriends } from './friends.js';
 import { initProfile } from './profile.js';
 import { initStudio } from './studio.js';
 import { initScapes } from './scapes.js';
+import { initMobile } from './mobile.js';
 import { detailUniform } from './detail.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -1382,6 +1383,8 @@ const isKnife = () => state.tool === 'sculpt' && KNIVES.includes(state.brush);
 
 // Starts whatever a press on the 3D view means. Used by the mouse, touch and hands.
 function press(event) {
+  // A second finger while drawing or dragging turns the view instead (there is no right button on a phone).
+  if (gesture && event.pointerType === 'touch' && !event.isPrimary && gesture.type !== 'view') endGesture({ pointerId: gesture.id }, true);
   if (event.button !== 0 || gesture || state.presenting) return;
   if (state.busy) { event.stopPropagation(); return; }
   if (state.tool === 'rotate' && gizmo.axis && !event.hand) { controls.enabled = false; return; }
@@ -1876,17 +1879,38 @@ function drawKnife(event) {
   const path = gesture.path;
   const last = path[path.length - 1];
   if (state.brush === 'free') {
-    if (Math.hypot(event.clientX - last[0], event.clientY - last[1]) < 6) return;
-    path.push([event.clientX, event.clientY]);
+    // The pen trails a little behind the pointer, so a shaky hand still draws a smooth curve.
+    const follow = event.hand ? 0.22 : 0.5;
+    const points = event.getCoalescedEvents?.().length ? event.getCoalescedEvents() : [event];
+    const pen = gesture.pen ??= [last[0], last[1]];
+    for (const p of points) {
+      pen[0] += (p.clientX - pen[0]) * follow;
+      pen[1] += (p.clientY - pen[1]) * follow;
+      const end = path[path.length - 1];
+      if (Math.hypot(pen[0] - end[0], pen[1] - end[1]) >= 3) path.push([pen[0], pen[1]]);
+    }
   } else {
     path[1] = [event.clientX, event.clientY];
   }
   const rect = stage.getBoundingClientRect();
-  const d = path.map(([x, y], i) => `${i ? 'L' : 'M'}${x - rect.left} ${y - rect.top}`).join(' ');
-  $('#knifePath').setAttribute('d', state.brush === 'free' ? `${d} Z` : d);
+  const d = state.brush === 'free' ? curvePath(path, rect) : path.map(([x, y], i) => `${i ? 'L' : 'M'}${x - rect.left} ${y - rect.top}`).join(' ');
+  $('#knifePath').setAttribute('d', d);
   $('#knifePath').style.strokeWidth = state.brush === 'slot' ? '9' : '2.5';
   $('#knife').hidden = false;
   $('#knife').style.display = 'block';
+}
+
+// A smooth curve through the points (each point is the middle of a curved piece), closed at the end.
+function curvePath(path, rect) {
+  const p = path.map(([x, y]) => [x - rect.left, y - rect.top]);
+  if (p.length < 3) return p.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(' ');
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  let d = `M${mid(p[p.length - 1], p[0]).join(' ')}`;
+  for (let i = 0; i < p.length; i++) {
+    const m = mid(p[i], p[(i + 1) % p.length]);
+    d += ` Q${p[i][0]} ${p[i][1]} ${m[0]} ${m[1]}`;
+  }
+  return `${d} Z`;
 }
 
 function clearKnife() {
@@ -2048,13 +2072,71 @@ function hull(points) {
   return [...half(sorted), ...half([...sorted].reverse())];
 }
 
+// Rounds the drawn loop off and spaces its points evenly, so curves stay curves.
+function smoothLoop(path) {
+  let loop = path.filter((p, i) => !i || Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1]) > 0.5);
+  if (loop.length < 3) return loop;
+  for (let round = 0; round < 2; round++) {
+    const next = [];
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i], b = loop[(i + 1) % loop.length];
+      next.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    loop = next;
+  }
+  let length = 0;
+  for (let i = 0; i < loop.length; i++) length += Math.hypot(loop[(i + 1) % loop.length][0] - loop[i][0], loop[(i + 1) % loop.length][1] - loop[i][1]);
+  const step = Math.max(5, length / 180);
+  const out = [loop[0]];
+  let carried = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length];
+    const seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let at = step - carried;
+    while (at <= seg) { out.push([a[0] + ((b[0] - a[0]) * at) / seg, a[1] + ((b[1] - a[1]) * at) / seg]); at += step; }
+    carried = seg - (at - step);
+  }
+  return out.length >= 3 ? out : loop;
+}
+
+const loopArea = (loop) => Math.abs(loop.reduce((sum, p, i) => { const q = loop[(i + 1) % loop.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+
+// A loop that crosses itself (an overshoot when closing a circle, a figure eight) keeps its biggest clean piece.
+function untangle(loop) {
+  for (let round = 0; round < 6 && crossesItself(loop); round++) {
+    let best = null;
+    const n = loop.length;
+    for (let i = 0; i < n && !best; i++) {
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        const a = loop[i], b = loop[i + 1], c = loop[j], d = loop[(j + 1) % n];
+        const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]];
+        const denom = r[0] * s[1] - r[1] * s[0];
+        if (!denom) continue;
+        const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / denom;
+        const u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / denom;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        const cross = [a[0] + r[0] * t, a[1] + r[1] * t];
+        const inner = [cross, ...loop.slice(i + 1, j + 1)];
+        const outer = [cross, ...loop.slice(j + 1), ...loop.slice(0, i + 1)];
+        best = loopArea(inner) >= loopArea(outer) ? inner : outer;
+        break;
+      }
+    }
+    if (!best || best.length < 3) break;
+    loop = best;
+  }
+  return loop;
+}
+
 // Free cut: everything inside the drawn loop is removed, straight through.
 function freeCut(path) {
-  let loop = path.length > 80 ? path.filter((_, i) => i % Math.ceil(path.length / 80) === 0) : path;
+  let loop = smoothLoop(path);
   if (loop.length < 3) {
     toast('Draw a loop around the part to remove.');
     return;
   }
+  if (crossesItself(loop)) loop = untangle(loop);
   if (crossesItself(loop)) loop = hull(loop);
   const xs = loop.map((p) => p[0]), ys = loop.map((p) => p[1]);
   const samples = [];
@@ -2881,7 +2963,7 @@ const HINTS = {
   slice: 'Draw a line across a shape. The smaller part comes off. Right-drag to look around.',
   slot: 'Draw a line across a shape to cut an even gap. Right-drag to look around.',
   window: 'Drag on a side of a shape to cut a window. Drag empty space to look around.',
-  free: 'Draw a loop around the part to remove. Right-drag to look around.',
+  free: 'Draw any shape, even curves, around the part to carve it away. Right-drag (or two fingers) to look around.',
 };
 
 let toastTimer = null;
@@ -3217,6 +3299,7 @@ initAccounts(app);
 initCollab(app);
 initFriends(app);
 initProfile(app);
+initMobile(app);
 rememberToolDefaults();
 resize();
 const clock = new THREE.Clock();

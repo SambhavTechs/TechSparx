@@ -438,15 +438,52 @@ a { color: var(--cyan); }
   aside { padding: 11px; }
   .search-row { top: -11px; margin: -11px -11px 0; padding: 11px 11px 9px; }
 }
-@media (max-width: 760px) {
-  html, body { overflow: auto; }
-  #topbar { flex-wrap: wrap; }
-  main { display: flex; flex-direction: column; }
-  #stage { height: 75vh; flex: none; order: -1; }
-  aside { overflow: visible; border: 0; }
+.small-only { display: none !important; }
+.sheet-grip i { display: block; width: 44px; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--muted); opacity: .6; }
+
+/* ---------- Phones and small tablets ---------- */
+@media (max-width: 820px) {
+  html, body { height: calc(var(--vh, 1vh) * 100); overflow: hidden; }
+  .small-only { display: inline-flex !important; }
+  #topbar { flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 6px 8px; scrollbar-width: none; }
+  #topbar::-webkit-scrollbar { display: none; }
+  #topbar > *, #topbar .btn { flex: none; }
+  #topbar .btn span, .logo span, .spacer { display: none !important; }
+  #topbar .btn { min-width: 40px; min-height: 40px; justify-content: center; }
+  .logo { margin-right: 4px; }
+  main { display: block; position: relative; }
+  #stage { height: 100%; }
+
+  #library, #inspector { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; width: auto; border: 1px solid var(--line); border-radius: 16px 16px 0 0; background: var(--panel); box-shadow: 0 -10px 30px rgba(0, 0, 0, .45); overflow-y: auto; overscroll-behavior: contain; transition: transform .25s ease; }
+  #library { z-index: 32; height: min(68dvh, 560px); transform: translateY(110%); }
+  body.sheet-library #library { transform: none; }
+  #inspector { max-height: min(62dvh, 520px); transform: translateY(calc(100% - 58px)); }
+  body.sheet-inspector #inspector { transform: none; }
+  #inspector:not(:has(#picked:not([hidden]))) { display: none; }
+  .sheet-grip { position: sticky; top: 0; z-index: 3; width: 100%; padding: 12px 0 10px; background: var(--panel); border: 0; cursor: pointer; }
+
+  #tools { top: 8px; left: 8px; right: 8px; transform: none; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; max-width: none; }
+  #tools::-webkit-scrollbar { display: none; }
+  .tool, .action { flex: none; min-width: 52px; min-height: 44px; }
+  #viewButtons { top: 84px; right: 8px; }
+  #toolOptions { bottom: 8px; max-width: calc(100% - 16px); max-height: 40dvh; overflow: auto; }
+  body:has(#picked:not([hidden])) #toolOptions { bottom: 70px; }
+  #motionPanel, #circuitPanel { left: 8px; right: 8px; width: auto; bottom: 8px; max-height: 42dvh; overflow: auto; }
+  #handPanel { transform: scale(.8); transform-origin: top left; }
+  #chatPanel { left: 8px; right: 8px; bottom: 8px; width: auto; height: min(72dvh, 560px); max-height: none; }
+  .glass-drawer { left: 8px; right: 8px; width: auto; top: 56px; bottom: 8px; }
+  .overlay { padding: 8px; }
+  .card { padding: 18px; max-height: calc(var(--vh, 1vh) * 100 - 16px); }
+  .profile-scroll { max-height: calc(var(--vh, 1vh) * 100 - 18px); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  .achievement { width: calc(100vw - 16px); top: 56px; }
   .tips { grid-template-columns: 1fr; }
 }
-
+@media (hover: none) { #tooltip { display: none !important; } }
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px; }
+  button, .btn, .tool, .item { touch-action: manipulation; }
+  input[type=range] { height: 28px; }
+}
 
 /* ============================================================ circuits */
 
