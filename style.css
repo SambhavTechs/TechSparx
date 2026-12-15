@@ -851,3 +851,9 @@ button { transition: transform .12s ease, background-color .15s, border-color .1
 .tour-dots i.on { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
 .tour-skip { background: transparent; border-color: transparent; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .tour-hole, .tour-arrow, .tour-card { transition: none; } }
+
+/* Profile: one scroller only (the page and the card never scroll), sized to what is really visible */
+#profilePanel { overflow: hidden; overscroll-behavior: none; }
+.card.profile-card { display: flex; flex-direction: column; max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow: hidden; }
+.card.profile-card .profile-scroll { flex: 1 1 auto; min-height: 0; max-height: none; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+.card.profile-card .profile-scroll::after { content: ''; display: block; height: calc(28px + env(safe-area-inset-bottom, 0px)); }
