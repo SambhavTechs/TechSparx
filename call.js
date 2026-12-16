@@ -25,35 +25,44 @@ const CSS = `
 #voiceNotice { margin: 0; font-size: 11.5px; color: var(--muted); }
 #chatBtn.in-call { box-shadow: 0 0 0 2px #23a559, 0 0 12px rgba(35, 165, 89, .6); }
 
-.vc-intro { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; overflow: hidden; }
-.vc-strip { position: absolute; left: -6%; right: -6%; top: 50%; height: clamp(120px, 24vh, 230px); transform: translateY(-50%); }
-/* The blur and what is drawn on it are clipped separately: a clip-path on a shared parent
-   would stop backdrop-filter from seeing the scene behind. */
-.vc-glass, .vc-cut { position: absolute; inset: 0; animation: vc-wipe 2150ms cubic-bezier(.7, 0, .2, 1) both; }
-.vc-glass { top: 14%; bottom: 14%; -webkit-backdrop-filter: blur(4px) saturate(1.4); backdrop-filter: blur(4px) saturate(1.4); }
-.vc-ink { position: absolute; inset: 14% 0; overflow: hidden;
-  background: linear-gradient(100deg, rgba(212, 255, 0, .58), rgba(57, 255, 20, .66));
-  box-shadow: inset 0 1px 0 rgba(244, 255, 190, .9), inset 0 -1px 0 rgba(244, 255, 190, .9), inset 0 0 18px rgba(234, 255, 112, .45); }
-/* the same diagonal light as the film on the boot screen, in volt */
-.vc-ink::after { content: ''; position: absolute; inset: 0;
-  background: linear-gradient(105deg, transparent 30%, rgba(57, 255, 20, .2) 40%, rgba(250, 255, 215, .8) 49%, rgba(212, 255, 0, .5) 54%, rgba(57, 255, 20, .18) 60%, transparent 70%);
-  animation: vc-sheen 2150ms cubic-bezier(.5, 0, .25, 1) both; will-change: transform; }
-@keyframes vc-sheen { 0% { transform: translate3d(-110%, 0, 0); } 55%, 100% { transform: translate3d(110%, 0, 0); } }
-.vc-grain { position: absolute; inset: 14% 0; opacity: .06;
-  background: repeating-linear-gradient(to bottom, transparent 0 2px, #000 2px 3px); }
-.vc-title { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: clamp(2px, 1vw, 18px);
-  padding: 0 7%; white-space: nowrap; font-family: 'Bahnschrift Condensed', 'Roboto Condensed', 'Arial Narrow', Impact, sans-serif;
+/* The intro is the film from the TechSparx boot screen, in neon green. */
+@property --vc-wrap { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.vc-intro { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; overflow: hidden; animation: vc-out 2900ms ease both; }
+@keyframes vc-out { 0% { opacity: 0; } 9%, 76% { opacity: 1; } 100% { opacity: 0; } }
+.vc-wrap { position: absolute; inset: 0; --vc-wrap: 0deg;
+  -webkit-mask: conic-gradient(from 180deg, #000 var(--vc-wrap), transparent calc(var(--vc-wrap) + 80deg)), conic-gradient(from 180deg, transparent calc(280deg - var(--vc-wrap)), #000 calc(360deg - var(--vc-wrap)));
+  mask: conic-gradient(from 180deg, #000 var(--vc-wrap), transparent calc(var(--vc-wrap) + 80deg)), conic-gradient(from 180deg, transparent calc(280deg - var(--vc-wrap)), #000 calc(360deg - var(--vc-wrap)));
+  animation: vc-wrap 1.1s cubic-bezier(.3, .1, .2, 1) .05s forwards; }
+.vc-wrap.open { -webkit-mask: none; mask: none; }
+@keyframes vc-wrap { to { --vc-wrap: 200deg; } }
+.vc-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; will-change: opacity; }
+.vc-wrap canvas + canvas { opacity: 0; animation: vc-shift 1.3s ease-in-out infinite alternate; }
+@keyframes vc-shift { to { opacity: 1; } }
+.vc-pane { position: fixed; overflow: hidden; mix-blend-mode: screen; opacity: 0; contain: paint; }
+.vc-pane::after { content: ''; position: absolute; inset: 0; border: 1px solid rgba(234, 255, 170, .85); border-radius: inherit;
+  box-shadow: inset 0 0 14px rgba(57, 255, 20, .45), inset 0 0 2px rgba(212, 255, 0, .9); }
+.vc-band { position: absolute; top: 0; bottom: 0; left: 0; width: 190px; will-change: transform;
+  background: linear-gradient(90deg, transparent, rgba(57, 255, 20, .22) 22%, rgba(57, 255, 20, .5) 38%, rgba(244, 255, 200, .92) 50%, rgba(212, 255, 0, .5) 62%, transparent); }
+
+.vc-title { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: clamp(2px, 1vw, 18px);
+  padding: 0 6%; white-space: nowrap; font-family: 'Bahnschrift Condensed', 'Roboto Condensed', 'Arial Narrow', Impact, sans-serif;
   font-stretch: condensed; font-weight: 900; font-style: italic; text-transform: uppercase;
-  animation: vc-title 2150ms cubic-bezier(.16, 1, .3, 1) both; }
-.vc-voice { justify-self: end; font-size: clamp(26px, 7.2vw, 124px); line-height: .9; letter-spacing: -.015em; color: #060900;
-  text-shadow: -3px 0 rgba(0, 240, 255, .6), 3px 0 rgba(255, 43, 214, .5), 0 0 26px rgba(234, 255, 112, .9); }
-.vc-prism { display: block; width: clamp(64px, 25vh, 240px); max-width: 24vw; aspect-ratio: 1; margin: -3vh 0; }
+  animation: vc-title 2900ms cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes vc-title {
+  0%, 6% { opacity: 0; translate: -5% 0; }
+  20%    { opacity: 1; translate: 0 0; }
+  72%    { opacity: 1; translate: 1% 0; }
+  88%, 100% { opacity: 0; translate: 6% 0; }
+}
+.vc-voice { justify-self: end; font-size: clamp(26px, 7.2vw, 124px); line-height: .9; letter-spacing: -.015em; color: #f2ffd0;
+  text-shadow: 0 0 10px #d4ff00, 0 0 28px #39ff14, 0 0 60px rgba(57, 255, 20, .7), 0 2px 10px rgba(0, 0, 0, .6); }
+.vc-prism { display: block; width: clamp(64px, 25vh, 240px); max-width: 24vw; aspect-ratio: 1; }
 .vc-badge { justify-self: start; position: relative; overflow: hidden; padding: .34em .62em .3em .5em;
   font-size: clamp(15px, 4vw, 70px); line-height: 1; letter-spacing: .08em;
-  background: linear-gradient(100deg, rgba(2, 10, 6, .78), rgba(6, 26, 12, .58));
+  background: linear-gradient(100deg, rgba(2, 10, 6, .72), rgba(6, 26, 12, .5));
   clip-path: polygon(7% 0, 100% 0, 100% 72%, 93% 100%, 0 100%, 0 28%);
-  box-shadow: inset 0 0 0 1px rgba(234, 255, 112, .55), inset 0 0 26px rgba(57, 255, 20, .35);
-  animation: vc-holo 2150ms linear both; }
+  box-shadow: inset 0 0 0 1px rgba(234, 255, 112, .55), inset 0 0 26px rgba(57, 255, 20, .35); }
 .vc-badge span { color: rgba(212, 255, 0, .07); -webkit-text-stroke: max(1px, .022em) #eaff70;
   filter: drop-shadow(0 0 5px #d4ff00) drop-shadow(0 0 14px #39ff14); }
 .vc-badge::before { content: ''; position: absolute; inset: 0; opacity: .5;
@@ -63,29 +72,12 @@ const CSS = `
     repeating-linear-gradient(to bottom, transparent 0 3px, rgba(212, 255, 0, .13) 3px 4px); }
 .vc-badge::after { content: ''; position: absolute; top: -20%; bottom: -20%; left: 0; width: 28%;
   background: linear-gradient(90deg, transparent, rgba(234, 255, 112, .38), transparent);
-  animation: vc-scan 1100ms 380ms ease-in-out 2 both; }
+  animation: vc-scan 1100ms 500ms ease-in-out 2 both; }
 @keyframes vc-scan { from { transform: translateX(-130%) skewX(-18deg); } to { transform: translateX(470%) skewX(-18deg); } }
-@keyframes vc-holo {
-  0%, 11% { opacity: 0; } 12% { opacity: .9; } 13.5% { opacity: .15; } 15% { opacity: 1; } 16.5% { opacity: .45; } 18%, 100% { opacity: 1; }
-}
-/* 0.3s in from the left, 1.5s held in the middle, 0.35s out to the right */
-@keyframes vc-wipe {
-  0%     { clip-path: polygon(-20% 0, -5% 0, -20% 100%, -20% 100%); }
-  14%    { clip-path: polygon(-20% 0, 115% 0, 100% 100%, -20% 100%); }
-  83.7%  { clip-path: polygon(-20% 0, 115% 0, 100% 100%, -20% 100%); }
-  100%   { clip-path: polygon(115% 0, 115% 0, 100% 100%, 100% 100%); }
-}
-@keyframes vc-title {
-  0%, 4%  { opacity: 0; transform: translateX(-18%) skewX(-14deg) scaleX(1.25); }
-  15%     { opacity: 1; transform: translateX(0) skewX(0) scaleX(1); }
-  83.7%   { opacity: 1; transform: translateX(2.5%); }
-  100%    { opacity: 1; transform: translateX(14%) skewX(-10deg); }
-}
 @media (prefers-reduced-motion: reduce) {
-  .vc-glass, .vc-cut, .vc-title { animation: vc-fade 2150ms ease both; }
-  .vc-ink::after, .vc-badge, .vc-badge::after { animation: none; }
-  .vc-ink::after { display: none; }
-  @keyframes vc-fade { 0%, 100% { opacity: 0; } 14%, 84% { opacity: 1; } }
+  .vc-wrap { -webkit-mask: none; mask: none; animation: none; }
+  .vc-wrap canvas + canvas, .vc-badge::after { animation: none; }
+  .vc-title { animation: none; }
 }
 `;
 
@@ -181,23 +173,86 @@ function prism(canvas) {
   frame(start);
 }
 
+// Paints the light around the edges of the screen once, the same way the boot screen does:
+// a wide glow, denser light near the edge and a bright ribbon on it, in two shifted colorings.
+function paintFilm(canvases) {
+  const w = Math.max(innerWidth, 1), h = Math.max(innerHeight, 1);
+  const mask = document.createElement('canvas');
+  mask.width = w; mask.height = h;
+  const m = mask.getContext('2d');
+  if (!m || !m.createConicGradient) return;
+  const frame = (feather, strength) => {
+    m.globalAlpha = strength;
+    for (const [dx, dy] of [[w, 0], [0, h]]) {
+      const f = Math.min(feather / (dx || dy), 0.45);
+      const g = m.createLinearGradient(0, 0, dx, dy);
+      for (let k = 0; k <= 10; k++) {
+        const s = k / 10, a = Math.exp(-2.6 * s * s) * Math.pow(1 - s, 0.7);
+        g.addColorStop(f * s, `rgba(0,0,0,${a.toFixed(3)})`);
+        g.addColorStop(1 - f * s, `rgba(0,0,0,${a.toFixed(3)})`);
+      }
+      m.fillStyle = g;
+      m.fillRect(0, 0, w, h);
+    }
+  };
+  frame(210, 0.85);
+  frame(56, 0.9);
+  frame(16, 1);
+  const colors = ['#39ff14', '#d4ff00', '#00ff85', '#eaffb0', '#39ff14', '#d4ff00', '#00ff85', '#eaffb0', '#39ff14'];
+  const stops = [0, 0.14, 0.27, 0.36, 0.48, 0.61, 0.73, 0.84, 1];
+  [0, 65].forEach((phase, i) => {
+    const c = canvases[i];
+    c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    const g = x.createConicGradient((phase - 90) * Math.PI / 180, w / 2, h / 2);
+    colors.forEach((color, k) => g.addColorStop(stops[k], color));
+    x.fillStyle = g;
+    x.fillRect(0, 0, w, h);
+    x.globalCompositeOperation = 'destination-in';
+    x.drawImage(mask, 0, 0);
+  });
+}
+
+// A slanted light sweeping left to right across each panel, its edge lighting up.
+function sweepPanels(layer) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const sel of ['#topbar', '#library', '#tools', '#viewButtons', '#inspector', '#chatPanel']) {
+    const el = document.querySelector(sel);
+    if (!el || !el.offsetWidth || !el.animate) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) continue;
+    const delay = 120 + Math.round(520 * (r.left + r.top * 0.8) / Math.max(innerWidth, 1));
+    const pane = document.createElement('div');
+    pane.className = 'vc-pane';
+    pane.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;border-radius:${getComputedStyle(el).borderRadius}`;
+    const band = document.createElement('i');
+    band.className = 'vc-band';
+    pane.append(band);
+    layer.append(pane);
+    const time = 700 + Math.min(r.width, 1400) * 0.35;
+    pane.animate([{ opacity: 0 }, { opacity: 1, offset: 0.18 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }],
+      { duration: time, delay, easing: 'ease-out', fill: 'both' });
+    const lean = Math.tan(18 * Math.PI / 180) * r.height / 2;
+    band.animate([{ transform: `translate3d(${-(200 + lean)}px, 0, 0) skewX(-18deg)` }, { transform: `translate3d(${r.width + lean + 10}px, 0, 0) skewX(-18deg)` }],
+      { duration: time * 0.85, delay: delay + 40, easing: 'cubic-bezier(.45, 0, .2, 1)', fill: 'both' });
+  }
+}
+
 function intro() {
   document.querySelector('.vc-intro')?.remove();
   const el = document.createElement('div');
   el.className = 'vc-intro';
   el.setAttribute('aria-hidden', 'true');
   el.innerHTML = `
-    <div class="vc-strip">
-      <div class="vc-glass"></div>
-      <div class="vc-cut">
-      <div class="vc-ink"></div>
-      <div class="vc-grain"></div>
-      <div class="vc-title"><span class="vc-voice">Voice</span><canvas class="vc-prism"></canvas><div class="vc-badge"><span>Activated</span></div></div>
-      </div>
-    </div>`;
+    <div class="vc-wrap"><canvas></canvas><canvas></canvas></div>
+    <div class="vc-title"><span class="vc-voice">Voice</span><canvas class="vc-prism"></canvas><div class="vc-badge"><span>Activated</span></div></div>`;
+  const wrap = el.querySelector('.vc-wrap');
+  paintFilm(wrap.querySelectorAll('canvas'));
+  wrap.addEventListener('animationend', (e) => { if (e.animationName === 'vc-wrap') wrap.classList.add('open'); });
   document.body.append(el);
+  sweepPanels(el);
   prism(el.querySelector('.vc-prism'));
-  setTimeout(() => el.remove(), 2150);
+  setTimeout(() => el.remove(), 2900);
 }
 
 export function initCall(app, links) {
