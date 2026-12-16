@@ -270,14 +270,41 @@ export function initCall(app, links) {
 
   const signal = (where, d) => links.send(where, { t: 'rtc', d });
   const myName = () => app.cloud.user()?.display ?? 'Someone';
-  // Which profile photo is mine, sent along with my name. Only these three values are
-  // taken from other people, and the picture's address is always built here.
+  // Profile photos are looked up on the server by name, so they show whatever version the
+  // other person's page is running; one sent with their introduction fills in until then.
+  // The picture's address is always built here, from these three checked values.
   const cleanPhoto = (p) => (p && /^[0-9a-f]{32}$/.test(p.uid) && Number.isSafeInteger(p.av) && p.av > 0
     ? { uid: p.uid, av: p.av, crop: /^[\d.,-]{0,100}$/.test(p.crop ?? '') ? String(p.crop ?? '') : '' } : null);
+  const found = new Map();   // lower-case name -> photo, or null for someone without one
+  const asking = new Set();
+  let mine = null;           // my photo as the server last told it
   const myPhoto = () => {
     const me = app.cloud.profile?.();
-    return cleanPhoto({ uid: me?.uid, av: me?.avatarV, crop: me?.avatarCrop });
+    return cleanPhoto({ uid: me?.uid, av: me?.avatarV, crop: me?.avatarCrop }) ?? mine;
   };
+  async function findMine() {
+    try {
+      const me = await app.cloud.call('me');
+      mine = cleanPhoto({ uid: me.uid, av: me.avatarV, crop: me.avatarCrop });
+      draw();
+    } catch (error) {
+      console.warn('Could not load your photo for the call', error);
+    }
+  }
+  function photoOf(p) {
+    const key = String(p.name).toLowerCase();
+    if (!found.has(key) && !asking.has(key)) {
+      asking.add(key);
+      app.cloud.call('friendsearch', { q: key }).then((r) => {
+        const who = r.users?.find((u) => String(u.name).toLowerCase() === key);
+        found.set(key, who ? cleanPhoto({ uid: who.uid, av: who.avatarV, crop: who.avatarCrop }) : null);
+      }).catch((error) => {
+        console.warn('Could not load a photo for the call', error);
+        found.set(key, null);
+      }).finally(() => { asking.delete(key); draw(); });
+    }
+    return found.get(key) ?? p.photo;
+  }
 
   function meter(stream) {
     const ctx = audioContext();
@@ -415,6 +442,9 @@ export function initCall(app, links) {
       self: { meter: meter(stream), speaking: false }, timer: setInterval(listen, 100),
     };
     signal(where, { kind: 'join', from: call.id, name: myName(), photo: myPhoto() });
+    found.clear();           // photos may have changed since the last call
+    mine = null;
+    findMine();
     draw();
   }
 
@@ -467,7 +497,7 @@ export function initCall(app, links) {
     $('#voiceNotice').textContent = notice;
     $('#chatBtn').classList.toggle('in-call', !!call);
     if (!call) return;
-    $('#voiceFaces').replaceChildren(face('You', call.muted, myPhoto()), ...[...call.peers.values()].map((p) => face(p.name, p.muted, p.photo)));
+    $('#voiceFaces').replaceChildren(face('You', call.muted, myPhoto()), ...[...call.peers.values()].map((p) => face(p.name, p.muted, photoOf(p))));
     $('#voiceMute').classList.toggle('on', call.muted);
     $('#voiceMute span').textContent = call.muted ? 'Unmute' : 'Mute';
     $('#voiceDeafen').classList.toggle('on', call.deaf);
