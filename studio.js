@@ -33,13 +33,22 @@ export function initStudio(app) {
   ao.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.6, thickness: 1.4, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   // Helpers (the turn gizmo, cut previews, see-through shapes) do not darken what is behind them.
+  // The pass only puts back what is in the scene, so overlays that are not in it yet (a
+  // scape being built in the background) are put back here, or they would stay hidden.
   const showForAO = ao.overrideVisibility.bind(ao);
+  const restoreAfterAO = ao.restoreVisibility.bind(ao);
+  const hiddenForAO = [];
   ao.overrideVisibility = () => {
     showForAO();
-    for (const o of app.overlays) o.visible = false;
+    for (const o of app.overlays) if (o.visible) { o.visible = false; hiddenForAO.push(o); }
     scene.traverse((o) => {
       if (o.isMesh && o.material && (o.material.transparent && o.material.opacity < 0.9 || o.material.depthTest === false)) o.visible = false;
     });
+  };
+  ao.restoreVisibility = () => {
+    restoreAfterAO();
+    for (const o of hiddenForAO) o.visible = true;
+    hiddenForAO.length = 0;
   };
   composer.addPass(ao);
 

@@ -1801,7 +1801,7 @@ async function working(label, job) {
   $('#busy').hidden = false;
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
   try {
-    job();
+    await job();          // a job may be async (scapes build in the background)
   } catch (error) {
     console.error(error);
     toast('That cut was too tricky. Try a slightly different one.');

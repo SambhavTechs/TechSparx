@@ -83,7 +83,8 @@ export function initScapes(app) {
     // forget its glass, light shafts and sky in the ambient-occlusion skip list
     for (let i = app.overlays.length - 1; i >= 0; i--) { let o = app.overlays[i]; while (o && o !== s.group) o = o.parent; if (o) app.overlays.splice(i, 1); }
     const seen = new Set();
-    const dropTexture = (t) => { if (t?.isTexture && !seen.has(t)) { seen.add(t); t.dispose(); } };
+    // textures marked keep (the cloud noise) are shared by every scape
+    const dropTexture = (t) => { if (t?.isTexture && !t.userData?.keep && !seen.has(t)) { seen.add(t); t.dispose(); } };
     s.group.traverse((o) => {
       o.geometry?.dispose();
       if (o.isInstancedMesh) o.dispose();
@@ -96,6 +97,7 @@ export function initScapes(app) {
       if (o.isLight) o.dispose?.();
     });
     s.env?.dispose();
+    s.rig?.dispose();
   }
 
   // Fetches the scape code. The server refuses anyone who is not a beta tester or admin.
@@ -107,23 +109,53 @@ export function initScapes(app) {
     return pack;
   }
 
-  function build(spec) {
+  // Newer scapes build in the background (Web Workers in the pack) and bring their own
+  // sky (config.rig): a volumetric sky that redraws itself and its reflections. Older ones
+  // build at once and get the painted dome below.
+  async function build(spec) {
     const group = new THREE.Group();
     group.name = `scape:${spec.id}`;
     let ground = null;
     const ctx = {
-      time, renderer,
+      time, renderer, camera, graphics: app.graphics,
       add(o) { o.raycast = () => {}; group.add(o); if (pack.seeThrough(o)) app.overlays.push(o); return o; },     // never picked or clicked
       ground(mesh) { ground = mesh; ctx.add(mesh); return mesh; },
       groundAt: (x, z) => (ground?.userData.heightAt(x, z) ?? 0) + pack.GROUND_Y,
     };
-    const config = pack.builders[spec.id](ctx);
-    const dome = pack.skyDome({ ...config.sky, sunDir: config.sun.dir });
-    dome.raycast = () => {};
-    app.overlays.push(dome);
-    group.add(dome);
-    const env = pack.envFromSky(renderer, dome, config.envExtras ?? []);
-    return { id: spec.id, group, config, env };
+    const config = await pack.builders[spec.id](ctx);
+    const rig = config.rig ?? null;
+    let env = null;
+    if (rig) ctx.add(rig.object);
+    else {
+      const dome = pack.skyDome({ ...config.sky, sunDir: config.sun.dir });
+      dome.raycast = () => {};
+      app.overlays.push(dome);
+      group.add(dome);
+      env = pack.envFromSky(renderer, dome, config.envExtras ?? []);
+    }
+    return { id: spec.id, group, config, env, rig };
+  }
+
+  // Get the graphics card to prepare the new scape's shaders in the background, with the
+  // fog and reflections it will have, so showing it does not freeze a frame. The view is
+  // drawn into an off-screen picture first (studio.js), so they are prepared for one too:
+  // otherwise they would be made for the screen and made again when first drawn.
+  const offscreen = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  async function prepare(s) {
+    const c = s.config;
+    const before = { fog: scene.fog, environment: scene.environment, target: renderer.getRenderTarget() };
+    scene.fog = c.fog ? new THREE.FogExp2(c.fog.color, c.fog.density * FOG) : null;
+    scene.environment = s.rig ? s.rig.envTexture : s.env.texture;
+    let ready;
+    try {
+      renderer.setRenderTarget(offscreen);
+      ready = Promise.all([renderer.compileAsync(s.group, camera, scene), renderer.compileAsync(app.world ?? scene, camera, scene)]);
+    } finally {
+      renderer.setRenderTarget(before.target);
+      scene.fog = before.fog;
+      scene.environment = before.environment;
+    }
+    await ready;
   }
 
   // Scapes are for beta testers and admins for now; everyone else keeps the studio.
@@ -149,25 +181,29 @@ export function initScapes(app) {
       }
       if (wanted !== id || !allowed()) return;          // something else was picked meanwhile
     }
-    const job = () => {
-      if (current) dispose(current);
-      current = null;
+    // The new scape is built while the old one stays on screen, then they swap in one frame.
+    const job = async () => {
+      let next = null;
       if (spec.build) {
         try {
-          current = build(spec);
-          scene.add(current.group);
+          next = await build(spec);
+          await prepare(next);
         } catch (error) {
           console.error(error);
+          if (next) dispose(next);
           app.toast(`Sorry, ${spec.name} could not be built here.`);
-          apply(); markChosen();
           return;
         }
+        if (wanted !== id) { dispose(next); return; }      // something else was picked meanwhile
       }
+      if (current) dispose(current);
+      current = next;
+      if (current) scene.add(current.group);
       apply(true);
       markChosen();
       app.toast(spec.build ? `${spec.name}: your models stay where they are` : 'Back to the studio');
     };
-    if (spec.build) app.working(`Building ${spec.name}`, job); else job();
+    if (spec.build) await app.working(`Building ${spec.name}`, job); else await job();
   }
   const state = { get busy() { return !!document.querySelector('#busy:not([hidden])'); } };
 
@@ -201,7 +237,7 @@ export function initScapes(app) {
     fill.color.set(c.fill.sky); fill.groundColor.set(c.fill.ground); fill.intensity = c.fill.intensity;
     rim.visible = !!c.rim;
     if (c.rim) { rim.color.set(c.rim.color); rim.intensity = c.rim.intensity; }
-    scene.environment = s.env.texture;
+    scene.environment = s.rig ? s.rig.envTexture : s.env.texture;
     scene.environmentIntensity = c.env;
     renderer.toneMappingExposure = c.exposure;
     if (c.fog) {
@@ -215,6 +251,8 @@ export function initScapes(app) {
     time.value += Math.min(dt ?? 0.016, 0.1);
     if (!current && !app.sunDir) return;
     apply();
+    // the volumetric sky: its low-resolution pass and, now and then, its reflections
+    if (current?.rig && current.group.visible && !document.hidden) current.rig.update(Math.min(dt ?? 0.016, 0.1), camera);
     // particles keep the same size on screen whatever the window size
     const scale = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
     current?.group.traverse((o) => {
