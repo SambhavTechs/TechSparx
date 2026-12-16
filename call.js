@@ -39,12 +39,33 @@ const CSS = `
 .vc-ink b:nth-child(3) { background: linear-gradient(100deg, rgba(212, 255, 0, .58), rgba(57, 255, 20, .66)); box-shadow: 0 0 50px rgba(212, 255, 0, .5); }
 .vc-grain { position: absolute; inset: 18% 0; opacity: .22; mix-blend-mode: multiply;
   background: repeating-linear-gradient(to bottom, transparent 0 2px, #000 2px 3px); animation: vc-grain 120ms steps(2) infinite; }
-.vc-title { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: .28em; white-space: nowrap;
-  font-family: 'Bahnschrift Condensed', 'Roboto Condensed', 'Arial Narrow', Impact, sans-serif; font-stretch: condensed;
-  font-size: clamp(30px, 6.4vw, 104px); font-weight: 900; font-style: italic; letter-spacing: -.01em; text-transform: uppercase; color: #060800;
-  text-shadow: -2px 0 rgba(0, 240, 255, .55), 2px 0 rgba(255, 43, 214, .5);
+.vc-title { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: clamp(2px, 1vw, 18px);
+  padding: 0 7%; white-space: nowrap; font-family: 'Bahnschrift Condensed', 'Roboto Condensed', 'Arial Narrow', Impact, sans-serif;
+  font-stretch: condensed; font-weight: 900; font-style: italic; text-transform: uppercase;
   animation: vc-title 2150ms cubic-bezier(.16, 1, .3, 1) both; }
-.vc-title em { font-style: italic; opacity: .55; }
+.vc-voice { justify-self: end; font-size: clamp(26px, 7.2vw, 124px); line-height: .9; letter-spacing: -.015em; color: #060900;
+  text-shadow: -3px 0 rgba(0, 240, 255, .6), 3px 0 rgba(255, 43, 214, .5), 0 0 26px rgba(234, 255, 112, .9); }
+.vc-prism { display: block; width: clamp(64px, 25vh, 240px); max-width: 24vw; aspect-ratio: 1; margin: -3vh 0; }
+.vc-badge { justify-self: start; position: relative; overflow: hidden; padding: .34em .62em .3em .5em;
+  font-size: clamp(15px, 4vw, 70px); line-height: 1; letter-spacing: .08em;
+  background: linear-gradient(100deg, rgba(2, 10, 6, .78), rgba(6, 26, 12, .58));
+  clip-path: polygon(7% 0, 100% 0, 100% 72%, 93% 100%, 0 100%, 0 28%);
+  box-shadow: inset 0 0 0 1px rgba(234, 255, 112, .55), inset 0 0 26px rgba(57, 255, 20, .35);
+  animation: vc-holo 2150ms linear both; }
+.vc-badge span { color: rgba(212, 255, 0, .07); -webkit-text-stroke: max(1px, .022em) #eaff70;
+  filter: drop-shadow(0 0 5px #d4ff00) drop-shadow(0 0 14px #39ff14); }
+.vc-badge::before { content: ''; position: absolute; inset: 0; opacity: .5;
+  background:
+    linear-gradient(#eaff70 0 0) left 8% top 12% / 18% 2px no-repeat,
+    linear-gradient(#eaff70 0 0) right 8% bottom 12% / 30% 2px no-repeat,
+    repeating-linear-gradient(to bottom, transparent 0 3px, rgba(212, 255, 0, .13) 3px 4px); }
+.vc-badge::after { content: ''; position: absolute; top: -20%; bottom: -20%; left: 0; width: 28%;
+  background: linear-gradient(90deg, transparent, rgba(234, 255, 112, .38), transparent);
+  animation: vc-scan 1100ms 380ms ease-in-out 2 both; }
+@keyframes vc-scan { from { transform: translateX(-130%) skewX(-18deg); } to { transform: translateX(470%) skewX(-18deg); } }
+@keyframes vc-holo {
+  0%, 11% { opacity: 0; } 12% { opacity: .9; } 13.5% { opacity: .15; } 15% { opacity: 1; } 16.5% { opacity: .45; } 18%, 100% { opacity: 1; }
+}
 /* 0.3s in from the left, 1.5s held in the middle, 0.35s out to the right */
 @keyframes vc-wipe {
   0%     { clip-path: polygon(0 48%, 0 48%, 0 52%, 0 52%); }
@@ -63,7 +84,7 @@ const CSS = `
 @media (prefers-reduced-motion: reduce) {
   .vc-ink { filter: none; }
   .vc-glass, .vc-cut, .vc-title { animation: vc-fade 2150ms ease both; }
-  .vc-grain { animation: none; }
+  .vc-grain, .vc-badge, .vc-badge::after { animation: none; }
   @keyframes vc-fade { 0%, 100% { opacity: 0; } 14%, 84% { opacity: 1; } }
 }
 `;
@@ -104,6 +125,62 @@ function sting() {
   setTimeout(() => out.disconnect(), 1100);
 }
 
+// A glass triangular prism in neon, turning in 3D: six corners, five faces, drawn back to front.
+function prism(canvas) {
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  const size = Math.round((canvas.clientWidth || 200) * Math.min(window.devicePixelRatio || 1, 2));
+  canvas.width = canvas.height = size;
+  const corners = [];
+  for (const z of [-0.78, 0.78]) {
+    for (let i = 0; i < 3; i++) {
+      const a = -Math.PI / 2 + i * 2 * Math.PI / 3;
+      corners.push([Math.cos(a) * 0.82, Math.sin(a) * 0.82, z]);
+    }
+  }
+  const faces = [[0, 1, 2], [3, 5, 4], [0, 3, 4, 1], [1, 4, 5, 2], [2, 5, 3, 0]];
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const start = performance.now();
+  function frame(now) {
+    if (!canvas.isConnected) return;
+    const s = still ? 0.6 : (now - start) / 1000;
+    // spins up fast, then eases into a steady turn
+    const yaw = 0.7 + s * 1.5 + 2.6 * (1 - Math.exp(-s * 3));
+    const pitch = -0.42 + Math.sin(s * 1.7) * 0.1;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const pts = corners.map(([x, y, z]) => {
+      const x1 = x * cy + z * sy, z1 = z * cy - x * sy;
+      const y2 = y * cp - z1 * sp, z2 = z1 * cp + y * sp;
+      const k = size * 0.31 * (3.6 / (3.6 + z2));
+      return [size / 2 + x1 * k, size / 2 + y2 * k, z2];
+    });
+    g.clearRect(0, 0, size, size);
+    const glow = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    glow.addColorStop(0, 'rgba(234, 255, 112, .55)');
+    glow.addColorStop(1, 'rgba(57, 255, 20, 0)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, size, size);
+    const depth = (f) => f.reduce((n, i) => n + pts[i][2], 0) / f.length;
+    g.lineJoin = 'round';
+    for (const f of [...faces].sort((p, q) => depth(q) - depth(p))) {
+      const near = Math.min(1, Math.max(0, 0.5 - depth(f) * 0.55));
+      g.beginPath();
+      f.forEach((i, n) => (n ? g.lineTo(pts[i][0], pts[i][1]) : g.moveTo(pts[i][0], pts[i][1])));
+      g.closePath();
+      g.fillStyle = `rgba(${Math.round(8 + near * 190)}, ${Math.round(40 + near * 215)}, ${Math.round(6 + near * 10)}, ${0.34 + near * 0.3})`;
+      g.fill();
+      g.shadowColor = '#d4ff00';
+      g.shadowBlur = size * 0.07;
+      g.strokeStyle = `rgba(244, 255, 170, ${0.45 + near * 0.55})`;
+      g.lineWidth = size * (0.008 + near * 0.012);
+      g.stroke();
+      g.shadowBlur = 0;
+    }
+    if (!still) requestAnimationFrame(frame);
+  }
+  frame(start);
+}
+
 function intro() {
   document.querySelector('.vc-intro')?.remove();
   const el = document.createElement('div');
@@ -119,10 +196,11 @@ function intro() {
       <div class="vc-cut">
       <div class="vc-ink"><b></b><b></b><b></b></div>
       <div class="vc-grain"></div>
-      <div class="vc-title"><span>Voice Channel</span><em>//</em><span>Live</span></div>
+      <div class="vc-title"><span class="vc-voice">Voice</span><canvas class="vc-prism"></canvas><div class="vc-badge"><span>Activated</span></div></div>
       </div>
     </div>`;
   document.body.append(el);
+  prism(el.querySelector('.vc-prism'));
   setTimeout(() => el.remove(), 2150);
 }
 
