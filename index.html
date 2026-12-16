@@ -596,6 +596,12 @@
         <button type="button" class="tab" data-mode="create">Create Account</button>
       </div>
 
+      <div id="socialBox" hidden>
+        <div id="socialButtons"></div>
+        <p class="note">These make a made-up username for you. TechSparx never sees your name or email.</p>
+        <p class="or"><span>or</span></p>
+      </div>
+
       <form id="authForm">
         <label>Username
           <input type="text" id="username" maxlength="20" required autocomplete="username"></label>
@@ -613,12 +619,6 @@
           <button type="button" class="link" id="backLink">Back to sign in</button>
         </div>
       </form>
-
-      <div id="socialBox" hidden>
-        <p class="or"><span>or</span></p>
-        <div id="socialButtons"></div>
-        <p class="note">Signing in with one of these makes a made-up username for you. TechSparx never sees your name or email.</p>
-      </div>
 
       <div id="codeStep" hidden>
         <p>If you forget your password, this code is the only way back in. Write it down. It is shown once.</p>

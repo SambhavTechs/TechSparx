@@ -534,10 +534,12 @@ body.blueprint #circuitRun.running { color: #fff; }
 body.blueprint .tool.active, body.blueprint .choice.active { border-color: rgba(31, 111, 235, .55); }
 /* "Continue with ..." sign-in */
 #socialBox { margin-top: 4px; }
+#socialBox .note { text-align: center; margin: 8px 0 0; }
 .or { display: flex; align-items: center; gap: 10px; margin: 12px 0 10px; color: var(--muted, #8a97ab); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: currentColor; opacity: .3; }
 #socialButtons { display: grid; gap: 8px; }
-.btn.social { justify-content: center; }
+.btn.social { justify-content: center; gap: 10px; }
+.btn.social svg { width: 18px; height: 18px; flex: none; fill: initial; stroke: none; }
 .link-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
 
 /* Working together: faces in the top bar, the sharing card and the chat */
