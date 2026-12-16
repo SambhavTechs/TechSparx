@@ -26,19 +26,21 @@ const CSS = `
 #chatBtn.in-call { box-shadow: 0 0 0 2px #23a559, 0 0 12px rgba(35, 165, 89, .6); }
 
 .vc-intro { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; overflow: hidden; }
-.vc-intro svg.vc-defs { position: absolute; width: 0; height: 0; }
 .vc-strip { position: absolute; left: -6%; right: -6%; top: 50%; height: clamp(120px, 24vh, 230px); transform: translateY(-50%); }
 /* The blur and what is drawn on it are clipped separately: a clip-path on a shared parent
    would stop backdrop-filter from seeing the scene behind. */
 .vc-glass, .vc-cut { position: absolute; inset: 0; animation: vc-wipe 2150ms cubic-bezier(.7, 0, .2, 1) both; }
-.vc-glass { top: 16%; bottom: 16%; -webkit-backdrop-filter: blur(4px) saturate(1.4); backdrop-filter: blur(4px) saturate(1.4); }
-.vc-ink { position: absolute; inset: 0; filter: url(#vcTear); }
-.vc-ink b { position: absolute; inset: 14% 0; }
-.vc-ink b:nth-child(1) { background: #00f0ff; opacity: .14; transform: translate(-6px, -3px); }
-.vc-ink b:nth-child(2) { background: #ff2bd6; opacity: .1; transform: translate(6px, 3px); }
-.vc-ink b:nth-child(3) { background: linear-gradient(100deg, rgba(212, 255, 0, .58), rgba(57, 255, 20, .66)); box-shadow: 0 0 50px rgba(212, 255, 0, .5); }
-.vc-grain { position: absolute; inset: 18% 0; opacity: .22; mix-blend-mode: multiply;
-  background: repeating-linear-gradient(to bottom, transparent 0 2px, #000 2px 3px); animation: vc-grain 120ms steps(2) infinite; }
+.vc-glass { top: 14%; bottom: 14%; -webkit-backdrop-filter: blur(4px) saturate(1.4); backdrop-filter: blur(4px) saturate(1.4); }
+.vc-ink { position: absolute; inset: 14% 0; overflow: hidden;
+  background: linear-gradient(100deg, rgba(212, 255, 0, .58), rgba(57, 255, 20, .66));
+  box-shadow: inset 0 1px 0 rgba(244, 255, 190, .9), inset 0 -1px 0 rgba(244, 255, 190, .9), inset 0 0 18px rgba(234, 255, 112, .45); }
+/* the same diagonal light as the film on the boot screen, in volt */
+.vc-ink::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(57, 255, 20, .2) 40%, rgba(250, 255, 215, .8) 49%, rgba(212, 255, 0, .5) 54%, rgba(57, 255, 20, .18) 60%, transparent 70%);
+  animation: vc-sheen 2150ms cubic-bezier(.5, 0, .25, 1) both; will-change: transform; }
+@keyframes vc-sheen { 0% { transform: translate3d(-110%, 0, 0); } 55%, 100% { transform: translate3d(110%, 0, 0); } }
+.vc-grain { position: absolute; inset: 14% 0; opacity: .06;
+  background: repeating-linear-gradient(to bottom, transparent 0 2px, #000 2px 3px); }
 .vc-title { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: clamp(2px, 1vw, 18px);
   padding: 0 7%; white-space: nowrap; font-family: 'Bahnschrift Condensed', 'Roboto Condensed', 'Arial Narrow', Impact, sans-serif;
   font-stretch: condensed; font-weight: 900; font-style: italic; text-transform: uppercase;
@@ -68,10 +70,9 @@ const CSS = `
 }
 /* 0.3s in from the left, 1.5s held in the middle, 0.35s out to the right */
 @keyframes vc-wipe {
-  0%     { clip-path: polygon(0 48%, 0 48%, 0 52%, 0 52%); }
-  6%     { clip-path: polygon(0 41%, 108% 46%, 100% 56%, 0 60%); }
-  14%    { clip-path: polygon(0 0, 115% 0, 100% 100%, 0 100%); }
-  83.7%  { clip-path: polygon(0 0, 115% 0, 100% 100%, 0 100%); }
+  0%     { clip-path: polygon(-20% 0, -5% 0, -20% 100%, -20% 100%); }
+  14%    { clip-path: polygon(-20% 0, 115% 0, 100% 100%, -20% 100%); }
+  83.7%  { clip-path: polygon(-20% 0, 115% 0, 100% 100%, -20% 100%); }
   100%   { clip-path: polygon(115% 0, 115% 0, 100% 100%, 100% 100%); }
 }
 @keyframes vc-title {
@@ -80,11 +81,10 @@ const CSS = `
   83.7%   { opacity: 1; transform: translateX(2.5%); }
   100%    { opacity: 1; transform: translateX(14%) skewX(-10deg); }
 }
-@keyframes vc-grain { to { transform: translateY(3px); } }
 @media (prefers-reduced-motion: reduce) {
-  .vc-ink { filter: none; }
   .vc-glass, .vc-cut, .vc-title { animation: vc-fade 2150ms ease both; }
-  .vc-grain, .vc-badge, .vc-badge::after { animation: none; }
+  .vc-ink::after, .vc-badge, .vc-badge::after { animation: none; }
+  .vc-ink::after { display: none; }
   @keyframes vc-fade { 0%, 100% { opacity: 0; } 14%, 84% { opacity: 1; } }
 }
 `;
@@ -187,14 +187,10 @@ function intro() {
   el.className = 'vc-intro';
   el.setAttribute('aria-hidden', 'true');
   el.innerHTML = `
-    <svg class="vc-defs"><filter id="vcTear" x="-10%" y="-60%" width="120%" height="220%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.006 0.055" numOctaves="3" seed="${1 + Math.floor(Math.random() * 99)}"/>
-      <feDisplacementMap in="SourceGraphic" scale="85" xChannelSelector="R" yChannelSelector="G"/>
-    </filter></svg>
     <div class="vc-strip">
       <div class="vc-glass"></div>
       <div class="vc-cut">
-      <div class="vc-ink"><b></b><b></b><b></b></div>
+      <div class="vc-ink"></div>
       <div class="vc-grain"></div>
       <div class="vc-title"><span class="vc-voice">Voice</span><canvas class="vc-prism"></canvas><div class="vc-badge"><span>Activated</span></div></div>
       </div>
