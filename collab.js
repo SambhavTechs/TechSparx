@@ -7,6 +7,7 @@
 // own range, so two people never make the same id.
 
 import { encodeShape, decodeShape, cleanShapeData } from './accounts.js';
+import { initCall } from './call.js';
 
 const RANGE = 1000000;       // person in seat 1 numbers from 1,000,001, seat 2 from 2,000,001...
 const TICK_MS = 400;         // how often local changes are looked for
@@ -37,6 +38,14 @@ export function initCollab(app) {
   let roomLines = [];
   let dm = null;             // { uid, name, room, ws, me, lines, leaving, retries }
   let channel = 'room';      // which one the panel shows
+  const voice = initCall(app, {
+    channel: () => channel,
+    ready: (where) => (where === 'dm' ? dm?.ws?.readyState === 1 && !!dm.me : ws?.readyState === 1 && !!me),
+    send: (where, data) => {
+      const socket = where === 'dm' ? dm?.ws : ws;
+      if (socket?.readyState === 1) socket.send(JSON.stringify(data));
+    },
+  });
 
   /* ------------------------------------------------------------ helpers */
 
@@ -151,6 +160,7 @@ export function initCollab(app) {
   async function receive(msg) {
     if (msg.t === 'hello') {
       me = msg.you;
+      voice.hello('room', msg);
       people = msg.people;
       roomLines = [];
       msg.chat.forEach((line) => addLine(line, false, 'room'));
@@ -187,6 +197,8 @@ export function initCollab(app) {
       for (const p of people) if (!before.has(p.key) && p.key !== me?.key) app.toast(`${p.name} joined`);
       drawPeople();
       drawDialog();
+    } else if (msg.t === 'rtc') {
+      voice.receive('room', msg.d);
     } else if (msg.t === 'chat') {
       addLine(msg.line, true, 'room');
     } else if (msg.t === 'notice') {
@@ -217,6 +229,7 @@ export function initCollab(app) {
     };
     socket.onclose = () => {
       if (ws !== socket) return;
+      voice.lost('room');
       ws = null;
       me = null;
       people = [];
@@ -236,6 +249,7 @@ export function initCollab(app) {
 
   function disconnect(quiet) {
     leaving = true;
+    voice.lost('room');
     const socket = ws;
     ws = null;
     me = null;
@@ -443,15 +457,18 @@ export function initCollab(app) {
       if (dm !== d) return;
       if (msg.t === 'hello') {
         d.me = msg.you;
+        voice.hello('dm', msg);
         d.lines = [];
         d.retries = 0;
         (msg.chat ?? []).forEach((line) => d.lines.push(line));
         drawChat();
-      } else if (msg.t === 'chat') addLine(msg.line, true, 'dm');
+      } else if (msg.t === 'rtc') voice.receive('dm', msg.d);
+      else if (msg.t === 'chat') addLine(msg.line, true, 'dm');
       else if (msg.t === 'closed') { d.leaving = true; app.toast(msg.reason); }
     };
     socket.onclose = () => {
       if (dm !== d || d.ws !== socket) return;
+      voice.lost('dm');
       d.ws = null;
       d.me = null;
       drawChat();
@@ -486,6 +503,7 @@ export function initCollab(app) {
   function closeDirect(quiet = false) {
     const d = dm;
     if (!d) return;
+    voice.lost('dm');
     d.leaving = true;
     dm = null;
     try { d.ws?.close(1000, 'left'); } catch { /* already closed */ }

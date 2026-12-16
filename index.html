@@ -811,7 +811,17 @@
   <aside id="chatPanel" hidden aria-label="Chat">
     <header><b id="chatTitle">Chat</b>
       <button type="button" class="btn chat-end" id="chatEndDm" hidden data-tip="Closes this chat. Your messages are kept for next time."><span>End</span></button>
+      <button type="button" class="btn accent" id="voiceJoin" data-tip="Talk to the people in this chat. Voice only, no camera."><span>Join Voice</span></button>
       <button class="close" id="chatClose" aria-label="Close chat"><i data-icon="close"></i></button></header>
+    <div id="voiceBar" hidden>
+      <div id="voiceFaces" hidden></div>
+      <div id="voiceControls" hidden>
+        <button type="button" class="btn" id="voiceMute"><span>Mute</span></button>
+        <button type="button" class="btn" id="voiceDeafen"><span>Deafen</span></button>
+        <button type="button" class="btn" id="voiceLeave"><span>Leave Call</span></button>
+      </div>
+      <p id="voiceNotice" role="status" hidden></p>
+    </div>
     <div id="chatSwitch" class="chat-switch" hidden>
       <button type="button" class="tab" id="chatRoomTab">Project</button>
       <button type="button" class="tab" id="chatDmTab">Friend</button>
