@@ -14,6 +14,10 @@ const CSS = `
 .voice-face { display: grid; justify-items: center; gap: 3px; width: 54px; font-size: 10.5px; color: var(--muted); }
 .voice-face i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-style: normal; font-weight: 700; font-size: 14px;
   color: var(--cyan); background: var(--cyan-soft); box-shadow: 0 0 0 2px transparent; transition: box-shadow .12s; }
+.voice-face i { position: relative; overflow: hidden; }
+.voice-face i img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.voice-face i img.cropped { height: auto; max-width: none; object-fit: fill; }
+.voice-face i img[hidden] { display: none; }
 .voice-face.speaking i { box-shadow: 0 0 0 2px #23a559, 0 0 12px rgba(35, 165, 89, .75); }
 .voice-face.muted i { opacity: .5; }
 .voice-face span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -266,6 +270,14 @@ export function initCall(app, links) {
 
   const signal = (where, d) => links.send(where, { t: 'rtc', d });
   const myName = () => app.cloud.user()?.display ?? 'Someone';
+  // Which profile photo is mine, sent along with my name. Only these three values are
+  // taken from other people, and the picture's address is always built here.
+  const cleanPhoto = (p) => (p && /^[0-9a-f]{32}$/.test(p.uid) && Number.isSafeInteger(p.av) && p.av > 0
+    ? { uid: p.uid, av: p.av, crop: /^[\d.,-]{0,100}$/.test(p.crop ?? '') ? String(p.crop ?? '') : '' } : null);
+  const myPhoto = () => {
+    const me = app.cloud.profile?.();
+    return cleanPhoto({ uid: me?.uid, av: me?.avatarV, crop: me?.avatarCrop });
+  };
 
   function meter(stream) {
     const ctx = audioContext();
@@ -329,7 +341,7 @@ export function initCall(app, links) {
 
   async function offer(p) {
     await p.pc.setLocalDescription();
-    if (call) signal(call.where, { kind: 'desc', from: call.id, to: p.id, name: myName(), sdp: p.pc.localDescription.toJSON() });
+    if (call) signal(call.where, { kind: 'desc', from: call.id, to: p.id, name: myName(), photo: myPhoto(), sdp: p.pc.localDescription.toJSON() });
   }
 
   async function receive(where, d) {
@@ -341,15 +353,18 @@ export function initCall(app, links) {
         if (!call.peers.has(d.from) && call.peers.size >= 8) return;
         const fresh = !call.peers.has(d.from);
         const p = peerFor(d.from, name, !!d.muted);
-        if (d.kind === 'join') signal(where, { kind: 'here', from: call.id, to: d.from, name: myName(), muted: call.muted });
+        p.photo = cleanPhoto(d.photo);
+        draw();
+        if (d.kind === 'join') signal(where, { kind: 'here', from: call.id, to: d.from, name: myName(), photo: myPhoto(), muted: call.muted });
         if (fresh && call.id > d.from) await offer(p);      // one side of each pair makes the offer
       } else if (d.kind === 'desc' && d.sdp) {
         const p = peerFor(d.from, name);
+        if (d.photo) { p.photo = cleanPhoto(d.photo); draw(); }
         await p.pc.setRemoteDescription(d.sdp);
         for (const c of p.ice.splice(0)) await p.pc.addIceCandidate(c);
         if (d.sdp.type === 'offer') {
           await p.pc.setLocalDescription();
-          if (call) signal(where, { kind: 'desc', from: call.id, to: d.from, name: myName(), sdp: p.pc.localDescription.toJSON() });
+          if (call) signal(where, { kind: 'desc', from: call.id, to: d.from, name: myName(), photo: myPhoto(), sdp: p.pc.localDescription.toJSON() });
         }
       } else if (d.kind === 'ice' && d.c) {
         const p = call.peers.get(d.from);
@@ -399,7 +414,7 @@ export function initCall(app, links) {
       where, stream, id: crypto.randomUUID(), muted: false, deaf: false, peers: new Map(),
       self: { meter: meter(stream), speaking: false }, timer: setInterval(listen, 100),
     };
-    signal(where, { kind: 'join', from: call.id, name: myName() });
+    signal(where, { kind: 'join', from: call.id, name: myName(), photo: myPhoto() });
     draw();
   }
 
@@ -430,11 +445,16 @@ export function initCall(app, links) {
     [...call.peers.values()].forEach((p, i) => rest[i]?.classList.toggle('speaking', p.speaking));
   }
 
-  function face(name, muted) {
+  function face(name, muted, photo) {
     const el = document.createElement('div');
     el.className = `voice-face${muted ? ' muted' : ''}`;
-    el.append(Object.assign(document.createElement('i'), { textContent: (name || '?')[0].toUpperCase() }),
-      Object.assign(document.createElement('span'), { textContent: muted ? `${name} (muted)` : name }));
+    const circle = Object.assign(document.createElement('i'), { textContent: (name || '?')[0].toUpperCase() });
+    if (photo && app.profile) {
+      const img = Object.assign(document.createElement('img'), { alt: '' });
+      app.profile.place(img, app.profile.imageUrl(photo.uid, 'avatar', photo.av), photo.crop);
+      circle.append(img);
+    }
+    el.append(circle, Object.assign(document.createElement('span'), { textContent: muted ? `${name} (muted)` : name }));
     return el;
   }
 
@@ -447,7 +467,7 @@ export function initCall(app, links) {
     $('#voiceNotice').textContent = notice;
     $('#chatBtn').classList.toggle('in-call', !!call);
     if (!call) return;
-    $('#voiceFaces').replaceChildren(face('You', call.muted), ...[...call.peers.values()].map((p) => face(p.name, p.muted)));
+    $('#voiceFaces').replaceChildren(face('You', call.muted, myPhoto()), ...[...call.peers.values()].map((p) => face(p.name, p.muted, p.photo)));
     $('#voiceMute').classList.toggle('on', call.muted);
     $('#voiceMute span').textContent = call.muted ? 'Unmute' : 'Mute';
     $('#voiceDeafen').classList.toggle('on', call.deaf);
