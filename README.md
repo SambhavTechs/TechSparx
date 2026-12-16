@@ -57,6 +57,7 @@ While drawing, **right-drag** turns the view.
 - **Make copies:** use **Repeat** for a row or a circle.
 - **Machines:** open **Parts** for gears, bolts, wheels and motors. Drag one gear near another and they lock together.
 - **People:** open **People**, add a figure, then change its pose, hair and colors.
+- **Sitting and posing:** drag a person onto a sofa, chair, stool or bed and they sit down to suit it. Pick them and press **Move joints** to drag their hands, arms, legs, head and spine.
 - **Scapes:** open **Scapes** to put your build in a desert, forest, city or on the Moon. They are open to everyone. **Scan** and **Hands** (computer vision) are in **beta**, so only beta testers can use those for now.
 
 ## Show and share

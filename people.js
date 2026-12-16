@@ -76,79 +76,133 @@ const ball = (r, at, color, sx = 1, sy = 1, sz = 1) => standardize(
 const tube = (top, bottom, height, at, color, squash = 1) => standardize(
   new THREE.CylinderGeometry(top, bottom, height, 24).scale(1, 1, squash).translate(at.x, at.y, at.z), color);
 
-// A draft is only the loose pieces: instant, and good enough for a thumbnail.
-export function makePerson(options, draft = false) {
+// The rig: two directions per limb (as in POSES; arms are relative to the chest), the
+// spine as [lean forward, twist, lean sideways] and the head as [nod, turn], in radians.
+export const BODY = {
+  hip: V(0, 0.84, 0), neck: V(0, 1.4, 0), shoulderY: 1.34, shoulderX: 0.22, hipX: 0.095,
+  arm: [0.27, 0.25], leg: [0.38, 0.38],
+};
+const LIMBS = ['armR', 'armL', 'legR', 'legL'];
+const num = (x, min, max) => (Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : 0);
+
+export function rigOf(o) {
+  const pose = POSES[o.pose] ?? POSES.stand;
+  const rig = {};
+  for (const k of LIMBS) {
+    rig[k] = [0, 1].map((i) => {
+      const d = o.rig?.[k]?.[i];
+      const ok = Array.isArray(d) && d.length === 3 && d.every(Number.isFinite) && Math.hypot(...d) > 1e-6;
+      return V(...(ok ? d : pose[k][i])).normalize().toArray();
+    });
+  }
+  rig.spine = [0, 1, 2].map((i) => num(o.rig?.spine?.[i], -1.6, 1.6));
+  rig.head = [0, 1].map((i) => num(o.rig?.head?.[i], -1.5, 1.5));
+  return rig;
+}
+
+export const spineTurn = (rig) => new THREE.Quaternion().setFromEuler(new THREE.Euler(...rig.spine, 'YXZ'));
+export const headTurn = (rig) => new THREE.Quaternion().setFromEuler(new THREE.Euler(rig.head[0], rig.head[1], 0, 'YXZ'));
+
+const turnAbout = (g, q, pivot) => g.translate(-pivot.x, -pivot.y, -pivot.z).applyQuaternion(q).translate(pivot.x, pivot.y, pivot.z);
+
+// The loose pieces of a figure, in three groups that move separately: legs, chest and head.
+// With straight = true the spine and head are left unturned (the live view turns them itself).
+export function personParts(options, straight = false) {
   const o = { ...defaultPerson(options.kind ?? 'adult'), ...options };
   const spec = PEOPLE[o.kind];
-  const pose = POSES[o.pose] ?? POSES.stand;
-  const parts = [];
-  const hip = V(0, 0.84, 0);
-  const shoulderY = 1.34;
+  const rig = rigOf(o);
+  const sitting = rig.legR[0][1] > -0.6 || rig.legL[0][1] > -0.6;
+  const lower = [], upper = [], headParts = [];
+  const hip = BODY.hip;
   const headSize = 0.17 * (spec.bigHead ?? 1);
   const head = V(0, 1.5 + headSize * 0.85, 0);
 
   // body
-  parts.push(tube(0.2, 0.16, 0.52, V(0, 1.14, 0), o.shirt, 0.65));
-  parts.push(ball(0.2, V(0, 1.36, 0), o.shirt, 1, 0.45, 0.65));
-  parts.push(ball(0.165, hip.clone().setY(0.87), o.pants, 1, 0.7, 0.7));
-  parts.push(rod(V(0, 1.38, 0), V(0, head.y - headSize * 0.6, 0), 0.055, o.skin));
+  upper.push(tube(0.2, 0.16, 0.52, V(0, 1.14, 0), o.shirt, 0.65));
+  upper.push(ball(0.2, V(0, 1.36, 0), o.shirt, 1, 0.45, 0.65));
+  lower.push(ball(0.165, hip.clone().setY(0.87), o.pants, 1, 0.7, 0.7));
+  upper.push(rod(V(0, 1.38, 0), V(0, head.y - headSize * 0.6, 0), 0.055, o.skin));
 
-  for (const [side, arm, leg] of [[1, pose.armR, pose.legR], [-1, pose.armL, pose.legL]]) {
+  for (const [side, arm, leg] of [[1, rig.armR, rig.legR], [-1, rig.armL, rig.legL]]) {
     const aim = ([x, y, z]) => V(x * side, y, z).normalize();
-    const shoulder = V(0.22 * side, shoulderY, 0);
-    const elbow = shoulder.clone().addScaledVector(aim(arm[0]), 0.27);
-    const wrist = elbow.clone().addScaledVector(aim(arm[1]), 0.25);
-    parts.push(rod(shoulder, elbow, 0.064, o.shirt));
-    parts.push(rod(elbow, wrist, 0.05, o.kind === 'scientist' ? o.shirt : o.skin));
-    parts.push(ball(0.062, wrist.clone().addScaledVector(aim(arm[1]), 0.06), o.skin));
+    const shoulder = V(BODY.shoulderX * side, BODY.shoulderY, 0);
+    const elbow = shoulder.clone().addScaledVector(aim(arm[0]), BODY.arm[0]);
+    const wrist = elbow.clone().addScaledVector(aim(arm[1]), BODY.arm[1]);
+    upper.push(rod(shoulder, elbow, 0.064, o.shirt));
+    upper.push(rod(elbow, wrist, 0.05, o.kind === 'scientist' ? o.shirt : o.skin));
+    upper.push(ball(0.062, wrist.clone().addScaledVector(aim(arm[1]), 0.06), o.skin));
 
-    const top = V(0.095 * side, hip.y, 0);
-    const knee = top.clone().addScaledVector(aim(leg[0]), 0.38);
-    const ankle = knee.clone().addScaledVector(aim(leg[1]), 0.38);
-    parts.push(rod(top, knee, 0.084, o.pants));
-    parts.push(rod(knee, ankle, 0.064, spec.skirt ? o.skin : o.pants));
-    parts.push(standardize(box(0.13, 0.085, 0.24, ankle.x, ankle.y - 0.05, ankle.z + 0.05), '#26242c'));
+    const top = V(BODY.hipX * side, hip.y, 0);
+    const knee = top.clone().addScaledVector(aim(leg[0]), BODY.leg[0]);
+    const ankle = knee.clone().addScaledVector(aim(leg[1]), BODY.leg[1]);
+    lower.push(rod(top, knee, 0.084, o.pants));
+    lower.push(rod(knee, ankle, 0.064, spec.skirt ? o.skin : o.pants));
+    lower.push(standardize(box(0.13, 0.085, 0.24, ankle.x, ankle.y - 0.05, ankle.z + 0.05), '#26242c'));
   }
 
   // head and face
-  parts.push(ball(headSize, head, o.skin, 0.94, 1, 0.94));
+  headParts.push(ball(headSize, head, o.skin, 0.94, 1, 0.94));
   for (const side of [-1, 1]) {
-    parts.push(ball(headSize * 0.11, head.clone().add(V(side * headSize * 0.33, headSize * 0.08, headSize * 0.87)), '#1d1b22'));
+    headParts.push(ball(headSize * 0.11, head.clone().add(V(side * headSize * 0.33, headSize * 0.08, headSize * 0.87)), '#1d1b22'));
   }
-  parts.push(standardize(box(headSize * 0.42, headSize * 0.07, headSize * 0.12, 0, head.y - headSize * 0.38, headSize * 0.84), '#8c3b3b'));
+  headParts.push(standardize(box(headSize * 0.42, headSize * 0.07, headSize * 0.12, 0, head.y - headSize * 0.38, headSize * 0.84), '#8c3b3b'));
 
   if (o.hair !== 'none' && spec.extra !== 'hardhat') {
     const cap = head.clone().add(V(0, headSize * 0.3, -headSize * 0.2));
-    parts.push(ball(headSize * 1.03, cap, o.hairColor, 1, 0.88, 0.96));
-    if (o.hair === 'long') parts.push(ball(headSize, head.clone().add(V(0, -headSize * 0.55, -headSize * 0.52)), o.hairColor, 1.05, 1.3, 0.55));
-    if (o.hair === 'bun') parts.push(ball(headSize * 0.45, head.clone().add(V(0, headSize * 0.85, -headSize * 0.65)), o.hairColor));
+    headParts.push(ball(headSize * 1.03, cap, o.hairColor, 1, 0.88, 0.96));
+    if (o.hair === 'long') headParts.push(ball(headSize, head.clone().add(V(0, -headSize * 0.55, -headSize * 0.52)), o.hairColor, 1.05, 1.3, 0.55));
+    if (o.hair === 'bun') headParts.push(ball(headSize * 0.45, head.clone().add(V(0, headSize * 0.85, -headSize * 0.65)), o.hairColor));
   }
 
   if (spec.skirt) {
     // a skirt hangs straight when standing and covers the lap when sitting
-    if (o.pose === 'sit') parts.push(standardize(box(0.38, 0.16, 0.38, 0, 0.84, 0.18), o.pants));
-    else parts.push(tube(0.16, 0.31, 0.44, V(0, 0.7, 0), o.pants, 0.75));
+    if (sitting) lower.push(standardize(box(0.38, 0.16, 0.38, 0, 0.84, 0.18), o.pants));
+    else lower.push(tube(0.16, 0.31, 0.44, V(0, 0.7, 0), o.pants, 0.75));
   }
   if (spec.extra === 'backpack') {
-    parts.push(standardize(box(0.28, 0.36, 0.14, 0, 1.15, -0.18), '#ef476f'));
-    for (const x of [-0.11, 0.11]) parts.push(standardize(box(0.04, 0.4, 0.03, x, 1.17, 0.125), '#ef476f'));
+    upper.push(standardize(box(0.28, 0.36, 0.14, 0, 1.15, -0.18), '#ef476f'));
+    for (const x of [-0.11, 0.11]) upper.push(standardize(box(0.04, 0.4, 0.03, x, 1.17, 0.125), '#ef476f'));
   }
   if (spec.extra === 'hardhat') {
-    parts.push(ball(headSize * 1.1, head.clone().add(V(0, headSize * 0.52, 0)), '#ffd23f', 1, 0.68, 1));
-    parts.push(tube(headSize * 1.3, headSize * 1.3, 0.025, head.clone().add(V(0, headSize * 0.52, 0)), '#ffd23f'));
-    parts.push(tube(0.205, 0.172, 0.07, V(0, 1.12, 0), '#f4f4f6', 0.67));
+    headParts.push(ball(headSize * 1.1, head.clone().add(V(0, headSize * 0.52, 0)), '#ffd23f', 1, 0.68, 1));
+    headParts.push(tube(headSize * 1.3, headSize * 1.3, 0.025, head.clone().add(V(0, headSize * 0.52, 0)), '#ffd23f'));
+    upper.push(tube(0.205, 0.172, 0.07, V(0, 1.12, 0), '#f4f4f6', 0.67));
   }
   if (spec.extra === 'coat') {
-    if (o.pose !== 'sit') parts.push(tube(0.175, 0.24, 0.34, V(0, 0.76, 0), o.shirt, 0.68));
-    parts.push(standardize(box(0.035, 0.5, 0.03, 0, 1.12, 0.12), '#5b7cfa'));
-    for (const side of [-1, 1]) parts.push(standardize(box(headSize * 0.46, headSize * 0.3, 0.015, side * headSize * 0.33, head.y + headSize * 0.08, headSize * 0.99), '#4a4e69'));
+    if (!sitting) lower.push(tube(0.175, 0.24, 0.34, V(0, 0.76, 0), o.shirt, 0.68));
+    upper.push(standardize(box(0.035, 0.5, 0.03, 0, 1.12, 0.12), '#5b7cfa'));
+    for (const side of [-1, 1]) headParts.push(standardize(box(headSize * 0.46, headSize * 0.3, 0.015, side * headSize * 0.33, head.y + headSize * 0.08, headSize * 0.99), '#4a4e69'));
   }
 
+  if (!straight) {
+    const hq = headTurn(rig), sq = spineTurn(rig);
+    headParts.forEach((g) => turnAbout(g, hq, BODY.neck));
+    for (const g of [...upper, ...headParts]) turnAbout(g, sq, hip);
+  }
+  if (o.paint) for (const g of [...lower, ...upper, ...headParts]) paintGeometry(g, new THREE.Color(o.paint));      // painted all one color
+  return { lower, upper, head: headParts, size: spec.size, rig };
+}
+
+// Where the middle of the figure is, in its own units: finished shapes are centered on this.
+export function personCenter(options) {
+  const { lower, upper, head, size } = personParts(options);
+  const bounds = new THREE.Box3();
+  for (const g of [...lower, ...upper, ...head]) {
+    g.computeBoundingBox();
+    bounds.union(g.boundingBox);
+    g.dispose();
+  }
+  return bounds.getCenter(new THREE.Vector3()).multiplyScalar(size);
+}
+
+// A draft is only the loose pieces: instant, and good enough for a thumbnail.
+export function makePerson(options, draft = false) {
+  const { lower, upper, head, size } = personParts(options);
+  const parts = [...lower, ...upper, ...head];
   // Fused into one solid, so the figure cuts and prints like any other shape.
   const body = draft ? mergeGeometries(parts) : join(parts);
   parts.forEach((p) => p.dispose());
-  body.scale(spec.size, spec.size, spec.size);
-  if (o.paint) paintGeometry(body, new THREE.Color(o.paint));      // painted all one color
+  body.scale(size, size, size);
   if (!draft) return tidy(body);
   centerGeometry(body);
   return body;
@@ -166,6 +220,13 @@ export function initPeople(app) {
       // choosing a skin, hair or clothes color takes a painted figure back to colors
       const person = { ...obj.userData.person, [key]: value };
       if (!['pose', 'hair'].includes(key)) delete person.paint;
+      // someone sitting or posed by hand stays where they are when only their looks change
+      if (key !== 'pose' && (person.seat || person.rig)) { app.pushUndo(); app.sit.rebuild(obj, person); return; }
+      if (key === 'pose') {
+        if (person.seat) obj.scale.divideScalar(person.seat.grow || 1);
+        delete person.rig;
+        delete person.seat;
+      }
       const geometry = makePerson(person);
       app.pushUndo();
       app.reshape(obj, () => {

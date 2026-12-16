@@ -25,6 +25,7 @@ import { initWalk } from './walk.js';
 import { initCircuit } from './circuit.js';
 import { initLook, giveFinish, microTexture } from './look.js';
 import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
+import { initSit } from './sit.js';
 import { initAccounts } from './accounts.js';
 import { initCollab } from './collab.js';
 import { initFriends } from './friends.js';
@@ -3289,6 +3290,7 @@ initBuild(app);
 initHouse(app);
 initLook(app);
 initStudio(app);
+initSit(app);                 // after the studio: it wraps how a frame is drawn
 app.filterLibrary = filterLibrary;
 initScapes(app);
 initMotion(app);
