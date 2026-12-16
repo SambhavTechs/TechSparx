@@ -432,7 +432,8 @@ function initScan(app) {
     $('#scanSizeOut').textContent = `${$('#scanSize').value} cm`;
   }
 
-  $('#scanBtn').addEventListener('click', open);
+  $('#scanBtn').addEventListener('click', () => { if (visionAllowed(app)) open(); else app.toast(VISION_LOCKED); });
+  (app.roleHooks ??= []).push(() => { if (!visionAllowed(app)) close(); });
   $('#scanClose').addEventListener('click', close);
   $('#scanCamera').addEventListener('click', useCamera);
   $('#scanSample').addEventListener('click', sample);
@@ -674,13 +675,27 @@ function initHands(app) {
 
   $('#handBtn').addEventListener('click', () => {
     if (running || video.srcObject) stop();
+    else if (!visionAllowed(app)) app.toast(VISION_LOCKED);
     else if (!starting) start();
   });
+  (app.roleHooks ??= []).push(() => { if (!visionAllowed(app)) stop(); });
   $('#handStop').addEventListener('click', stop);
   app.hands = hand;
 }
 
+// Scan and Hands are in beta: everyone sees the buttons, only beta testers and admins can use them.
+const VISION_LOCKED = 'Computer vision is in beta: only beta testers can use it for now.';
+const visionAllowed = (app) => !!app.cloud?.can?.('beta');
+
 export function initVision(app) {
   initScan(app);
   initHands(app);
+  const buttons = [...document.querySelectorAll('#tools [data-beta-only]')];
+  const tips = buttons.map((b) => b.dataset.tip);
+  const markLocks = () => buttons.forEach((b, i) => {
+    b.dataset.tip = visionAllowed(app) ? tips[i] : VISION_LOCKED;
+    b.setAttribute('aria-disabled', String(!visionAllowed(app)));
+  });
+  markLocks();
+  (app.roleHooks ??= []).push(markLocks);
 }

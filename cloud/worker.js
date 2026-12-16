@@ -687,11 +687,9 @@ const ROUTES = {
   },
 
   // Admins can take down someone's photo and banner picture.
-  // The scapes' code, for beta testers and admins only. It is not on the website or on
+  // The scapes' code, for everyone, signed in or not. It is not on the website or on
   // GitHub: deploy.ps1 uploads it beside this file as pack.js.
-  async scapecode(body, env, request) {
-    const { user } = await signedIn(request, env);
-    allow(env, user, 'beta');
+  async scapecode() {
     const { default: code } = await import('./pack.js');
     return { code };
   },

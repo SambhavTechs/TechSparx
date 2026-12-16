@@ -7,8 +7,8 @@
 // completely (geometry, textures, instance buffers) when another is chosen.
 //
 //
-// The scapes themselves are not in this file: the server sends them to beta testers and
-// admins only (route scapecode), so nobody else can switch them on.
+// The scapes themselves are not in this file: the server sends them when one is first
+// picked (route scapecode), signed in or not.
 
 import * as THREE from 'three';
 
@@ -100,7 +100,7 @@ export function initScapes(app) {
     s.rig?.dispose();
   }
 
-  // Fetches the scape code. The server refuses anyone who is not a beta tester or admin.
+  // Fetches the scape code.
   async function loadPack() {
     if (pack) return pack;
     const { code } = await app.cloud.call('scapecode');
@@ -158,28 +158,21 @@ export function initScapes(app) {
     await ready;
   }
 
-  // Scapes are for beta testers and admins for now; everyone else keeps the studio.
-  const allowed = () => !!app.cloud?.can?.('beta');
-
   async function choose(id, force = false) {
     if (state.busy && !force) return;
     wanted = id;
     if ((current?.id ?? 'studio') === id) return;
     const spec = SCAPES.find((s) => s.id === id);
     if (!spec) return;
-    if (spec.build && !allowed()) {
-      app.toast('This scape is in beta: only beta testers can use it for now.');
-      return;
-    }
     if (spec.build && !pack) {
       app.toast(`Getting ${spec.name}...`);
       try {
         await loadPack();
       } catch (error) {
-        app.toast(/not found/i.test(error.message) ? 'Scapes are not available right now. Please try again later.' : error.message);
+        app.toast(/not found|sign in|beta testers/i.test(error.message) ? 'Scapes are not available right now. Please try again later.' : error.message);
         return;
       }
-      if (wanted !== id || !allowed()) return;          // something else was picked meanwhile
+      if (wanted !== id) return;                        // something else was picked meanwhile
     }
     // The new scape is built while the old one stays on screen, then they swap in one frame.
     const job = async () => {
@@ -295,16 +288,8 @@ export function initScapes(app) {
     label.textContent = spec.name;
     const badge = document.createElement('small');
     badge.className = 'badge';
-    badge.textContent = spec.build ? 'BETA' : 'Environment';
+    badge.textContent = 'Environment';
     button.append(img, label, badge);
-    if (spec.build) {
-      button.dataset.betaOnly = '';
-      const lock = document.createElement('span');
-      lock.className = 'lock';
-      lock.setAttribute('aria-hidden', 'true');
-      lock.innerHTML = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
-      button.append(lock);
-    }
     button.addEventListener('click', () => choose(spec.id));
     gridEl.append(button);
   }
@@ -313,22 +298,6 @@ export function initScapes(app) {
     for (const b of gridEl.children) b.classList.toggle('chosen', b.dataset.scape === id);
   }
   markChosen();
-
-  // A locked scape says why when pointed at.
-  function markLocks() {
-    for (const b of gridEl.querySelectorAll('[data-beta-only]')) {
-      const spec = SCAPES.find((s) => s.id === b.dataset.scape);
-      b.dataset.tip = allowed() ? `Puts your build in the ${spec.name}.` : `${spec.name} is in beta: only beta testers can use it for now.`;
-      b.setAttribute('aria-disabled', String(!allowed()));
-    }
-  }
-  markLocks();
-
-  // Losing the beta role (or signing out) takes the scape away.
-  (app.roleHooks ??= []).push(() => {
-    markLocks();
-    if (!allowed() && current) choose('studio', true);
-  });
 
   app.scapes = { choose, list: SCAPES, get current() { return current?.id ?? 'studio'; } };
 }

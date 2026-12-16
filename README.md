@@ -57,7 +57,7 @@ While drawing, **right-drag** turns the view.
 - **Make copies:** use **Repeat** for a row or a circle.
 - **Machines:** open **Parts** for gears, bolts, wheels and motors. Drag one gear near another and they lock together.
 - **People:** open **People**, add a figure, then change its pose, hair and colors.
-- **Scapes:** open **Scapes** to put your build in a desert, forest, city or on the Moon. They are in **beta**, so only beta testers can use them for now.
+- **Scapes:** open **Scapes** to put your build in a desert, forest, city or on the Moon. They are open to everyone. **Scan** and **Hands** (computer vision) are in **beta**, so only beta testers can use those for now.
 
 ## Show and share
 
