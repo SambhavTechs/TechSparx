@@ -1072,7 +1072,7 @@ export class Room {
 
     const stored = dm ? [] : await this.ctx.storage.list({ prefix: 'o:' });
     const shapes = [...stored].map(([k, v]) => ({ id: Number(k.slice(2)), ...v }));
-    this.send(server, { t: 'hello', you: me, people: this.people(), shapes, chat: (await this.ctx.storage.get('chat')) ?? [] });
+    this.send(server, { t: 'hello', voice: true, you: me, people: this.people(), shapes, chat: (await this.ctx.storage.get('chat')) ?? [] });
     this.broadcast({ t: 'people', people: this.people() }, server);
     if (!dm) await this.creditShare();
     return new Response(null, { status: 101, webSocket: client });
@@ -1082,6 +1082,14 @@ export class Room {
     const me = ws.deserializeAttachment();
     let msg;
     try { msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)); } catch { return; }
+    // Voice calls: introductions between browsers, passed on and never saved. The name is
+    // the signed-in one, whatever the sender wrote.
+    if (msg.t === 'rtc') {
+      const d = msg.d;
+      if (!me || !d || typeof d !== 'object' || Array.isArray(d) || JSON.stringify(d).length > 65536) return;
+      this.broadcast({ t: 'rtc', d: { ...d, name: me.name } }, ws);
+      return;
+    }
     if (me?.dm && msg.t !== 'chat') return;          // direct chats carry no shapes
     if (msg.t === 'put') {
       for (const shape of [].concat(msg.shapes || [])) {
