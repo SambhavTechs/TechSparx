@@ -871,3 +871,12 @@ button { transition: transform .12s ease, background-color .15s, border-color .1
 .joint.elbow, .joint.knee { background: rgba(255, 184, 77, .8); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 0 10px rgba(255, 184, 77, .7); }
 .joint.head, .joint.chest { background: rgba(198, 120, 255, .8); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 0 10px rgba(198, 120, 255, .7); }
 @media (pointer: coarse) { .joint { width: 30px; height: 30px; margin: -15px 0 0 -15px; } }
+
+/* Show or hide a typed password (accounts.js) */
+.pw-wrap { position: relative; display: block; }
+.pw-wrap input { width: 100%; box-sizing: border-box; padding-right: 42px !important; }
+.pw-wrap input::-ms-reveal { display: none; }
+.pw-eye { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.pw-eye:hover, .pw-eye:focus-visible, .pw-eye.seen { color: var(--cyan); }
+.pw-eye svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pw-eye.seen .slash { display: none; }

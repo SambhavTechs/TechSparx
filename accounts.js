@@ -476,7 +476,35 @@ export function initAccounts(app) {
     document.querySelector('#accountBtn svg').parentElement.hidden = !!user;
   }
 
+  // An eye in every password box, to check what you typed. Boxes go back to hidden
+  // whenever the window changes page, is closed or a form is cleared.
+  const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg>';
+  const eyes = $$('#auth input[type="password"]').map((input) => {
+    const wrap = Object.assign(document.createElement('span'), { className: 'pw-wrap' });
+    const button = Object.assign(document.createElement('button'), { type: 'button', className: 'pw-eye', innerHTML: EYE });
+    input.replaceWith(wrap);
+    wrap.append(input, button);
+    const set = (seen) => {
+      input.type = seen ? 'text' : 'password';
+      button.classList.toggle('seen', seen);
+      button.setAttribute('aria-label', seen ? 'Hide password' : 'Show password');
+      button.title = seen ? 'Hide password' : 'Show password';
+    };
+    set(false);
+    input.spellcheck = false;
+    input.autocapitalize = 'off';
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      set(input.type === 'password');
+      input.focus();
+    });
+    input.form?.addEventListener('reset', () => set(false));
+    return set;
+  });
+  const hidePasswords = () => eyes.forEach((set) => set(false));
+
   function show(next) {
+    hidePasswords();
     mode = next;
     $('#authForm').hidden = !['signin', 'create', 'recover'].includes(mode);
     $('#signedIn').hidden = mode !== 'account';
@@ -613,6 +641,7 @@ export function initAccounts(app) {
   }
 
   const closeAccount = () => {
+    hidePasswords();
     $('#auth').hidden = true;
     $('#recoveryCode').textContent = '';
     $('#authForm').reset();
