@@ -891,3 +891,16 @@ button { transition: transform .12s ease, background-color .15s, border-color .1
 .ctl-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; max-width: 58%; }
 .ctl-keys kbd { padding: 3px 7px; border-radius: 6px; font: 600 11px/1.3 ui-monospace, Consolas, monospace; background: var(--cyan-soft); border: 1px solid color-mix(in srgb, var(--cyan) 35%, transparent); border-bottom-width: 2px; }
 .ctl-keys em { font-style: normal; font-size: 10px; color: var(--muted); }
+
+/* Admin: the shortcut on your own profile card, and the ban form. */
+.profile-admin { position: absolute; top: 10px; left: 10px; z-index: 5; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 95, 162, .55); background: rgba(10, 12, 20, .72); color: #ff8fc4; cursor: pointer; box-shadow: 0 0 12px rgba(255, 95, 162, .35); transition: transform .15s, box-shadow .15s; }
+.profile-admin[hidden] { display: none; }
+.profile-admin:hover { transform: scale(1.08); box-shadow: 0 0 18px rgba(255, 95, 162, .6); }
+.profile-admin svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.card.admin-card { width: min(600px, 100%); }
+.admin-entry .friend-row { flex-wrap: wrap; }
+.ban-form { display: grid; gap: 7px; margin-top: 5px; padding: 10px; border: 1px solid rgba(255, 107, 107, .35); border-radius: 11px; background: color-mix(in srgb, var(--raised) 55%, transparent); }
+.ban-form[hidden], .ban-custom[hidden] { display: none; }
+.ban-custom { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.ban-form select, .ban-form input { width: 100%; height: 34px; margin: 0; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 12.5px; }
+.ban-form .btn { justify-content: center; height: 34px; }

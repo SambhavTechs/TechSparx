@@ -34,7 +34,8 @@ const GROUPS = [
     ['Esc', 'Leave walk mode'],
   ]],
   ['Chat and voice', [
-    ['Chat button', 'Open the chat'],
+    ['C', 'Open or close the chat'],
+    ['F', 'Open or close your friend list'],
     ['Enter', 'Send your message'],
     ['Join Voice', 'Start or join a call, from inside the chat'],
     ['Mute / Deafen / Leave', 'Buttons shown while you are in a call'],
@@ -78,6 +79,19 @@ const show = (open) => { panel.hidden = !open; };
 document.querySelector('#controlsBtn').addEventListener('click', () => show(true));
 document.querySelector('#controlsClose').addEventListener('click', () => show(false));
 panel.addEventListener('click', (e) => { if (e.target === panel) show(false); });
+// C for the chat and F for friends, unless you are typing or a window is open.
+const SHORTCUTS = { c: '#chatBtn', f: '#friendsBtn' };
+window.addEventListener('keydown', (e) => {
+  const id = SHORTCUTS[e.key.toLowerCase()];
+  if (!id || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+  if (e.target.matches?.('input, textarea, select, [contenteditable]')) return;
+  if ([...document.querySelectorAll('.overlay')].some((o) => !o.hidden)) return;
+  const button = document.querySelector(id);
+  if (button.hidden) return;            // signed out, or no chat to open yet
+  e.preventDefault();                   // so the letter is not typed into the box that opens
+  button.click();
+});
+
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') return show(false);
   if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;

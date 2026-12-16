@@ -38,7 +38,6 @@ export function initFriends(app) {
     tag.hidden = !can('beta');
     tag.textContent = role() === 'admin' ? 'ADMIN' : 'BETA';
     tag.className = `role-badge ${role() === 'admin' ? 'admin' : 'beta'}`;
-    $('#adminOpen').hidden = !can('admin');
     $('#friendsBtn').hidden = !(cloud.online && cloud.user());
     if (role() !== before) app.roleHooks.forEach((hook) => hook(role()));
   }
@@ -251,6 +250,54 @@ export function initFriends(app) {
     $('#adminMessage').classList.toggle('good', good);
   };
 
+  const BAN_TIMES = [[15, '15 minutes'], [60, '1 hour'], [360, '6 hours'], [1440, '1 day'], [4320, '3 days'], [10080, '7 days'], [43200, '30 days'], [0, 'Custom...']];
+  const timeLeft = (until) => {
+    const m = Math.ceil((until - Date.now()) / 60000);
+    if (m < 60) return `${m} min left`;
+    if (m < 2880) return `${Math.round(m / 60)} h left`;
+    return `${Math.round(m / 1440)} days left`;
+  };
+  async function ban(u, minutes, reason = '') {
+    try {
+      await cloud.call('adminban', { key: u.key, minutes, reason });
+      adminMessage(minutes ? `${u.name} is banned.` : `${u.name} is no longer banned.`, true);
+      adminSearch();
+    } catch (error) {
+      adminMessage(/not found\.?$/i.test(error.message) ? 'Bans need the server update first: run cloud\\deploy.ps1.' : error.message);
+    }
+  }
+  function banForm(u) {
+    const form = el('form', 'ban-form');
+    form.hidden = true;
+    const time = el('select');
+    time.setAttribute('aria-label', 'How long');
+    time.append(...BAN_TIMES.map(([minutes, label]) => Object.assign(el('option', '', label), { value: String(minutes) })));
+    time.value = '1440';
+    const custom = el('div', 'ban-custom');
+    custom.hidden = true;
+    const amount = Object.assign(el('input'), { type: 'number', min: '1', step: '1', value: '2' });
+    amount.setAttribute('aria-label', 'Amount');
+    const unit = el('select');
+    unit.setAttribute('aria-label', 'Unit');
+    unit.append(...[[1, 'minutes'], [60, 'hours'], [1440, 'days'], [10080, 'weeks']].map(([m, label]) => Object.assign(el('option', '', label), { value: String(m) })));
+    unit.value = '1440';
+    custom.append(amount, unit);
+    time.addEventListener('change', () => { custom.hidden = time.value !== '0'; });
+    const reason = Object.assign(el('input'), { type: 'text', maxLength: 200, placeholder: 'Reason, shown to them (optional)' });
+    reason.setAttribute('aria-label', 'Reason');
+    const go = el('button', 'btn danger');
+    go.type = 'submit';
+    go.append(el('span', '', `Ban ${u.name}`));
+    form.append(time, custom, reason, go);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const minutes = time.value === '0' ? Math.round(Number(amount.value) * Number(unit.value)) : Number(time.value);
+      if (!(minutes >= 1 && minutes <= 366 * 24 * 60)) { adminMessage('Pick a time between 1 minute and 1 year.'); return; }
+      ban(u, minutes, reason.value);
+    });
+    return form;
+  }
+
   async function adminSearch() {
     const q = $('#adminSearch').value.trim();
     try {
@@ -275,7 +322,15 @@ export function initFriends(app) {
           });
           toggle.append(b);
         }
-        return row(u, status, toggle);
+        const entry = el('div', 'admin-entry');
+        if (u.bannedUntil > Date.now()) {
+          const why = `Banned, ${timeLeft(u.bannedUntil)}${u.banReason ? ` · ${u.banReason}` : ''}`;
+          entry.append(row({ ...u, online: false }, why, toggle, button('Unban', 'accent', () => ban(u, 0))));
+        } else {
+          const form = banForm(u);
+          entry.append(row(u, status, toggle, button('Ban', 'danger', () => { form.hidden = !form.hidden; }, `Ban ${u.name} for a while.`)), form);
+        }
+        return entry;
       }) : [empty('No accounts found.')]));
     } catch (error) {
       adminMessage(/not found/i.test(error.message) ? 'The admin panel is not available right now.' : error.message);
@@ -290,7 +345,6 @@ export function initFriends(app) {
     adminSearch();
   }
   const closeAdmin = () => { $('#adminPanel').hidden = true; };
-  $('#adminOpen').addEventListener('click', openAdmin);
   $('#adminClose').addEventListener('click', closeAdmin);
   $('#adminSearch').addEventListener('input', () => {
     clearTimeout(adminTimer);

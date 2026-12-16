@@ -23,6 +23,22 @@ class Problem extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 
+// Temporary bans. banned_until is a time; once it has passed, the ban is simply over.
+const MAX_BAN_MINUTES = 366 * 24 * 60;
+function banLeft(ms) {
+  const minutes = Math.ceil(ms / 60000);
+  const d = Math.floor(minutes / 1440), h = Math.floor(minutes % 1440 / 60), m = minutes % 60;
+  const part = (n, word) => (n ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
+  return [part(d, 'day'), part(h, 'hour'), d ? '' : part(m, 'minute')].filter(Boolean).join(' ');
+}
+function checkBan(env, user) {
+  const left = Number(user?.banned_until || 0) - Date.now();
+  if (!(left > 0) || roleOf(env, user) === 'admin') return;
+  const problem = new Problem(`This account is banned for another ${banLeft(left)}.${user.ban_reason ? ` Reason: ${user.ban_reason}` : ''}`, 403);
+  problem.banned = true;
+  throw problem;
+}
+
 /* ------------------------------------------------------------------ database */
 
 async function sql(env, statements) {
@@ -109,6 +125,8 @@ async function prepare(env) {
     // Where an animated GIF is cropped ('x,y,w,r'); still pictures are cropped before upload.
     { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_crop text NOT NULL DEFAULT ''" },
     { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS banner_crop text NOT NULL DEFAULT ''" },
+    { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS banned_until bigint NOT NULL DEFAULT 0' },
+    { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS ban_reason text NOT NULL DEFAULT ''" },
   ]);
   ready = true;
 }
@@ -235,6 +253,7 @@ async function check(env, user, proof, which = 'hash') {
 }
 
 async function newSession(env, key) {
+  checkBan(env, await findUser(env, key));
   const token = randomHex(32);
   const now = Date.now();
   await sql(env, [
@@ -268,6 +287,7 @@ async function signedIn(request, env) {
     params: [await sha256(token), Date.now()],
   });
   if (!row) throw new Problem('Your sign-in ran out. Please sign in again.', 401);
+  checkBan(env, row);
   return { user: row, hash: await sha256(token) };
 }
 
@@ -712,9 +732,24 @@ const ROUTES = {
     allow(env, user, 'admin');
     const q = String(body.q || '').trim().toLowerCase().slice(0, 20);
     const rows = await sql(env, q
-      ? { query: 'SELECT key, uid, display, role, created, last_seen, avatar_v, avatar_crop FROM users WHERE key LIKE $1 ORDER BY key LIMIT 50', params: [`${q.replace(/[\\%_]/g, '\\$&')}%`] }
-      : { query: 'SELECT key, uid, display, role, created, last_seen, avatar_v, avatar_crop FROM users ORDER BY last_seen DESC, created DESC LIMIT 50', params: [] });
-    return { users: rows.map((r) => ({ ...person(env, r), key: r.key, created: Number(r.created) })) };
+      ? { query: 'SELECT key, uid, display, role, created, last_seen, avatar_v, avatar_crop, banned_until, ban_reason FROM users WHERE key LIKE $1 ORDER BY key LIMIT 50', params: [`${q.replace(/[\\%_]/g, '\\$&')}%`] }
+      : { query: 'SELECT key, uid, display, role, created, last_seen, avatar_v, avatar_crop, banned_until, ban_reason FROM users ORDER BY last_seen DESC, created DESC LIMIT 50', params: [] });
+    return { users: rows.map((r) => ({ ...person(env, r), key: r.key, created: Number(r.created), bannedUntil: Number(r.banned_until) || 0, banReason: r.ban_reason || '' })) };
+  },
+
+  // Bans someone for a number of minutes, or lifts their ban (minutes: 0).
+  async adminban(body, env, request) {
+    const { user } = await signedIn(request, env);
+    allow(env, user, 'admin');
+    const minutes = body.minutes;
+    if (!Number.isSafeInteger(minutes) || minutes < 0 || minutes > MAX_BAN_MINUTES) throw new Problem('Pick a ban between 1 minute and 1 year.');
+    const target = await findUser(env, need(body, 'key'));
+    if (!target) throw new Problem('That account could not be found.', 404);
+    if (roleOf(env, target) === 'admin') throw new Problem('Admins cannot be banned.');
+    const until = minutes ? Date.now() + minutes * 60000 : 0;
+    const reason = minutes ? String(body.reason ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) : '';
+    await sql(env, { query: 'UPDATE users SET banned_until = $2, ban_reason = $3 WHERE key = $1', params: [target.key, until, reason] });
+    return { key: target.key, bannedUntil: until };
   },
 
   async adminrole(body, env, request) {
@@ -973,7 +1008,7 @@ export default {
       await prepare(env);
       return reply(await route(body && typeof body === 'object' ? body : {}, env, request), 200, origin);
     } catch (error) {
-      if (error instanceof Problem) return reply({ message: error.message }, error.status, origin);
+      if (error instanceof Problem) return reply({ message: error.message, ...(error.banned ? { banned: true } : {}) }, error.status, origin);
       console.error(error);
       return reply({ message: 'Something went wrong on the server.' }, 500, origin);
     }
@@ -1016,6 +1051,23 @@ export class Room {
     })();
     this.ctx.waitUntil?.(job);
     return job;
+  }
+
+  // Someone banned while connected is put out at their next message. Asked of the
+  // database at most every 15 seconds per person.
+  async banned(key) {
+    this.bans ??= new Map();
+    const now = Date.now();
+    let known = this.bans.get(key);
+    if (!known || now - known.checked > 15000) {
+      try {
+        await prepare(this.env);
+        const [row] = await sql(this.env, { query: 'SELECT banned_until FROM users WHERE key = $1', params: [key] });
+        known = { until: Number(row?.banned_until) || 0, checked: now };
+        this.bans.set(key, known);
+      } catch (error) { console.error('ban check', error); return false; }
+    }
+    return known.until > now && !adminNames(this.env).includes(key);
   }
 
   async markUnread(from, to, at) {
@@ -1082,6 +1134,11 @@ export class Room {
     const me = ws.deserializeAttachment();
     let msg;
     try { msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)); } catch { return; }
+    if (me && await this.banned(me.key)) {
+      this.send(ws, { t: 'closed', reason: 'This account is banned for now.' });
+      ws.close(4003, 'banned');
+      return;
+    }
     // Voice calls: introductions between browsers, passed on and never saved. The name is
     // the signed-in one, whatever the sender wrote.
     if (msg.t === 'rtc') {

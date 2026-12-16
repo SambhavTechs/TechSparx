@@ -708,7 +708,6 @@
     <header>
       <h3 id="friendsTitle">Friends</h3>
       <button type="button" class="btn admin-open me-open" id="friendsMe" data-tip="Your profile card and badges."><i data-icon="user"></i><span>Profile</span></button>
-      <button type="button" class="btn admin-open" id="adminOpen" hidden data-tip="Admin panel: look up accounts and choose beta testers."><i data-icon="shield"></i><span>Admin</span></button>
       <button class="close" id="friendsClose" aria-label="Close friends"><i data-icon="close"></i></button>
     </header>
     <div class="tabs three" id="friendsTabs" role="tablist">
@@ -738,7 +737,7 @@
     <div class="card narrow admin-card" role="dialog" aria-labelledby="adminTitle">
       <button class="close" id="adminClose" aria-label="Close"><i data-icon="close"></i></button>
       <h2 id="adminTitle"><i data-icon="shield"></i> Admin panel</h2>
-      <p class="note">Look up an account and make it a beta tester, or a normal user again. Beta testers can use features that are still being tried out.</p>
+      <p class="note">Look up an account to make it a beta tester or a normal user, or to ban it for a while. A ban ends by itself when the time is up.</p>
       <label class="search-field"><i data-icon="search"></i><input type="search" id="adminSearch" maxlength="20" autocomplete="off" placeholder="Search usernames" aria-label="Search usernames"></label>
       <div id="adminList" class="friend-list admin-list"></div>
       <p id="adminMessage" role="status" aria-live="polite"></p>
@@ -748,6 +747,7 @@
   <div class="overlay" id="profilePanel" hidden>
     <div class="card profile-card" id="profileCard" role="dialog" aria-labelledby="profileName">
       <button class="close" id="profileClose" aria-label="Close"><i data-icon="close"></i></button>
+      <button type="button" class="profile-admin" id="profileAdmin" hidden aria-label="Admin panel" data-tip="Admin panel: choose beta testers and ban people."><i data-icon="shield"></i></button>
       <canvas class="profile-fx" id="profileFx" aria-hidden="true"></canvas>
       <div class="profile-scroll" id="profileScroll">
       <div class="profile-banner" id="profileBanner"><img id="profileBannerImg" alt="" hidden></div>

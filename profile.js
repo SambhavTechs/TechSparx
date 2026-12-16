@@ -235,6 +235,7 @@ export function initProfile(app) {
       return row;
     }));
 
+    $('#profileAdmin').hidden = !(p.me && cloud.can?.('admin')) || editing;
     const actions = [];
     if (!p.me && cloud.can?.('admin') && (p.avatarV || p.bannerV)) {
       actions.push(button('Remove their pictures', 'danger', async () => {
@@ -632,6 +633,7 @@ export function initProfile(app) {
     fx = null;
   }
   $('#profileClose').addEventListener('click', close);
+  $('#profileAdmin').addEventListener('click', () => { close(); app.friends?.openAdmin(); });
   $('#profilePanel').addEventListener('click', (event) => { if (event.target.id === 'profilePanel') close(); });
   // Typing in the card must not trigger the editor's keyboard shortcuts.
   $('#profilePanel').addEventListener('keydown', (event) => { if (event.key !== 'Escape') event.stopPropagation(); });

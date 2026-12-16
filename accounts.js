@@ -168,7 +168,10 @@ async function send(path, body) {
     throw new Error('Could not reach the TechSparx server. Check your internet and try again.');
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || 'The server had a problem. Try again.');
+  if (!response.ok) {
+    if (data.banned) window.dispatchEvent(new CustomEvent('techsparx:banned', { detail: String(data.message) }));
+    throw new Error(data.message || 'The server had a problem. Try again.');
+  }
   return data;
 }
 
@@ -860,6 +863,14 @@ export function initAccounts(app) {
   app.closers.push(closeAccount, closeProjects);
   app.saveProject = () => save(current?.name ?? defaultName());
   app.quickSave = quickSave;
+
+  // A banned account is signed out on screen. The saved sign-in is kept, so they are
+  // back in by themselves once the ban is over.
+  window.addEventListener('techsparx:banned', (event) => {
+    if (user) setUser(null);
+    openAccount();
+    message('#authMessage', event.detail);
+  });
 
   const remembered = sessionStorage.getItem(SESSION) ?? localStorage.getItem(SESSION);
   if (remembered && CLOUD) {
