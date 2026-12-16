@@ -159,6 +159,7 @@
     <button class="btn" id="clearBtn" data-tip="Clears everything so you can start a new creation."><i data-icon="reset"></i><span>Start Over</span></button>
     <div class="spacer"></div>
     <button class="btn" id="helpBtn" data-tip="Shows the quick start tips again."><i data-icon="help"></i><span>How to Start</span></button>
+    <button class="btn square" id="controlsBtn" aria-label="Controls" data-tip="Which keys to press for what. You can also press ?"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M8 14.2h8"/></svg></button>
     <button class="btn" id="saveBtn" data-tip="Saves your work so you can come back to it."><i data-icon="save"></i><span>Save</span></button>
     <button class="btn" id="projectsBtn" data-tip="Opens your saved projects and project files."><i data-icon="folder"></i><span>Projects</span></button>
     <div class="menu">
@@ -527,6 +528,15 @@
       <button class="btn" id="welcomeTour"><i data-icon="help"></i><span>Take the tour</span></button>
     </div>
   </div>
+
+  <div class="overlay" id="controlsPanel" hidden>
+    <div class="card controls-card" role="dialog" aria-labelledby="controlsTitle">
+      <button class="close" id="controlsClose" aria-label="Close"><i data-icon="close"></i></button>
+      <h2 id="controlsTitle">Controls</h2>
+      <div id="controlsList"></div>
+    </div>
+  </div>
+  <script type="module" src="controls.js"></script>
 
   <div class="overlay" id="settings" hidden>
     <form class="card narrow" id="settingsForm">

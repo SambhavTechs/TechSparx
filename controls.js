@@ -1,0 +1,87 @@
+// The Controls panel: every keyboard and trackpad command in one place.
+// Opened from the keyboard button in the top bar, or by pressing ?.
+
+// Keys that are pressed together are joined with +, choices with a slash.
+const GROUPS = [
+  ['Editing', [
+    ['Ctrl + Z', 'Undo'],
+    ['Ctrl + Y / Ctrl + Shift + Z', 'Redo'],
+    ['Ctrl + S', 'Save'],
+    ['Ctrl + D', 'Reset the shape and the tool settings'],
+    ['Delete / Backspace', 'Delete the selected shape'],
+    ['Esc', 'Close menus and panels'],
+  ]],
+  ['Move a selected shape', [
+    ['↑ / ↓', 'Move it away or closer'],
+    ['← / →', 'Move it left or right'],
+    ['Shift + Arrow', 'Move it further'],
+    ['Page Up / Fn + ↑', 'Move it up'],
+    ['Page Down / Fn + ↓', 'Move it down'],
+  ]],
+  ['Camera', [
+    ['Drag empty space', 'Rotate the view'],
+    ['Right-click + drag', 'Slide the view (rotates with drawing tools)'],
+    ['Two-finger scroll / Wheel', 'Zoom in and out'],
+  ]],
+  ['Walk mode (Dive In)', [
+    ['W / ↑', 'Walk forward'],
+    ['S / ↓', 'Walk back'],
+    ['A / ←', 'Step left'],
+    ['D / →', 'Step right'],
+    ['Q / E', 'Turn left or right'],
+    ['Shift', 'Hold to walk faster'],
+    ['Drag', 'Look around'],
+    ['Esc', 'Leave walk mode'],
+  ]],
+  ['Chat and voice', [
+    ['Chat button', 'Open the chat'],
+    ['Enter', 'Send your message'],
+    ['Join Voice', 'Start or join a call, from inside the chat'],
+    ['Mute / Deafen / Leave', 'Buttons shown while you are in a call'],
+  ]],
+  ['Other', [
+    ['?', 'Open or close this panel'],
+    ['Esc', 'Leave presentation or the tour'],
+    ['← / →', 'Previous or next step in the tour'],
+    ['Enter', 'Confirm a photo crop'],
+  ]],
+];
+
+const node = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text ?? '' });
+
+function keys(text) {
+  const box = node('span', 'ctl-keys');
+  text.split(' / ').forEach((choice, i) => {
+    if (i) box.append(node('em', '', 'or'));
+    choice.split(' + ').forEach((key, j) => {
+      if (j) box.append(node('em', '', '+'));
+      box.append(node('kbd', '', key));
+    });
+  });
+  return box;
+}
+
+const panel = document.querySelector('#controlsPanel');
+const list = document.querySelector('#controlsList');
+for (const [title, rows] of GROUPS) {
+  const group = node('section', 'ctl-group');
+  group.append(node('h3', '', title));
+  for (const [press, does] of rows) {
+    const row = node('div', 'ctl-row');
+    row.append(node('span', 'ctl-does', does), keys(press));
+    group.append(row);
+  }
+  list.append(group);
+}
+
+const show = (open) => { panel.hidden = !open; };
+document.querySelector('#controlsBtn').addEventListener('click', () => show(true));
+document.querySelector('#controlsClose').addEventListener('click', () => show(false));
+panel.addEventListener('click', (e) => { if (e.target === panel) show(false); });
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') return show(false);
+  if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.target.matches?.('input, textarea, select, [contenteditable]')) return;
+  if (panel.hidden && [...document.querySelectorAll('.overlay')].some((o) => !o.hidden)) return;
+  show(panel.hidden);
+});
