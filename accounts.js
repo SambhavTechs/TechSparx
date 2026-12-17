@@ -861,6 +861,33 @@ export function initAccounts(app) {
   }
 
   app.closers.push(closeAccount, closeProjects);
+
+  // The promo video: offered only in Account Settings, so only to someone signed in.
+  let promo = null;
+  const closePromo = () => { promo?.remove(); promo = null; };      // removing the frame stops its sound too
+  function openPromo() {
+    if (!user || promo) return;
+    closeAccount();
+    promo = document.createElement('div');
+    promo.className = 'overlay promo-overlay';
+    promo.innerHTML = `<div class="promo-card" role="dialog" aria-label="TechSparx promo video">
+      <button type="button" class="close" aria-label="Close">×</button>
+      <iframe src="promo-video/index.html" title="TechSparx promo video" allow="autoplay"></iframe></div>`;
+    promo.addEventListener('click', (e) => { if (e.target === promo || e.target.closest('.close')) closePromo(); });
+    document.body.append(promo);
+  }
+  const promoBtn = document.createElement('button');
+  promoBtn.type = 'button';
+  promoBtn.className = 'btn wide';
+  promoBtn.id = 'promoBtn';
+  promoBtn.innerHTML = '<span>▶ Play Promo Video</span>';
+  promoBtn.addEventListener('click', openPromo);
+  $('#myProjectsBtn').after(promoBtn);
+  app.closers.push(closePromo);
+  app.userHooks.push((now) => { if (!now) closePromo(); });
+  window.addEventListener('message', (e) => {
+    if (e.origin === location.origin && e.data === 'techsparx:promo-close') closePromo();
+  });
   app.saveProject = () => save(current?.name ?? defaultName());
   app.quickSave = quickSave;
 
