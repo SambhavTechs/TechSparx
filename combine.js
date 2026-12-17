@@ -575,19 +575,22 @@ export function initCombine(app) {
         row.className = 'field';
         row.dataset.tip = `Changes the ${s.label.toLowerCase()} of this part.`;
         const out = document.createElement('output');
-        const input = Object.assign(document.createElement('input'), { type: 'range', min: s.min, max: s.max, step: s.step });
+        const words = s.type === 'text';
+        const input = words
+          ? Object.assign(document.createElement('input'), { type: 'text', maxLength: s.max ?? 40, spellcheck: false })
+          : Object.assign(document.createElement('input'), { type: 'range', min: s.min, max: s.max, step: s.step });
         input.dataset.key = s.key;
         input.setAttribute('aria-label', s.label);
-        input.addEventListener('input', () => { out.textContent = `${input.value}${s.unit ? ` ${s.unit}` : ''}`; });
-        input.addEventListener('change', () => changePart(s.key, +input.value));
+        if (!words) input.addEventListener('input', () => { out.textContent = `${input.value}${s.unit ? ` ${s.unit}` : ''}`; });
+        input.addEventListener('change', () => changePart(s.key, words ? input.value.slice(0, s.max ?? 40) : +input.value));
         row.append(s.label, out, input);
         holder.append(row);
       }
     }
     for (const s of PARTS[kind].settings) {
       const input = holder.querySelector(`[data-key="${s.key}"]`);
-      input.value = values[s.key] ?? s.value;
-      input.previousElementSibling.textContent = `${input.value}${s.unit ? ` ${s.unit}` : ''}`;
+      if (document.activeElement !== input) input.value = values[s.key] ?? s.value;
+      input.previousElementSibling.textContent = s.type === 'text' ? '' : `${input.value}${s.unit ? ` ${s.unit}` : ''}`;
     }
     $('#partNote').textContent = kind === 'gear'
       ? `Tooth circle: ${(GEAR_MODULE * values.teeth * obj.scale.x).toFixed(2)} cm. Drag another gear close to mesh them.`

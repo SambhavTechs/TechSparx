@@ -20,6 +20,7 @@ const GROUPS = [
     ['Shift + M', 'Mirror front to back'],
     ['Alt + M', 'Mirror upside down'],
     ['D', 'Drop onto what is underneath'],
+    ['L', 'Align: dots to line up two or more picked shapes'],
   ]],
   ['Move a selected shape', [
     ['↑ / ↓', 'Move it away or closer'],

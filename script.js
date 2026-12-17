@@ -18,6 +18,8 @@ import {
 import { PARTS, makePart, defaultsFor } from './machine.js';
 import { initCombine } from './combine.js';
 import { initCadKeys } from './cadkeys.js';
+import { initAlignPoints } from './alignpoints.js';
+import './generators.js';
 import { initBuild } from './build.js';
 import { initVision } from './vision.js';
 import { initHouse } from './house.js';
@@ -525,7 +527,7 @@ function spawn(geometry, name, extra) {
   pushUndo();
   const gap = extra?.kind === 'panel' && extra.opacity < 1 ? newestFreeGap() : null;
   // Machine parts stay where you put them, so they can float and be stacked in the air.
-  const floating = extra?.part || !$('#stickyNew').checked;
+  const floating = (extra?.part && PARTS[extra.part.kind]?.group !== 'generators') || !$('#stickyNew').checked;
   const obj = addObject(geometry, name, floating ? { ...extra, free: true } : extra);
   const spot = app.spawnSpot?.(obj);
   if (gap) {
@@ -1142,6 +1144,8 @@ function buildLibrary() {
         () => spawn(entry.make(), entry.name, entry.extra())));
     }
   }
+  const generatorsGrid = section('generators', 'Shape Generators');
+  $('#basicSection').after($('#generatorsSection'));
   const partsGrid = section('parts', 'Machine Parts');
   const electronicsGrid = section('electronics', 'Electronics and Circuits');
   for (const [kind, spec] of Object.entries(PARTS)) {
@@ -1150,7 +1154,7 @@ function buildLibrary() {
     const image = thumbnail(new THREE.Mesh(geometry, material));
     geometry.dispose();
     material.dispose();
-    (spec.group === 'electronics' ? electronicsGrid : partsGrid).append(libraryButton({ name: spec.name, image, tip: spec.tip },
+    ({ electronics: electronicsGrid, generators: generatorsGrid }[spec.group] ?? partsGrid).append(libraryButton({ name: spec.name, image, tip: spec.tip },
       () => spawn(makePart(kind, {}), spec.name, { part: { kind, values: defaultsFor(kind), color: spec.color } })));
   }
   $('#partsSection').hidden = true;
@@ -1289,7 +1293,7 @@ function updateNoMatch() {
 
 function filterLibrary() {
   const query = $('#search').value.trim().toLowerCase();
-  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'parts', 'electronics', 'people', 'local', 'scapes']) {
+  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'generators', 'parts', 'electronics', 'people', 'local', 'scapes']) {
     let shown = 0;
     for (const button of $$(`#${id}Grid .item`)) {
       button.hidden = !button.dataset.search.includes(query);
@@ -2822,7 +2826,7 @@ function copySelected() {
     return twin;
   });
   // A hole copied alone still floats; everything else rests again.
-  obj.userData.free = source.userData.hole || !!source.userData.part;
+  obj.userData.free = source.userData.hole || (!!source.userData.part && PARTS[source.userData.part.kind]?.group !== 'generators');
   select(null);
   select(obj);
   twins.forEach((twin) => { state.extra.add(twin); highlight(twin); });
@@ -3287,6 +3291,7 @@ Object.assign(app, {
 setupUI();
 initCombine(app);
 initCadKeys(app);
+initAlignPoints(app);
 initPeople(app);
 initBuild(app);
 initHouse(app);

@@ -160,6 +160,7 @@ export function finishName(obj) {
   const part = obj.userData.part;
   if (part) {
     if (PARTS[part.kind]?.group === 'electronics') return 'gloss';
+    if (PARTS[part.kind]?.group === 'generators') return PARTS[part.kind].finish ?? 'plastic';
     // Grey and dull-colored parts are bare metal; brightly colored ones are painted.
     // A strong color on a mirror-like metal just reflects the gray studio and looks washed out.
     return vivid(part.color, obj.geometry) ? 'paint' : 'metal';
