@@ -22,6 +22,7 @@ import { initAlignPoints } from './alignpoints.js';
 import './generators.js';
 import { initExportPro } from './export-pro.js';
 import { initGraphicsUltra } from './graphics-ultra.js';
+import { initRaytracer } from './raytracer.js';
 import { initBlender } from './blender-mechanics.js';
 import { initModifiers } from './modifiers.js';
 import { initMeshEdit } from './meshedit.js';
@@ -3307,6 +3308,7 @@ app.filterLibrary = filterLibrary;
 initScapes(app);
 initExportPro(app);
 initGraphicsUltra(app);       // contact shadows, lighting, depth of field, materials
+initRaytracer(app);           // Z: shading modes and Cycles ray tracing
 initBlender(app);             // after the studio and scapes: it draws the axis gizmo over each frame
 initModifiers(app);
 initMeshEdit(app);
