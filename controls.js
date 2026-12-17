@@ -42,6 +42,8 @@ const GROUPS = [
   ]],
   ['Other', [
     ['?', 'Open or close this panel'],
+    ['[', 'Hide or show the shapes panel'],
+    [']', 'Hide or show the properties panel'],
     ['Esc', 'Leave presentation or the tour'],
     ['← / →', 'Previous or next step in the tour'],
     ['Enter', 'Confirm a photo crop'],

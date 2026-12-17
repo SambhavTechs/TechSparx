@@ -26,7 +26,9 @@ export function initFriends(app) {
 
   const role = () => profile?.role ?? null;
   // can('beta'): admins and beta testers. can('admin'): admins only.
-  const can = (what) => (what === 'admin' ? role() === 'admin' : role() === 'admin' || role() === 'beta_tester');
+  // can('head'): the head admin, who alone can make and remove admins.
+  const can = (what) => (what === 'head' ? role() === 'admin' && !!profile?.head
+    : what === 'admin' ? role() === 'admin' : role() === 'admin' || role() === 'beta_tester');
   app.roleHooks ??= [];
 
   function setProfile(next) {
@@ -36,7 +38,7 @@ export function initFriends(app) {
     document.body.classList.toggle('role-beta', can('beta'));
     const tag = $('#roleTag');
     tag.hidden = !can('beta');
-    tag.textContent = role() === 'admin' ? 'ADMIN' : 'BETA';
+    tag.textContent = can('head') ? 'HEAD ADMIN' : role() === 'admin' ? 'ADMIN' : 'BETA';
     tag.className = `role-badge ${role() === 'admin' ? 'admin' : 'beta'}`;
     $('#friendsBtn').hidden = !(cloud.online && cloud.user());
     if (role() !== before) app.roleHooks.forEach((hook) => hook(role()));
@@ -79,7 +81,7 @@ export function initFriends(app) {
     return a;
   }
   function badge(p) {
-    if (p.role === 'admin') return el('small', 'role-badge admin', 'ADMIN');
+    if (p.role === 'admin') return el('small', 'role-badge admin', p.head ? 'HEAD ADMIN' : 'ADMIN');
     if (p.role === 'beta_tester') return el('small', 'role-badge beta', 'BETA');
     return null;
   }
@@ -306,14 +308,18 @@ export function initFriends(app) {
       $('#adminList').replaceChildren(...(users.length ? users.map((u) => {
         const joined = new Date(u.created).toLocaleDateString();
         const status = `${u.online ? 'Online' : ago(u.lastSeen)} · joined ${joined}`;
-        if (u.role === 'admin') return row(u, status, el('small', 'note locked', 'Admin (server)'));
+        const head = can('head');
+        if (u.head) return row(u, status, el('small', 'note locked', 'Head admin'));
+        if (u.role === 'admin' && !head) return row(u, status, el('small', 'note locked', 'Admin'));
         const toggle = el('div', 'seg-toggle');
-        for (const [value, label] of [['user', 'User'], ['beta_tester', 'Beta tester']]) {
+        const choices = [['user', 'User'], ['beta_tester', 'Beta'], ...(head ? [['admin', 'Admin']] : [])];
+        for (const [value, label] of choices) {
           const b = button(label, u.role === value ? 'active' : '', async () => {
             if (u.role === value) return;
+            if (value === 'admin' && !confirm(`Make ${u.name} an admin? They can choose beta testers and ban people. Only you can remove them.`)) return;
             try {
               await cloud.call('adminrole', { key: u.key, role: value });
-              adminMessage(`${u.name} is now ${value === 'beta_tester' ? 'a beta tester' : 'a normal user'}.`, true);
+              adminMessage(`${u.name} is now ${value === 'admin' ? 'an admin' : value === 'beta_tester' ? 'a beta tester' : 'a normal user'}.`, true);
               adminSearch();
               refresh();
             } catch (error) {
@@ -385,7 +391,7 @@ export function initFriends(app) {
       const me = await cloud.call('me');
       if (cloud.user()?.key !== user.key) return;
       if (!me.uid) markOld();
-      setProfile({ key: user.key, uid: me.uid, role: me.role ?? 'user', avatarV: me.avatarV ?? 0, avatarCrop: me.avatarCrop ?? '' });
+      setProfile({ key: user.key, uid: me.uid, role: me.role ?? 'user', head: !!me.head, avatarV: me.avatarV ?? 0, avatarCrop: me.avatarCrop ?? '' });
       app.profile?.paintMe();
       ping();
       if (!$('#friendsDrawer').hidden) refresh();

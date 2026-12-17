@@ -64,7 +64,7 @@ export function progress(track, stats) {
 // Every badge a profile has earned, most special first.
 export function badgesOf(p) {
   const list = [];
-  if (p.role === 'admin') list.push({ icon: 'admin', cls: 'role-admin', tip: 'Admin: runs TechSparx' });
+  if (p.role === 'admin') list.push({ icon: 'admin', cls: 'role-admin', tip: p.head ? 'Head admin: runs TechSparx' : 'Admin: helps run TechSparx' });
   if (p.role === 'admin' || p.role === 'beta_tester') list.push({ icon: 'beta', cls: 'role-beta', tip: 'Beta Tester: tries new features first' });
   if (p.created && p.created < EARLY_UNTIL) list.push({ icon: 'early', cls: 'early', tip: 'Early Builder: joined in the first months of TechSparx' });
   for (const track of TRACKS) {
@@ -193,7 +193,7 @@ export function initProfile(app) {
     $('#profileBadges').replaceChildren(...badgesOf(view).map((b) => badgeChip(b)));
     const name = $('#profileName');
     name.replaceChildren(document.createTextNode(p.name));
-    if (p.role === 'admin') name.append(el('small', 'role-badge admin', 'ADMIN'));
+    if (p.role === 'admin') name.append(el('small', 'role-badge admin', p.head ? 'HEAD ADMIN' : 'ADMIN'));
     else if (p.role === 'beta_tester') name.append(el('small', 'role-badge beta', 'BETA'));
     $('#profileStatus').textContent = p.me ? 'This is you' : p.online ? 'Online now' : ago(p.lastSeen);
     $('#profileStatus').classList.toggle('online', !!p.online && !p.me);

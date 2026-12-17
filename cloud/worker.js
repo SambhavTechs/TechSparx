@@ -33,7 +33,7 @@ function banLeft(ms) {
 }
 function checkBan(env, user) {
   const left = Number(user?.banned_until || 0) - Date.now();
-  if (!(left > 0) || roleOf(env, user) === 'admin') return;
+  if (!(left > 0) || isHead(env, user)) return;
   const problem = new Problem(`This account is banned for another ${banLeft(left)}.${user.ban_reason ? ` Reason: ${user.ban_reason}` : ''}`, 403);
   problem.banned = true;
   throw problem;
@@ -133,7 +133,7 @@ async function prepare(env) {
 
 /* --------------------------------------------------------------------- roles */
 
-const ROLES = ['user', 'beta_tester'];          // what an admin can give; admin itself comes from the secret
+const ROLES = ['user', 'beta_tester', 'admin']; // what can be given; only the head admin gives or takes 'admin'
 const UID = /^[0-9a-f]{32}$/;
 const ONLINE_MS = 90 * 1000;                    // seen within this long = online
 const MAX_BUILD_REPORT = 600;                   // seconds of building one report can add
@@ -153,10 +153,13 @@ function looksLike(mime, base64) {
   if (mime === 'image/webp') return starts(0x52, 0x49, 0x46, 0x46) && String.fromCharCode(...head.slice(8, 12)) === 'WEBP';
   return false;
 }
-// ADMIN_USERNAME (a Worker secret or variable) names the admin accounts, comma separated.
+// ADMIN_USERNAME (a Worker secret or variable) names the head admins, comma separated.
+// They are admins nobody can change, ban or remove. Other admins are chosen by a head
+// admin in the admin panel (stored role 'admin'), and only a head admin can remove them.
 const adminNames = (env) => (env.ADMIN_USERNAME || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const isHead = (env, user) => !!user && adminNames(env).includes(user.key);
 function roleOf(env, user) {
-  if (adminNames(env).includes(user.key)) return 'admin';
+  if (isHead(env, user) || user.role === 'admin') return 'admin';
   return user.role === 'beta_tester' ? 'beta_tester' : 'user';
 }
 // Use in any route: await allow(env, user, 'admin') or allow(env, user, 'beta').
@@ -168,7 +171,7 @@ function allow(env, user, what) {
 
 const pairOf = (a, b) => (a < b ? [a, b] : [b, a]);
 const person = (env, row, now = Date.now()) => ({
-  uid: row.uid, name: row.display, role: roleOf(env, row),
+  uid: row.uid, name: row.display, role: roleOf(env, row), head: isHead(env, row),
   online: Number(row.last_seen) > now - ONLINE_MS, lastSeen: Number(row.last_seen) || 0, avatarV: Number(row.avatar_v) || 0, avatarCrop: row.avatar_crop || '',
 });
 
@@ -477,9 +480,10 @@ const ROUTES = {
     const { user } = await signedIn(request, env);
     const role = roleOf(env, user);
     // Keep the stored role in step with ADMIN_USERNAME (someone taken off it is a user again).
-    const stored = role === 'admin' ? 'admin' : user.role === 'admin' ? 'user' : user.role;
+    const head = isHead(env, user);
+    const stored = head ? 'head_admin' : user.role === 'head_admin' ? 'user' : user.role;
     await sql(env, { query: 'UPDATE users SET last_seen = $2, role = $3 WHERE key = $1', params: [user.key, Date.now(), stored] });
-    return { key: user.key, display: user.display, hasPassword: user.has_password !== false, uid: user.uid, role, avatarV: Number(user.avatar_v) || 0, avatarCrop: user.avatar_crop || '' };
+    return { key: user.key, display: user.display, hasPassword: user.has_password !== false, uid: user.uid, role: head ? 'admin' : roleOf(env, { ...user, role: stored }), head, avatarV: Number(user.avatar_v) || 0, avatarCrop: user.avatar_crop || '' };
   },
 
   /* ------------------------------------------------- friends and presence */
@@ -718,6 +722,8 @@ const ROUTES = {
     const { user } = await signedIn(request, env);
     allow(env, user, 'admin');
     const uid = need(body, 'uid', UID);
+    const [target] = await sql(env, { query: 'SELECT key FROM users WHERE uid = $1', params: [uid] });
+    if (isHead(env, target) && !isHead(env, user)) throw new Problem('Only the head admin can do that to the head admin.', 403);
     await sql(env, [
       { query: 'DELETE FROM user_images WHERE uid = $1', params: [uid] },
       { query: "UPDATE users SET avatar_v = 0, banner_v = 0, avatar_crop = '', banner_crop = '' WHERE uid = $1", params: [uid] },
@@ -745,7 +751,8 @@ const ROUTES = {
     if (!Number.isSafeInteger(minutes) || minutes < 0 || minutes > MAX_BAN_MINUTES) throw new Problem('Pick a ban between 1 minute and 1 year.');
     const target = await findUser(env, need(body, 'key'));
     if (!target) throw new Problem('That account could not be found.', 404);
-    if (roleOf(env, target) === 'admin') throw new Problem('Admins cannot be banned.');
+    if (isHead(env, target)) throw new Problem('Nobody can ban the head admin.', 403);
+    if (roleOf(env, target) === 'admin' && !isHead(env, user)) throw new Problem('Only the head admin can ban an admin.', 403);
     const until = minutes ? Date.now() + minutes * 60000 : 0;
     const reason = minutes ? String(body.reason ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) : '';
     await sql(env, { query: 'UPDATE users SET banned_until = $2, ban_reason = $3 WHERE key = $1', params: [target.key, until, reason] });
@@ -756,10 +763,11 @@ const ROUTES = {
     const { user } = await signedIn(request, env);
     allow(env, user, 'admin');
     const role = need(body, 'role');
-    if (!ROLES.includes(role)) throw new Problem('Roles that can be given are user and beta_tester.');
+    if (!ROLES.includes(role)) throw new Problem('Roles that can be given are user, beta_tester and admin.');
     const target = await findUser(env, need(body, 'key'));
     if (!target) throw new Problem('That account could not be found.', 404);
-    if (roleOf(env, target) === 'admin') throw new Problem('Admins are set by the ADMIN_USERNAME secret on the server.', 400);
+    if (isHead(env, target)) throw new Problem('Nobody can change the head admin.', 403);
+    if ((role === 'admin' || roleOf(env, target) === 'admin') && !isHead(env, user)) throw new Problem('Only the head admin can make or remove admins.', 403);
     await sql(env, { query: 'UPDATE users SET role = $2 WHERE key = $1', params: [target.key, role] });
     return { key: target.key, role };
   },
