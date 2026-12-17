@@ -426,6 +426,7 @@ export function initExportPro(app) {
     controls.enabled = false;
     controls.autoRotate = false;
     controls.update = () => false;            // the recording steers the camera
+    app.cleanView = true;                      // no axis gizmo in the video
     const start = Math.atan2(camera.position.x - center.x, camera.position.z - center.z);
     const lift = THREE.MathUtils.clamp((camera.position.y - center.y) / Math.max(camera.position.distanceTo(center), 0.01), 0.15, 0.6);
     const aim = (t) => {
@@ -446,6 +447,7 @@ export function initExportPro(app) {
       cancelAnimationFrame(frame);
       stream.getTracks().forEach((t) => t.stop());
       controls.update = saved.update;
+      app.cleanView = false;
       controls.enabled = saved.enabled;
       controls.autoRotate = saved.auto;
       camera.position.copy(saved.position);

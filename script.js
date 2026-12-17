@@ -21,6 +21,9 @@ import { initCadKeys } from './cadkeys.js';
 import { initAlignPoints } from './alignpoints.js';
 import './generators.js';
 import { initExportPro } from './export-pro.js';
+import { initBlender } from './blender-mechanics.js';
+import { initModifiers } from './modifiers.js';
+import { initMeshEdit } from './meshedit.js';
 import { initBuild } from './build.js';
 import { initVision } from './vision.js';
 import { initHouse } from './house.js';
@@ -1381,7 +1384,8 @@ const aim = (event) => aimAt(event.clientX, event.clientY);
 
 function pick(event, exclude) {
   aim(event);
-  const list = exclude ? world.children.filter((o) => !exclude.has(o)) : world.children;
+  // hidden and locked things (outliner) cannot be clicked
+  const list = world.children.filter((o) => o.visible && !o.userData.locked && !exclude?.has(o));
   return raycaster.intersectObjects(list, false)[0] ?? null;
 }
 
@@ -3301,6 +3305,9 @@ initSit(app);                 // after the studio: it wraps how a frame is drawn
 app.filterLibrary = filterLibrary;
 initScapes(app);
 initExportPro(app);
+initBlender(app);             // after the studio and scapes: it draws the axis gizmo over each frame
+initModifiers(app);
+initMeshEdit(app);
 initMotion(app);
 initWalk(app);
 initCircuit(app);

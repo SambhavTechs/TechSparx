@@ -949,3 +949,78 @@ body.lib-closed .panel-handle.left svg, body.insp-closed .panel-handle.right svg
 .backup-row img { width: 72px; height: 56px; border-radius: 8px; object-fit: cover; background: var(--bg); }
 .backup-info { flex: 1; display: grid; gap: 2px; min-width: 0; }
 .backup-info small { color: var(--muted); }
+
+/* ===== Blender-style controls (blender-mechanics.js, modifiers.js, meshedit.js) ===== */
+.mono, .bl-bar, .bl-hud .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
+.bl-hud { position: absolute; z-index: 12; top: 64px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 7px 14px; border: 1px solid color-mix(in srgb, var(--cyan) 50%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--bg) 88%, transparent); font: 500 12.5px var(--body); text-align: center; pointer-events: none; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+.bl-hud b { color: var(--cyan); }
+.bl-hud small { display: block; margin-top: 2px; color: var(--muted); font-size: 10.5px; }
+body.bl-modal #viewport canvas { cursor: move; }
+/* a slim status strip along the bottom, like Blender's; the hint and tool options sit above it */
+.bl-bar { position: absolute; z-index: 5; left: 10px; right: 140px; bottom: 8px; display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 8px; border: 1px solid var(--line); border-radius: 9px; background: color-mix(in srgb, var(--bg) 80%, transparent); font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.bl-bar b { color: var(--text); font-weight: 600; }
+.bl-bar .bl-sel { flex: 1; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.bl-bar .bl-mode { padding: 1px 7px; border-radius: 5px; background: var(--cyan-soft, rgba(62, 230, 255, .12)); color: var(--cyan); font: 600 10px var(--head); letter-spacing: .08em; text-transform: uppercase; }
+.bl-bar .bl-mode.edit { background: rgba(255, 160, 46, .16); color: #ffa02e; }
+.bl-bar button { padding: 2px 7px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--muted); font: 500 10px var(--body); cursor: pointer; }
+.bl-bar button:hover { color: var(--text); }
+.bl-bar button.on { border-color: color-mix(in srgb, var(--cyan) 60%, transparent); color: var(--cyan); }
+body:has(.bl-bar:not([hidden])) #hint { bottom: 40px; }
+body:has(.bl-bar:not([hidden])) #toolOptions { bottom: 76px; }
+@media (max-width: 820px) {
+  .bl-bar { display: none; }
+  body:has(.bl-bar:not([hidden])) #hint { bottom: 10px; }
+  body:has(.bl-bar:not([hidden])) #toolOptions { bottom: 8px; }
+  body:has(.bl-bar:not([hidden])):has(#picked:not([hidden])) #toolOptions { bottom: 70px; }
+}
+
+.bl-pie { position: fixed; z-index: 60; width: 0; height: 0; }
+.bl-pie-hub { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; display: grid; place-items: center; border: 2px solid var(--cyan); border-radius: 50%; background: color-mix(in srgb, var(--bg) 90%, transparent); color: var(--cyan); font: 600 10px var(--head); letter-spacing: .1em; text-transform: uppercase; }
+.bl-pie button { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--text); font: 500 12px var(--body); white-space: nowrap; cursor: pointer; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); animation: bl-pop .14s ease-out both; }
+.bl-pie button:hover { border-color: var(--cyan); color: var(--cyan); }
+.bl-pie kbd, .bl-palette kbd { padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; font: 500 10px "JetBrains Mono", monospace; color: var(--muted); }
+@keyframes bl-pop { from { opacity: 0; scale: .7; } }
+
+.bl-palette { position: fixed; inset: 0; z-index: 70; display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; background: rgba(4, 8, 16, .35); }
+.bl-palette-card { width: min(520px, calc(100vw - 24px)); border: 1px solid color-mix(in srgb, var(--cyan) 45%, transparent); border-radius: 14px; background: var(--panel); box-shadow: 0 20px 60px rgba(0, 0, 0, .5); overflow: hidden; }
+.bl-palette input { width: 100%; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); font: 500 15px var(--body); outline: none; }
+.bl-palette ul { margin: 0; padding: 6px; list-style: none; max-height: 50vh; overflow: auto; }
+.bl-palette li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.bl-palette li.on, .bl-palette li:hover { background: var(--cyan-soft, rgba(62, 230, 255, .12)); color: var(--cyan); }
+.bl-palette li.none { color: var(--muted); cursor: default; }
+
+.bl-outliner { position: absolute; z-index: 6; right: 52px; top: 92px; width: 230px; max-height: calc(100% - 170px); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--panel) 94%, transparent); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.bl-out-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--line); font: 600 11px var(--head); letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); }
+.bl-x { border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.bl-outliner ul { margin: 0; padding: 4px; list-style: none; overflow: auto; }
+.bl-outliner li { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+.bl-outliner li:hover { background: var(--raised); }
+.bl-outliner li.on { background: var(--cyan-soft, rgba(62, 230, 255, .12)); color: var(--cyan); }
+.bl-outliner li.off span { opacity: .45; text-decoration: line-through; }
+.bl-outliner li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-outliner li.none { color: var(--muted); cursor: default; }
+.bl-outliner li button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; }
+.bl-outliner li button:hover { color: var(--text); background: var(--raised); }
+.bl-outliner li button.locked { color: #ffa02e; }
+.bl-outliner svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bl-kind { width: 8px; height: 8px; flex: none; border-radius: 2px; background: var(--cyan); }
+.bl-kind.hole { background: #aab6cc; } .bl-kind.part { background: #f27cc6; } .bl-kind.person { background: #7dff6a; border-radius: 50%; } .bl-kind.fixture { background: #ffa02e; }
+
+.bl-boxsel { position: fixed; z-index: 40; border: 1px dashed #ffa02e; background: rgba(255, 160, 46, .1); pointer-events: none; }
+body.bl-editing #viewport canvas { cursor: crosshair; }
+
+#modBox { margin-top: 14px; }
+#modBox h3 { margin-bottom: 6px; }
+.mod-add { display: flex; gap: 6px; }
+.mod-add select { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); font: 500 12px var(--body); }
+.mod-add .btn { height: 30px; padding: 0 10px; }
+.mod-card { margin-top: 8px; padding: 6px 8px 8px; border: 1px solid var(--line); border-left: 3px solid var(--cyan); border-radius: 8px; background: var(--raised); }
+.mod-card.off { opacity: .55; border-left-color: var(--muted); }
+.mod-head { display: flex; align-items: center; gap: 2px; margin-bottom: 2px; }
+.mod-head b { flex: 1; font: 600 12px var(--head); letter-spacing: .04em; }
+.mod-head button { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; }
+.mod-head button:hover:not(:disabled) { background: var(--panel); color: var(--text); }
+.mod-head button:disabled { opacity: .3; cursor: default; }
+.mod-head button.on { color: var(--cyan); }
+.mod-card .field, .mod-card .picker, .mod-card .check { margin-top: 4px; font-size: 11.5px; }
+.mod-card .check { display: flex; align-items: center; gap: 6px; }
