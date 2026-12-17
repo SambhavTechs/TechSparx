@@ -17,6 +17,7 @@ import {
 } from './geometry.js';
 import { PARTS, makePart, defaultsFor } from './machine.js';
 import { initCombine } from './combine.js';
+import { initCadKeys } from './cadkeys.js';
 import { initBuild } from './build.js';
 import { initVision } from './vision.js';
 import { initHouse } from './house.js';
@@ -2362,7 +2363,7 @@ function setDimension(obj, axis, value) {
 }
 
 // The first time a shape is resized or turned, how it started is remembered so
-// Reset (Ctrl+D) can bring it back. A new geometry (sculpting, cutting) starts over.
+// Reset (Ctrl+Shift+D) can bring it back. A new geometry (sculpting, cutting) starts over.
 function rememberHome(obj) {
   obj.userData.home = { size: currentSize(obj).toArray(), quat: obj.quaternion.toArray(), gid: obj.geometry.uuid };
 }
@@ -3155,9 +3156,9 @@ function setupUI() {
 
   $('#resetShapeBtn').addEventListener('click', resetToDefault);
   $$('[data-reset-settings]').forEach((b) => b.addEventListener('click', resetToDefault));
-  // Ctrl+D would bookmark the page, so it is ours while building.
+  // Ctrl+Shift+D resets (Ctrl+D is Duplicate, in cadkeys.js).
   window.addEventListener('keydown', (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'd') return;
+    if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.key.toLowerCase() !== 'd') return;
     e.preventDefault();
     if ($$('.overlay').some((o) => !o.hidden) || state.presenting) return;
     resetToDefault();
@@ -3244,7 +3245,7 @@ new ResizeObserver(resize).observe(viewport);
 Object.assign(app, {
   rim, fill, overlays: [selectionBox, gizmoHelper, brushRing, preview],
   floor, grid, sun, pushUndo, snapshot, addObject, removeObject, applyLook, select, highlight, byId, colorOf, spawn, duplicate, clearWorld,
-  place, dropDown, attach, followSupport, keepAboveFloor, worldBox, setRotation, reshape, replaceGeometry,
+  place, dropDown, attach, followSupport, keepAboveFloor, worldBox, setRotation, reshape, replaceGeometry, setDimension,
   currentSize, surfaceNormal, axisPair, aim, pick, working, toast, updateToolUI, refreshInspector,
   startWindow, finishWindow, fitPane, freeGaps, gapInWorld, newestFreeGap, saveFile, sceneThumbnail, press, moveAt,
   cut, applyCut, sizedGeometry, thicknessAt, undo, redo, rollback, lastPointer,
@@ -3285,6 +3286,7 @@ Object.assign(app, {
 
 setupUI();
 initCombine(app);
+initCadKeys(app);
 initPeople(app);
 initBuild(app);
 initHouse(app);
