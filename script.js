@@ -20,6 +20,7 @@ import { initCombine } from './combine.js';
 import { initCadKeys } from './cadkeys.js';
 import { initAlignPoints } from './alignpoints.js';
 import './generators.js';
+import { initExportPro } from './export-pro.js';
 import { initBuild } from './build.js';
 import { initVision } from './vision.js';
 import { initHouse } from './house.js';
@@ -3077,7 +3078,6 @@ function setupUI() {
 
   $('#undoBtn').addEventListener('click', undo);
   $('#redoBtn').addEventListener('click', redo);
-  $('#exportBtn').addEventListener('click', downloadSTL);
   $('#glbBtn').addEventListener('click', downloadGLB);
   $('#pictureBtn').addEventListener('click', savePicture);
   $('#presentBtn').addEventListener('click', () => present(true));
@@ -3257,7 +3257,7 @@ Object.assign(app, {
   // Live sharing: start a fresh Undo trail, and keep old steps in line with other people's edits.
   resetHistory: () => { forget(history.splice(0)); forget(future.splice(0)); updateHistoryButtons(); },
   eachSnapshot: (fn) => [...history, ...future].forEach(fn),
-  linkedOf, walking: false,
+  linkedOf, walking: false, mmPerUnit: MM_PER_UNIT,
   isBusy: () => state.busy || !!gesture,
   // used by Hand Control, which has no real mouse events
   releaseAt: (event, cancelled) => endGesture(event, cancelled),
@@ -3300,6 +3300,7 @@ initStudio(app);
 initSit(app);                 // after the studio: it wraps how a frame is drawn
 app.filterLibrary = filterLibrary;
 initScapes(app);
+initExportPro(app);
 initMotion(app);
 initWalk(app);
 initCircuit(app);
