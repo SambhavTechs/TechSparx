@@ -21,6 +21,7 @@ import { initCadKeys } from './cadkeys.js';
 import { initAlignPoints } from './alignpoints.js';
 import './generators.js';
 import { initExportPro } from './export-pro.js';
+import { initGraphicsUltra } from './graphics-ultra.js';
 import { initBlender } from './blender-mechanics.js';
 import { initModifiers } from './modifiers.js';
 import { initMeshEdit } from './meshedit.js';
@@ -3305,6 +3306,7 @@ initSit(app);                 // after the studio: it wraps how a frame is drawn
 app.filterLibrary = filterLibrary;
 initScapes(app);
 initExportPro(app);
+initGraphicsUltra(app);       // contact shadows, lighting, depth of field, materials
 initBlender(app);             // after the studio and scapes: it draws the axis gizmo over each frame
 initModifiers(app);
 initMeshEdit(app);

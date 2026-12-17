@@ -539,6 +539,7 @@ export function initBlender(app) {
   const needs = (fn) => () => (state.selected ? fn() : app.toast('Pick a shape first.'));
   // Other files add their own: app.commands.push({ name, keys, run })
   app.commands = [
+    ...(app.commands || []),
     { name: 'Move (grab)', keys: 'G', run: needs(() => beginObjectModal('move')) },
     { name: 'Turn (rotate)', keys: 'R', run: needs(() => beginObjectModal('rotate')) },
     { name: 'Resize (scale)', keys: 'S', run: needs(() => beginObjectModal('scale')) },

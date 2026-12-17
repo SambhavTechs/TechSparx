@@ -261,6 +261,7 @@ export function initStudio(app) {
   });
 
   app.graphics = {
+    composer,                            // graphics-ultra.js adds depth of field to it
     resize,                              // after changing the renderer's pixel ratio (4K pictures)
     get mode() { return mode; },
     get level() { return level; },

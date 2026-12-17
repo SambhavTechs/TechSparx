@@ -989,7 +989,7 @@ body:has(.bl-bar:not([hidden])) #toolOptions { bottom: 76px; }
 .bl-palette li.on, .bl-palette li:hover { background: var(--cyan-soft, rgba(62, 230, 255, .12)); color: var(--cyan); }
 .bl-palette li.none { color: var(--muted); cursor: default; }
 
-.bl-outliner { position: absolute; z-index: 6; right: 52px; top: 92px; width: 230px; max-height: calc(100% - 170px); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--panel) 94%, transparent); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.bl-outliner { position: absolute; z-index: 6; left: 12px; top: 92px; width: 230px; max-height: calc(100% - 170px); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--panel) 94%, transparent); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
 .bl-out-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--line); font: 600 11px var(--head); letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); }
 .bl-x { border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
 .bl-outliner ul { margin: 0; padding: 4px; list-style: none; overflow: auto; }
@@ -1024,3 +1024,27 @@ body.bl-editing #viewport canvas { cursor: crosshair; }
 .mod-head button.on { color: var(--cyan); }
 .mod-card .field, .mod-card .picker, .mod-card .check { margin-top: 4px; font-size: 11.5px; }
 .mod-card .check { display: flex; align-items: center; gap: 6px; }
+
+/* ===== Material studio and Look panel (graphics-ultra.js) ===== */
+#matBox { margin-top: 14px; }
+#matBox h3 { margin-bottom: 6px; }
+.mat-presets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+.mat-presets button { position: relative; padding: 6px 8px 6px 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); font: 500 11.5px var(--body); text-align: left; cursor: pointer; }
+.mat-presets button::before { content: ""; position: absolute; left: 7px; top: 50%; width: 11px; height: 11px; margin-top: -5.5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #8c96a8 55%, #2a3140); }
+.mat-presets .mat-brushed::before { background: linear-gradient(135deg, #f4f6fa, #9aa3b2 40%, #dfe4ec 60%, #7d8696); }
+.mat-presets .mat-glass::before { background: radial-gradient(circle at 35% 30%, #fff, rgba(190, 230, 255, .5) 60%, rgba(120, 170, 220, .35)); border: 1px solid rgba(255, 255, 255, .4); }
+.mat-presets .mat-carpaint::before { background: radial-gradient(circle at 35% 30%, #ffb3c1, #d6204a 55%, #4a0716); }
+.mat-presets .mat-clay::before { background: radial-gradient(circle at 35% 30%, #f6d7c3, #c98d6c 60%, #8a5a40); }
+.mat-presets .mat-neon::before { background: #3ee6ff; box-shadow: 0 0 8px #3ee6ff; }
+.mat-presets .mat-carbon::before { background: repeating-linear-gradient(45deg, #1b1d22 0 2px, #3a3e47 2px 4px); }
+.mat-presets .mat-matte::before { background: #7d8aa3; }
+.mat-presets button:hover { border-color: color-mix(in srgb, var(--cyan) 60%, transparent); }
+.mat-presets button.active { border-color: var(--cyan); background: var(--cyan-soft, rgba(62, 230, 255, .12)); color: var(--cyan); }
+.mat-sliders .field { margin-top: 6px; }
+
+#viewButtons #lookBtn.active { background: var(--cyan-soft); color: var(--cyan); }
+.look-panel { position: absolute; z-index: 7; right: 52px; top: 92px; width: 250px; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--panel) 95%, transparent); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.look-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font: 600 11px var(--head); letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); }
+.look-panel .field, .look-panel .picker, .look-panel .check { margin-top: 8px; font-size: 12px; }
+.look-panel .check { display: flex; align-items: center; gap: 7px; }
+.look-panel .note { margin: 10px 0 0; font-size: 10.5px; color: var(--muted); }
