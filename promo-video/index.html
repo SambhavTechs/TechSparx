@@ -235,7 +235,8 @@ vec3 surfaceOf(float id) {
   return vec3(0.97, 0.0, 0.0);
 }
 
-// Follows one ray through the scene for up to four bounces.
+// Follows one ray through the scene for up to four bounces. Graphics drivers paste the whole scene
+// in at every place it is measured, so each kind of measurement appears once in here.
 vec3 trace(vec3 ro, vec3 rd) {
   vec3 col = vec3(0.0);
   vec3 thr = vec3(1.0);
@@ -249,24 +250,29 @@ vec3 trace(vec3 ro, vec3 rd) {
       if (b > 0) col += thr * env(rd, rough);
       break;
     }
+    float id = floorFirst ? -1.0 : hit.y;
+    vec3 p = ro + rd * (floorFirst ? tf : hit.x);
+    vec3 n = vec3(0.0, 1.0, 0.0);
+    if (!floorFirst) n = normalAt(p);
+    bool glow = id > 3.5 && id < 4.5;
+    bool glass = id > 0.5 && id < 1.5;
+    float lit = 1.0;
+    if (floorFirst || (b == 0 && !glow && !glass)) lit = shadowAt(p + n * 0.012, l);
     if (floorFirst) {
-      vec3 p = ro + rd * tf;
       float fade = exp(-dot(p.xz, p.xz) * 0.11);
-      col += thr * vec3(0.022, 0.023, 0.028) * fade * (0.15 + 0.85 * shadowAt(p, l)) * uLight;
+      col += thr * vec3(0.022, 0.023, 0.028) * fade * (0.15 + 0.85 * lit) * uLight;
       thr *= (0.16 + 0.5 * pow(1.0 - abs(rd.y), 4.0)) * fade;
       ro = p + vec3(0.0, 0.01, 0.0);
       rd.y = -rd.y;
     } else {
-      float id = hit.y;
-      vec3 p = ro + rd * hit.x;
-      vec3 n = normalAt(p);
       vec3 base = colorOf(id, p);
       float fr = pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
-      if (id > 3.5 && id < 4.5) {
+      if (glow) {
         col += thr * base * (2.6 + 3.0 * fr);
         break;
       }
-      if (id > 0.5 && id < 1.5) {
+#if SCENE == 0 || SCENE == 4
+      if (glass) {
         col += thr * env(reflect(rd, n), 0.05) * (0.05 + 0.95 * fr);
         vec3 inDir = refract(rd, n, 0.69);
         vec3 start = p - n * 0.006;
@@ -277,10 +283,11 @@ vec3 trace(vec3 ro, vec3 rd) {
         thr *= base * (1.0 - fr);
         ro = far + n2 * 0.012;
         rd = normalize(outDir);
-      } else {
+      } else
+#endif
+      {
         vec3 sf = surfaceOf(id);
         float ndl = max(dot(n, l), 0.0);
-        float lit = b == 0 ? shadowAt(p + n * 0.012, l) : 1.0;
         float ao = occlusion(p, n);
         col += thr * base * sf.z * (0.075 * ao + ndl * lit * 1.25) * uLight;
         if (id > 1.5 && id < 2.5) col += thr * env(reflect(rd, n), 0.4) * base * 0.9;
@@ -471,8 +478,8 @@ function playSound(e) {
 /* ------------------------------------------- the 3D renderer (WebGL) */
 
 const UNIFORMS = ['uRes', 'uT', 'uMat', 'uP', 'uYaw', 'uPitch', 'uDist', 'uLift', 'uLight', 'uWipe', 'uMarch', 'uShadow', 'uInside', 'uBounce'];
-// Shots in the order they are first needed: the poster frame, then the film from the start.
-const BUILD_ORDER = [4, 0, 1, 5, 2, 3];
+// The poster shot first, then the film's shots, with the people (the biggest to build) last.
+const BUILD_ORDER = [4, 0, 1, 2, 3, 5];
 const gl3 = (() => {
   try {
     const c = document.createElement('canvas');
@@ -481,7 +488,7 @@ const gl3 = (() => {
     const two = !!g;
     if (!g) g = c.getContext('webgl', opts);
     if (!g) return null;
-    // Each shot is its own small program, built in the background one at a time with a pause in
+    // Each shot is its own small program, built in the background one after another with a pause in
     // between, so the graphics driver never has to swallow everything at once and the page stays
     // responsive. Until a shot is ready a simple 2D version stands in for it.
     const parallel = g.getExtension('KHR_parallel_shader_compile');
@@ -500,7 +507,7 @@ const gl3 = (() => {
     g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
 
     const progs = {};
-    let building = null, wait = performance.now() + 700, warned = false;
+    let building = [], wait = performance.now() + 700, warned = false;
     const gl = { c, g, two, off: false, want: null, current: null };
     function start(scene) {
       const shaders = [[g.VERTEX_SHADER, vert], [g.FRAGMENT_SHADER, `${head}#define SCENE ${scene}\n${frag}`]]
@@ -509,11 +516,11 @@ const gl3 = (() => {
       shaders.forEach((s) => g.attachShader(p, s));
       g.bindAttribLocation(p, 0, 'a');
       g.linkProgram(p);
-      building = progs[scene] = { scene, p, shaders, u: {}, state: 'building' };
+      building.push(progs[scene] = { scene, p, shaders, u: {}, state: 'building', since: performance.now() });
     }
     function finish(b) {
       if (parallel && !g.getProgramParameter(b.p, parallel.COMPLETION_STATUS_KHR)) return false;
-      building = null;
+      building = building.filter((x) => x !== b);
       wait = performance.now() + 300;   // a breather for the graphics driver before the next one
       if (!g.getProgramParameter(b.p, g.LINK_STATUS)) {
         console.error(`3D shot ${b.scene} unavailable:`, b.shaders.map((s) => g.getShaderInfoLog(s)).join('\n'), g.getProgramInfoLog(b.p));
@@ -528,13 +535,17 @@ const gl3 = (() => {
     // Once per animation frame. Returns true when a shot has just become ready.
     gl.tick = () => {
       if (gl.off) return false;
-      if (building) return finish(building);
+      let ready = false;
+      for (const b of building.slice()) if (finish(b)) ready = true;
+      // A slow build never holds up the rest: after 2.5 s the next one starts alongside it.
+      if (ready || (building.length && (building.length > 1 || performance.now() - building[0].since < 2500))) return ready;
       if (performance.now() < wait) return false;
       const next = gl.want != null && !progs[gl.want] ? gl.want : BUILD_ORDER.find((s) => !progs[s]);
       if (next != null) start(next);
       return false;
     };
-    gl.busy = () => !!building;
+    gl.busy = () => building.length > 0;
+    gl.loading = (scene) => !gl.off && (!progs[scene] || progs[scene].state === 'building');
     gl.use = (scene) => {
       const b = progs[scene];
       if (gl.off || !b || b.state !== 'ready') { if (!b) gl.want = scene; return null; }
@@ -578,6 +589,14 @@ function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2,
     g.addColorStop(1, `rgba(30,30,34,${clamp(light)})`);
     x.fillStyle = g;
     x.beginPath(); x.arc(W / 2, cy, R, 0, TAU); x.fill();
+    if (gl3 && gl3.loading(scene)) {
+      x.save();
+      x.fillStyle = `rgba(134,134,139,${clamp(light) * 0.9})`;
+      x.font = `500 ${Math.round(Math.min(W, H) * 0.022)}px ${FONT}`;
+      x.textAlign = 'center';
+      x.fillText('Preparing 3D…', W / 2, cy + R + Math.min(W, H) * 0.06);
+      x.restore();
+    }
     return;
   }
   drew3D = true;
