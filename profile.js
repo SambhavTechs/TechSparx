@@ -1,4 +1,4 @@
-// TechSparx profiles: a Discord-style card for every account, with badges.
+// TechSparx profiles: a card for every account, with a banner and badges.
 //
 // The card shows a banner, the person's face and name, their role, an "about me",
 // when they joined, four counts, and badges. Badges come in tiers (bronze, silver,

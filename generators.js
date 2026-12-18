@@ -1,4 +1,4 @@
-// Shape generators, Tinkercad style: each one is rebuilt from sliders in the inspector
+// Shape generators: each one is rebuilt from sliders in the inspector
 // (they use the same settings system as the machine parts). They sit with the shapes, in
 // "Shape Generators", and rest on things like other shapes do.
 

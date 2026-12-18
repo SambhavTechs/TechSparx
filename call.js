@@ -31,12 +31,21 @@ const CSS = `
 
 /* The intro is the film from the TechSparx boot screen, in neon green. */
 @property --vc-wrap { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-.vc-intro { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; overflow: hidden; animation: vc-out 2900ms ease both; }
-@keyframes vc-out { 0% { opacity: 0; } 9%, 76% { opacity: 1; } 100% { opacity: 0; } }
+.vc-intro { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; overflow: hidden; animation: vc-out 1500ms ease both; }
+/* a semi-opaque neon tint over the blurred app, wiping in left to right behind a slanted lit edge */
+.vc-tint { position: absolute; inset: 0; background: linear-gradient(100deg, rgba(16, 34, 4, .62), rgba(30, 52, 6, .62));
+  -webkit-backdrop-filter: blur(7px) saturate(1.25); backdrop-filter: blur(7px) saturate(1.25);
+  clip-path: polygon(0 0, 0 0, -20% 100%, -20% 100%); animation: vc-tint 460ms cubic-bezier(.5, 0, .2, 1) forwards; }
+@keyframes vc-tint { to { clip-path: polygon(0 0, 120% 0, 100% 100%, -20% 100%); } }
+.vc-edge { position: absolute; top: -10%; bottom: -10%; left: 0; width: 12px; transform: translateX(-10vw) skewX(-19deg);
+  background: linear-gradient(90deg, transparent, #eaff70 40%, #39ff14 60%, transparent); box-shadow: 0 0 26px 6px rgba(212, 255, 0, .55);
+  animation: vc-edge 460ms cubic-bezier(.5, 0, .2, 1) forwards; }
+@keyframes vc-edge { to { transform: translateX(110vw) skewX(-19deg); opacity: .0; } }
+@keyframes vc-out { 0% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 .vc-wrap { position: absolute; inset: 0; --vc-wrap: 0deg;
   -webkit-mask: conic-gradient(from 180deg, #000 var(--vc-wrap), transparent calc(var(--vc-wrap) + 80deg)), conic-gradient(from 180deg, transparent calc(280deg - var(--vc-wrap)), #000 calc(360deg - var(--vc-wrap)));
   mask: conic-gradient(from 180deg, #000 var(--vc-wrap), transparent calc(var(--vc-wrap) + 80deg)), conic-gradient(from 180deg, transparent calc(280deg - var(--vc-wrap)), #000 calc(360deg - var(--vc-wrap)));
-  animation: vc-wrap 1.1s cubic-bezier(.3, .1, .2, 1) .05s forwards; }
+  animation: vc-wrap .7s cubic-bezier(.3, .1, .2, 1) .05s forwards; }
 .vc-wrap.open { -webkit-mask: none; mask: none; }
 @keyframes vc-wrap { to { --vc-wrap: 200deg; } }
 .vc-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; will-change: opacity; }
@@ -52,7 +61,7 @@ const CSS = `
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: clamp(2px, 1vw, 18px);
   padding: 0 6%; white-space: nowrap; font-family: 'Bahnschrift Condensed', 'Roboto Condensed', 'Arial Narrow', Impact, sans-serif;
   font-stretch: condensed; font-weight: 900; font-style: italic; text-transform: uppercase;
-  animation: vc-title 2900ms cubic-bezier(.16, 1, .3, 1) both; }
+  animation: vc-title 1500ms cubic-bezier(.16, 1, .3, 1) both; }
 @keyframes vc-title {
   0%, 6% { opacity: 0; translate: -5% 0; }
   20%    { opacity: 1; translate: 0 0; }
@@ -76,11 +85,13 @@ const CSS = `
     repeating-linear-gradient(to bottom, transparent 0 3px, rgba(212, 255, 0, .13) 3px 4px); }
 .vc-badge::after { content: ''; position: absolute; top: -20%; bottom: -20%; left: 0; width: 28%;
   background: linear-gradient(90deg, transparent, rgba(234, 255, 112, .38), transparent);
-  animation: vc-scan 1100ms 500ms ease-in-out 2 both; }
+  animation: vc-scan 600ms 350ms ease-in-out 1 both; }
 @keyframes vc-scan { from { transform: translateX(-130%) skewX(-18deg); } to { transform: translateX(470%) skewX(-18deg); } }
 @media (prefers-reduced-motion: reduce) {
   .vc-wrap { -webkit-mask: none; mask: none; animation: none; }
   .vc-wrap canvas + canvas, .vc-badge::after { animation: none; }
+  .vc-tint { animation: none; clip-path: none; }
+  .vc-edge { display: none; }
   .vc-title { animation: none; }
 }
 `;
@@ -225,7 +236,7 @@ function sweepPanels(layer) {
     if (!el || !el.offsetWidth || !el.animate) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 4 || r.height < 4) continue;
-    const delay = 120 + Math.round(520 * (r.left + r.top * 0.8) / Math.max(innerWidth, 1));
+    const delay = 80 + Math.round(360 * (r.left + r.top * 0.8) / Math.max(innerWidth, 1));
     const pane = document.createElement('div');
     pane.className = 'vc-pane';
     pane.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;border-radius:${getComputedStyle(el).borderRadius}`;
@@ -233,7 +244,7 @@ function sweepPanels(layer) {
     band.className = 'vc-band';
     pane.append(band);
     layer.append(pane);
-    const time = 700 + Math.min(r.width, 1400) * 0.35;
+    const time = 520 + Math.min(r.width, 1400) * 0.2;
     pane.animate([{ opacity: 0 }, { opacity: 1, offset: 0.18 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }],
       { duration: time, delay, easing: 'ease-out', fill: 'both' });
     const lean = Math.tan(18 * Math.PI / 180) * r.height / 2;
@@ -248,6 +259,7 @@ function intro() {
   el.className = 'vc-intro';
   el.setAttribute('aria-hidden', 'true');
   el.innerHTML = `
+    <div class="vc-tint"></div><i class="vc-edge"></i>
     <div class="vc-wrap"><canvas></canvas><canvas></canvas></div>
     <div class="vc-title"><span class="vc-voice">Voice</span><canvas class="vc-prism"></canvas><div class="vc-badge"><span>Activated</span></div></div>`;
   const wrap = el.querySelector('.vc-wrap');
@@ -256,7 +268,7 @@ function intro() {
   document.body.append(el);
   sweepPanels(el);
   prism(el.querySelector('.vc-prism'));
-  setTimeout(() => el.remove(), 2900);
+  setTimeout(() => el.remove(), 1500);           // the whole intro lasts 1.5 seconds
 }
 
 export function initCall(app, links) {
@@ -508,7 +520,7 @@ export function initCall(app, links) {
   $('#voiceLeave').addEventListener('click', leave);
   $('#voiceMute').addEventListener('click', () => {
     if (!call) return;
-    // unmuting while deafened also lets you hear again, as in Discord
+    // unmuting while deafened also lets you hear again
     if (call.muted && call.deaf) { call.deaf = false; call.peers.forEach((p) => { p.audio.muted = false; }); }
     setMuted(!call.muted);
     draw();

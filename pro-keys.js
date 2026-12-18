@@ -1,4 +1,4 @@
-// Blender-style controls, kept simple:
+// TechSparx Pro Keys: power-user controls, kept simple:
 //   G / R / S     move, turn or resize with the mouse. Then X, Y or Z keeps it on one
 //                 axis, Shift+X/Y/Z keeps it off that axis. Type a number for an exact
 //                 amount, hold Shift to go slowly, Ctrl to snap. Click or Enter to keep
@@ -16,9 +16,9 @@ import { toSoup, toGeometry } from './meshops.js';
 
 const AXES = ['x', 'y', 'z'];
 const AXIS_COLORS = [0xff4f6d, 0x7dff6a, 0x4fa3ff];
-const STORE = 'techsparx.blender';
+const STORE = 'techsparx.prokeys';
 
-export function initBlender(app) {
+export function initProKeys(app) {
   const { $, $$, state, world, scene, camera, controls, renderer } = app;
   const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
   const prefs = { guides: saved.guides ?? true, outliner: saved.outliner ?? false, telemetry: saved.telemetry ?? true };

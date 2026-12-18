@@ -1,15 +1,15 @@
-// Shading modes (Z), like Blender's viewport:
+// Shading modes (Z), TechSparx viewport styles:
 //   Wireframe          just the edges
 //   Clay               one soft clay color, to judge the shape
 //   Material preview   colors and finishes, no camera effects
 //   Studio             the normal TechSparx look
-//   Cycles ray trace   a real path tracer: reflections, see-through glass, soft area
+//   Spark Trace        a real path tracer: reflections, see-through glass, soft area
 //                      shadows and light bouncing between things. While the view moves
 //                      it shows the normal look; when everything is still it refines,
 //                      1 to 64 samples, shown on the badge.
 //
-// The ray tracer is three-gpu-pathtracer 0.0.23 (the last version that works with
-// three.js r170), loaded only the first time Cycles is switched on.
+// The ray tracer is an open-source GPU path tracer pinned to 0.0.23 (the last version that
+// works with the 3D engine release used here), loaded only the first time Spark Trace is switched on.
 
 import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
@@ -21,7 +21,7 @@ const MODES = [
   { id: 'clay', label: 'Clay', key: '2' },
   { id: 'material', label: 'Material preview', key: '3' },
   { id: 'studio', label: 'Studio', key: '4' },
-  { id: 'cycles', label: 'Cycles ray trace', key: '5' },
+  { id: 'spark', label: 'Spark Trace ray tracing', key: '5' },
 ];
 
 // A soft clay ball, drawn in code, for the Clay mode's matcap.
@@ -56,7 +56,7 @@ export function initRaytracer(app) {
     try { draw(); } finally { for (const [o, m] of saved) o.material = m; }
   }
 
-  /* ----------------------------------------------------------------- cycles */
+  /* ----------------------------------------------------------------- spark trace */
 
   let lib = null, tracer = null, loading = null;
   let built = false, sceneSig = '', camSig = '', lastChange = 0, done = false, failed = false;
@@ -148,7 +148,7 @@ export function initRaytracer(app) {
     done = false;
   }
 
-  function enterCycles() {
+  function enterTrace() {
     saved.environment = scene.environment;
     saved.sun = sun.visible;
     scene.environment = env;
@@ -157,7 +157,7 @@ export function initRaytracer(app) {
     built = false;
     sceneSig = '';
   }
-  function leaveCycles() {
+  function leaveTrace() {
     if (saved.environment !== undefined) scene.environment = saved.environment;
     if (saved.sun !== undefined) sun.visible = saved.sun;
     if (area) area.visible = false;
@@ -176,7 +176,7 @@ export function initRaytracer(app) {
   };
 
   let shotWanted = false;
-  function cyclesFrame() {
+  function traceFrame() {
     if (!tracer) { baseRender(false); return; }
     const now = performance.now();
     const cam = camera.matrixWorld.elements.map((v) => v.toFixed(4)).join() + camera.fov;
@@ -192,7 +192,7 @@ export function initRaytracer(app) {
       // one frame later, so the badge shows before the (blocking) build
       if (!buildScene.pending) {
         buildScene.pending = true;
-        setTimeout(() => { buildScene.pending = false; if (mode === 'cycles' && tracer) { try { buildScene(); } catch (error) { console.warn(error); fail(); } } }, 30);
+        setTimeout(() => { buildScene.pending = false; if (mode === 'spark' && tracer) { try { buildScene(); } catch (error) { console.warn(error); fail(); } } }, 30);
       }
       return;
     }
@@ -206,7 +206,7 @@ export function initRaytracer(app) {
       // taken now, before anything else is drawn over the frame
       renderer.domElement.toBlob((blob) => {
         if (!blob) return;
-        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'techsparx-cycles.png' });
+        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'techsparx-spark-trace.png' });
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 4000);
         app.toast('Ray-traced picture saved.');
@@ -227,7 +227,7 @@ export function initRaytracer(app) {
     if (mode === 'material') { renderer.render(scene, camera); return; }
     if (mode === 'wire') { swapped(wire, () => renderer.render(scene, camera)); return; }
     if (mode === 'clay') { swapped(clay, () => baseRender(false)); return; }
-    cyclesFrame();
+    traceFrame();
   };
 
   /* ------------------------------------------------------------ the menu */
@@ -235,7 +235,7 @@ export function initRaytracer(app) {
   const badgeEl = document.createElement('div');
   badgeEl.className = 'rt-badge';
   badgeEl.hidden = true;
-  badgeEl.innerHTML = '<b>Cycles</b><span></span><button type="button" hidden>Save picture</button>';
+  badgeEl.innerHTML = '<b>Spark Trace</b><span></span><button type="button" hidden>Save picture</button>';
   $('#stage').append(badgeEl);
   const badgeText = badgeEl.querySelector('span'), saveBtn = badgeEl.querySelector('button');
   let lastBadge = '';
@@ -259,7 +259,7 @@ export function initRaytracer(app) {
   shadeBtn.type = 'button';
   shadeBtn.id = 'shadeBtn';
   shadeBtn.setAttribute('aria-label', 'Shading mode');
-  shadeBtn.dataset.tip = 'Shading: wireframe, clay, material preview, studio, or Cycles ray tracing. Key: Z';
+  shadeBtn.dataset.tip = 'Shading: wireframe, clay, material preview, studio, or Spark Trace ray tracing. Key: Z';
   shadeBtn.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none" opacity=".55"/></svg>';
   $('#viewButtons')?.append(shadeBtn);
 
@@ -281,19 +281,19 @@ export function initRaytracer(app) {
 
   async function setMode(next) {
     if (next === mode) return;
-    if (mode === 'cycles') leaveCycles();
+    if (mode === 'spark') leaveTrace();
     mode = next;
     document.body.dataset.shading = next;
     shadeBtn.classList.toggle('active', next !== 'studio');
-    badgeEl.hidden = next !== 'cycles';
+    badgeEl.hidden = next !== 'spark';
     lastBadge = '';
-    if (next === 'cycles') {
+    if (next === 'spark') {
       badge('loading the ray tracer…');
       const ok = await load();
-      if (mode !== 'cycles') return;           // switched away while it loaded
+      if (mode !== 'spark') return;           // switched away while it loaded
       if (!ok) { fail(); return; }
-      enterCycles();
-      app.toast('Cycles: hold still and the picture sharpens. Moving shows the normal view.');
+      enterTrace();
+      app.toast('Spark Trace: hold still and the picture sharpens. Moving shows the normal view.');
     } else {
       app.toast(`Shading: ${MODES.find((m) => m.id === next).label}`);
     }
@@ -314,7 +314,7 @@ export function initRaytracer(app) {
   app.commands.push(
     { name: 'Shading menu', keys: 'Z', run: () => openMenu(innerWidth / 2, innerHeight / 3) },
     ...MODES.map((m) => ({ name: `Shading: ${m.label}`, run: () => setMode(m.id) })),
-    { name: 'Save a ray-traced picture (Cycles)', run: async () => { await setMode('cycles'); shotWanted = true; app.toast('Hold still: the picture saves when all samples are done.'); } },
+    { name: 'Save a ray-traced picture (Spark Trace)', run: async () => { await setMode('spark'); shotWanted = true; app.toast('Hold still: the picture saves when all samples are done.'); } },
   );
   app.shading = { get mode() { return mode; }, set: setMode, get samples() { return tracer ? Math.floor(tracer.samples) : 0; } };
 }

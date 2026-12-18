@@ -54,6 +54,47 @@ float gearSolid(vec3 p, float r, float n, float a) {
   return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - 0.012;
 }
 vec2 nearer(vec2 a, vec2 b) { return a.x < b.x ? a : b; }
+float capsule(vec3 p, vec3 a, vec3 b, float r) {
+  vec3 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h) - r;
+}
+// A person facing +x with feet on the floor: rounded torso, shoulders, jointed arms and legs,
+// shoes, hands, a head with hair. walk 0..1 strides, talk 0..1 raises a hand to explain.
+vec2 person(vec3 p, float walk, float ph, float talk, float cloth) {
+  float s = sin(ph) * walk, c = cos(ph) * walk;
+  float bob = abs(c) * 0.025;
+  vec3 hip = vec3(0.0, -0.2 + bob, 0.0);
+  vec3 chest = vec3(0.03, 0.3 + bob, 0.0);
+  float body = capsule(p, hip, chest, 0.17);
+  body = min(body, capsule(p, chest + vec3(0.0, 0.02, -0.19), chest + vec3(0.0, 0.02, 0.19), 0.085));
+  float skin = 1e5;
+  for (int i = 0; i < 2; i++) {
+    float side = i == 0 ? 1.0 : -1.0;
+    float sw = s * side;
+    vec3 top = hip + vec3(0.0, -0.02, 0.1 * side);
+    vec3 knee = top + vec3(0.2 * sw + 0.03, -0.41, 0.0);
+    vec3 foot = vec3(knee.x + 0.12 * sw - 0.14 * max(0.0, c * side), -0.96, top.z);
+    body = min(body, capsule(p, top, knee, 0.085));
+    body = min(body, capsule(p, knee, foot, 0.064));
+    body = min(body, roundBox(p - foot - vec3(0.07, -0.035, 0.0), vec3(0.12, 0.035, 0.055), 0.03));
+    vec3 shoulder = chest + vec3(0.0, 0.0, 0.22 * side);
+    vec3 elbow = shoulder + vec3(-0.17 * sw, -0.27, 0.03 * side);
+    vec3 hand = elbow + vec3(-0.1 * sw + 0.04, -0.24, 0.0);
+    float g = talk * step(0.0, side);
+    elbow = mix(elbow, shoulder + vec3(0.12, -0.24, 0.06), g);
+    hand = mix(hand, elbow + vec3(0.25, 0.06 + 0.05 * sin(uT * 6.0), -0.02), g);
+    body = min(body, capsule(p, shoulder, elbow, 0.062));
+    body = min(body, capsule(p, elbow, hand, 0.05));
+    skin = min(skin, length(p - hand - vec3(0.0, -0.05, 0.0)) - 0.055);
+  }
+  vec3 head = chest + vec3(0.02, 0.3 + 0.012 * sin(uT * 4.3) * talk, 0.0);
+  skin = min(skin, capsule(p, chest, head, 0.05));
+  skin = min(skin, length((p - head) * vec3(1.0, 0.92, 1.05)) - 0.13);
+  // hair on the top and back of the head, never over the face (+x)
+  float hair = max(length(p - head - vec3(-0.025, 0.035, 0.0)) - 0.14, (p.x - head.x) * 0.6 - (p.y - head.y) - 0.02);
+  return nearer(nearer(vec2(body, cloth), vec2(skin, 3.0)), vec2(hair, 5.0));
+}
 
 // returns distance and material id
 vec2 scene(vec3 p) {
@@ -85,6 +126,17 @@ vec2 scene(vec3 p) {
     float d = max((length(p.xz) - r) * 0.8, abs(p.y) - 0.98);
     d = max(d, p.y - (-0.98 + uP * 1.96));
     return vec2(d, 2.0);
+  }
+  if (uScene > 4.5) {
+    // two people walk up to each other and start a conversation
+    float k = clamp(uP, 0.0, 1.0);
+    float walk = 1.0 - smoothstep(0.8, 1.0, k);
+    float talk = smoothstep(0.9, 1.0, k);
+    vec3 a = p - vec3(-1.3 + 0.78 * k, 0.0, -0.1);
+    vec3 b = p - vec3(1.3 - 0.78 * k, 0.0, 0.15);
+    vec2 h = person(a, walk, uT * 7.0, talk * (0.5 + 0.5 * sin(uT * 2.2)), 2.0);
+    h = nearer(h, person(vec3(-b.x, b.y, b.z), walk, uT * 7.0 + 3.14159, talk * (0.5 - 0.5 * sin(uT * 2.2)), 6.0));
+    return nearer(h, vec2(torus(p - vec3(0.0, 0.3, -1.45), 1.7, 0.04), 4.0));
   }
   // the hero shot: chrome, glass, car paint and neon, all seeing each other
   float bob = sin(uT * 2.0) * 0.07;
@@ -279,7 +331,7 @@ void main() {
   float x01 = gl_FragCoord.x / uRes.x;
   float edge = 0.0;
   float mode = 3.0;
-  if (uScene > 3.5) {
+  if (uScene > 3.5 && uScene < 4.5) {
     float base = floor(uWipe);
     float fx = fract(uWipe);
     mode = min(3.0, x01 < fx ? base + 1.0 : base);
@@ -309,17 +361,19 @@ const LOGO_SRC = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5v
 /* ------------------------------ timeline: 120 BPM, one beat = 0.5 s */
 
 const QUERY = 'race car';
+// 35 seconds: search, one F3 click, then the materials morph every 0.45 s, ray tracing,
+// physics, AI humans, slicing, voice, printing and the logo. Every feature shown is released.
+const MATERIALS = ['Brushed Metal', 'Frosted Glass', 'Car Paint', 'Clay', 'Neon Glow', 'Carbon Fiber', 'Matte Plastic'];
+const BEAT = 0.45;                      // one material per 0.45 s
 const T = {
-  open: 0, materials: 3, rays: 7, search: 12.5, f3: 16.5, gears: 19, slice: 23, together: 26,
-  print: 29, soon: 32.5, logo: 37, end: 41.5,
+  open: 0, search: 2.5, f3: 6.5, materials: 8, rays: 11.15, gears: 16.15, humans: 19.15,
+  slice: 23.15, together: 25.65, print: 28.15, logo: 31, end: 35,
   typeStart: 1.2, typeStep: 0.11, f3Click: 0.9, cutAt: 0.75,
 };
-const MATERIALS = ['Brushed Metal', 'Frosted Glass', 'Car Paint', 'Clay', 'Neon Glow', 'Carbon Fiber', 'Matte Plastic'];
-const BEAT = (T.rays - T.materials) / MATERIALS.length;
 
-const events = [{ t: 0, kind: 'riser', len: 2.9 }];
-for (let b = T.materials; b < T.soon; b += 0.5) {
-  const n = Math.round((b - T.materials) * 2);
+const events = [{ t: 0, kind: 'riser', len: 2.4 }];
+for (let b = T.search; b < T.logo; b += 0.5) {
+  const n = Math.round((b - T.search) * 2);
   events.push({ t: b, kind: 'kick' }, { t: b + 0.25, kind: 'hat' });
   if (n % 2 === 1) events.push({ t: b, kind: 'clap' });
   events.push({ t: b + 0.25, kind: 'bass', f: [55, 55, 65.41, 49][Math.floor(n / 4) % 4] });
@@ -327,9 +381,10 @@ for (let b = T.materials; b < T.soon; b += 0.5) {
 events.push({ t: T.search + 0.85, kind: 'click' });
 [...QUERY].forEach((ch, i) => events.push({ t: T.search + T.typeStart + i * T.typeStep, kind: ch === ' ' ? 'space' : 'key' }));
 events.push({ t: T.f3 + T.f3Click, kind: 'click' }, { t: T.slice + T.cutAt, kind: 'cut' });
-for (const t of [T.materials, T.rays, T.search, T.f3, T.gears, T.slice, T.together, T.print]) events.push({ t, kind: 'impact' });
-events.push({ t: T.soon, kind: 'riser', len: 4.4 });
-[0, 1, 2].forEach((i) => events.push({ t: T.soon + i * 1.5, kind: 'impact' }));
+MATERIALS.forEach((_, i) => events.push({ t: T.materials + i * BEAT, kind: 'morph', i }));
+for (let i = 0; i < 6; i++) events.push({ t: T.humans + 3.0 + i * 0.17, kind: 'blip', i });   // the chat starts
+for (const t of [T.search, T.f3, T.materials, T.rays, T.gears, T.humans, T.slice, T.together, T.print]) events.push({ t, kind: 'impact' });
+events.push({ t: T.print + 0.3, kind: 'riser', len: 2.5 });
 events.push({ t: T.logo, kind: 'impact' }, { t: T.logo, kind: 'chord' });
 events.sort((a, b) => a.t - b.t);
 
@@ -391,6 +446,8 @@ function playSound(e) {
     case 'riser': noise(at, e.len, 'bandpass', 200, 0.1, 6500, e.len * 0.9); break;
     case 'click': noise(at, 0.025, 'bandpass', 2600, 0.24); tone(at, 0.09, 'sine', 1200, 500, 0.12); break;
     case 'cut': noise(at, 0.4, 'bandpass', 7500, 0.22, 900); break;
+    case 'morph': tone(at, 0.16, 'sine', 700 + e.i * 90, 1300 + e.i * 110, 0.09); noise(at, 0.08, 'highpass', 6000, 0.05); break;
+    case 'blip': tone(at, 0.09, 'sine', (e.i % 2 ? 520 : 640) * r, (e.i % 2 ? 600 : 560) * r, 0.05, 0.01); break;
     case 'key': case 'space': {
       const low = e.kind === 'space' ? 0.7 : 1;
       noise(at, 0.022, 'highpass', 3200 * r * low, 0.26);
@@ -577,7 +634,7 @@ function glow(cx, cy, r, rgb, a) {
 
 function sceneOpen(k) {
   shot({ scene: 0, t: k, mat: 8, yaw: -1.3 + out(k / 3) * 1.5, pitch: 0.1 + out(k / 3) * 0.16, dist: lerp(9, 5.6, out(k / 2.6)), light: ease(span(k, 0, 1.6)) });
-  word(k, 0.9, 3, 'Imagine.');
+  word(k, 0.6, 2.5, 'Imagine.');
 }
 
 function sceneMaterials(k) {
@@ -595,13 +652,13 @@ function sceneMaterials(k) {
 
 function sceneRays(k) {
   const wipe = ease(span(k, 0.7, 1.5)) + ease(span(k, 1.7, 2.5)) + ease(span(k, 2.7, 3.6));
-  shot({ scene: 4, t: k, wipe, yaw: -0.55 + k * 0.2, pitch: 0.2 + span(k, 3, 5.5) * 0.1, dist: lerp(6.4, 5.5, ease(k / 5.5)) });
+  shot({ scene: 4, t: k, wipe, yaw: -0.55 + k * 0.2, pitch: 0.2 + span(k, 3, 5) * 0.1, dist: lerp(6.4, 5.5, ease(k / 5)) });
   const names = ['Wireframe', 'Clay', 'Studio', 'Ray traced.'];
   if (wipe < 2.98) {
     x.save();
     text(names[Math.round(wipe)], W / 2, H * (portrait ? 0.14 : 0.13), portrait ? 92 : 104, '#f5f5f7');
     x.restore();
-  } else word(k, 3.55, 5.5, 'Ray traced.');
+  } else word(k, 3.55, 5, 'Ray traced.');
 }
 
 function sceneSearch(k) {
@@ -689,13 +746,19 @@ function sceneF3(k) {
     cursor(p[0], p[1], press);
     x.restore();
   }
-  burst(cx, cy, span(k, c, c + 0.9));
-  word(k, 0.15, 2.5, 'One key.');
+  burst(cx, cy, span(k, c, c + 0.6));
+  word(k, 0.15, 1.5, 'One key.');
 }
 
 function sceneGears(k) {
-  shot({ scene: 1, t: k, yaw: -0.95 + ease(k / 4) * 1.55, pitch: 0.34 - ease(k / 4) * 0.2, dist: lerp(7, 5.3, out(k / 2)) });
-  word(k, 0.3, 4, 'It moves.');
+  shot({ scene: 1, t: k, yaw: -0.95 + ease(k / 3) * 1.55, pitch: 0.34 - ease(k / 3) * 0.2, dist: lerp(7, 5.3, out(k / 2)) });
+  word(k, 0.3, 3, 'It moves.');
+}
+
+function sceneHumans(k) {
+  shot({ scene: 5, t: T.humans + k, p: ease(span(k, 0, 2.6)), yaw: -0.35 + k * 0.1, pitch: 0.12 + span(k, 2.6, 4) * 0.05, dist: lerp(6.4, 5.3, out(k / 2.4)) });
+  word(k, 0.15, 2.2, 'AI humans.');
+  word(k, 2.4, 4, 'They chat.');
 }
 
 function sceneSlice(k) {
@@ -720,7 +783,7 @@ function sceneSlice(k) {
   }
   const flash = span(k, c, c + 0.05) * (1 - out(span(k, c + 0.05, c + 0.4)));
   if (flash > 0) { x.fillStyle = `rgba(255,255,255,${flash * 0.3})`; x.fillRect(0, 0, W, H); }
-  word(k, 0.15, 3, 'Slice it.');
+  word(k, 0.15, 2.5, 'Slice it.');
 }
 
 function sceneTogether(k) {
@@ -745,29 +808,12 @@ function sceneTogether(k) {
     rr(cx + (b - 5) * R * 0.082 - R * 0.022, cy - h / 2, R * 0.044, h, R * 0.022);
     x.fill();
   }
-  word(k, 0.1, 3, 'Together.');
+  word(k, 0.1, 2.5, 'Together.');
 }
 
 function scenePrint(k) {
-  shot({ scene: 3, p: ease(span(k, 0.15, 2.8)), yaw: 0.3 + k * 0.42, pitch: 0.18 + k * 0.07, dist: lerp(6.4, 5, out(k / 3)) });
-  word(k, 0.2, 3.5, 'Print it.');
-}
-
-function sceneSoon(k) {
-  const items = ['AI humans.', 'Real characters.', 'Scapes for all.'];
-  const i = Math.min(2, Math.floor(k / 1.5)), b = k - i * 1.5;
-  glow(W / 2, H * 0.52, Math.max(W, H) * 0.6, ['60,130,220', '190,70,190', '40,170,140'][i], 0.34 * (1 - b / 2.4));
-  x.save();
-  x.globalAlpha = span(b, 0, 0.18) * (1 - span(b, 1.3, 1.5));
-  x.translate(W / 2, H * 0.52);
-  const s = lerp(1.35, 1, back(b / 0.5)) + b * 0.03;
-  x.scale(s, s);
-  text(items[i], 0, 0, portrait ? 116 : 156, '#f5f5f7');
-  x.restore();
-  x.save();
-  x.globalAlpha = span(k, 0, 0.3) * (1 - span(k, 4.2, 4.5));
-  text('COMING SOON', W / 2, H * (portrait ? 0.38 : 0.31), 34, '#86868b', 600);
-  x.restore();
+  shot({ scene: 3, p: ease(span(k, 0.15, 2.5)), yaw: 0.3 + k * 0.42, pitch: 0.18 + k * 0.07, dist: lerp(6.4, 5, out(k / 2.8)) });
+  word(k, 0.2, 2.8, 'Print it.');
 }
 
 const logo = new Image();
@@ -791,8 +837,8 @@ function sceneLogo(k) {
 /* -------------------------------------------------------------- player */
 
 const SCENES = [
-  [T.open, sceneOpen], [T.materials, sceneMaterials], [T.rays, sceneRays], [T.search, sceneSearch], [T.f3, sceneF3],
-  [T.gears, sceneGears], [T.slice, sceneSlice], [T.together, sceneTogether], [T.print, scenePrint], [T.soon, sceneSoon], [T.logo, sceneLogo],
+  [T.open, sceneOpen], [T.search, sceneSearch], [T.f3, sceneF3], [T.materials, sceneMaterials], [T.rays, sceneRays],
+  [T.gears, sceneGears], [T.humans, sceneHumans], [T.slice, sceneSlice], [T.together, sceneTogether], [T.print, scenePrint], [T.logo, sceneLogo],
 ];
 function render(t) {
   x.setTransform(1, 0, 0, 1, 0, 0);

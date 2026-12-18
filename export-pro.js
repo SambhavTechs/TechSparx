@@ -1,6 +1,6 @@
 // The Export Studio: one window for every way out of TechSparx.
 //   STL (3D printing, with a size and gap check), GLB (with real materials), OBJ + MTL,
-//   USDZ (Apple AR), a 4K see-through PNG, and a 360° turntable video (.webm).
+//   USDZ (phone AR), a 4K see-through PNG, and a 360° turntable video (.webm).
 // Backups: a snapshot of the scene is kept in this browser every minute (the last 5 for
 // each account on this computer), so a crash or a closed tab never loses the build.
 
@@ -296,7 +296,7 @@ export function initExportPro(app) {
 
   /* --------------------------------------------------------------- GLB */
 
-  formatCard('GLB', 'Games, web, Blender', 'One file with every shape, its colours and its real materials: metal, glass, shine.', 'Download GLB')
+  formatCard('GLB', 'Games, web, 3D apps', 'One file with every shape, its colours and its real materials: metal, glass, shine.', 'Download GLB')
     .addEventListener('click', () => run('Making the GLB', async () => {
       const meshes = worldMeshes(app, new THREE.Matrix4().makeScale(0.01, 0.01, 0.01));     // metres
       const group = new THREE.Group();
@@ -326,7 +326,7 @@ export function initExportPro(app) {
 
   /* -------------------------------------------------------------- USDZ */
 
-  formatCard('USDZ', 'Apple AR', 'Open it on an iPhone or iPad to place your model in the room. Each shape keeps its main colour.', 'Download USDZ')
+  formatCard('USDZ', 'Phone AR', 'Open it on an iPhone or iPad to place your model in the room. Each shape keeps its main colour.', 'Download USDZ')
     .addEventListener('click', () => run('Making the USDZ', async () => {
       const meshes = worldMeshes(app, new THREE.Matrix4().makeScale(0.01, 0.01, 0.01));
       const group = new THREE.Group();

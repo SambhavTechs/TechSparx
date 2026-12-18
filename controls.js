@@ -33,7 +33,7 @@ const GROUPS = [
     ['Shift + O', 'Outliner: show, hide or lock each object'],
     ['Alt (held while dragging)', 'Drag without the laser guides'],
     ['Numpad .', 'Zoom to the picked shape'],
-    ['Z', 'Shading: wireframe, clay, material, studio, or Cycles ray tracing (then 1 to 5)'],
+    ['Z', 'Shading: wireframe, clay, material, studio, or Spark Trace ray tracing (then 1 to 5)'],
   ]],
   ['Edit Mode (Tab)', [
     ['Tab', 'Edit the picked shape\'s points and faces. Tab again when done'],

@@ -1,4 +1,4 @@
-// Profile effects: animations that play over a profile card, like Discord's. Each one
+// Profile effects: animations that play over a profile card. Each one
 // is drawn on a see-through canvas laid over the card, mostly around the edges, the
 // banner and the profile photo, so the writing on the card stays easy to read.
 //

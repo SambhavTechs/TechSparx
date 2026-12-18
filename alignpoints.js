@@ -1,4 +1,4 @@
-// Align, Tinkercad style (L): with two or more shapes picked, dots appear along the
+// Align (L): with two or more shapes picked, dots appear along the
 // left/right, front/back and up/down edges of the whole selection. Hovering a dot shows
 // where everything would go as see-through ghosts; clicking it lines them up.
 // L again, Esc, or picking something else puts the dots away.

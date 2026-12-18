@@ -19,7 +19,7 @@ const ORANGE = new THREE.Color(0xffa02e), DARK = new THREE.Color(0x0b1220), EDGE
 export function initMeshEdit(app) {
   const { $$, state, world, scene, camera } = app;
   let ed = null;
-  app.editMode = { get active() { return !!ed; } };
+  app.editMode = { get active() { return !!ed; }, toggle: () => (ed ? exit() : enter()) };
   const overlayOpen = () => $$('.overlay').some((o) => !o.hidden);
 
   /* ------------------------------------------------------------- overlays */

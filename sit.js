@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { giveFinish } from './look.js';
-import { BODY, rigOf, spineTurn, headTurn, personParts, personCenter, makePerson } from './people.js';
+import { BODY, HAIR_PIVOT, rigOf, spineTurn, headTurn, personParts, personCenter, makePerson } from './people.js';
 
 const SEATS = /couch|sofa|armchair|chair|stool|bench|\bbed|bed_|ottoman|beanbag|seat/i;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -211,15 +211,18 @@ export function initSit(app) {
     const root = new THREE.Group();
     root.matrixAutoUpdate = false;
     const frame = new THREE.Group();
-    const chest = new THREE.Group(), head = new THREE.Group();
+    const chest = new THREE.Group(), head = new THREE.Group(), hairPivot = new THREE.Group();
     chest.position.copy(BODY.hip);
     head.position.copy(BODY.neck).sub(BODY.hip);
-    const meshes = [frame, chest, head].map((parent, k) => {
+    hairPivot.position.copy(HAIR_PIVOT);          // the hair swings from the crown (humans-pro.js)
+    head.add(hairPivot);
+    const offsets = [V(0, 0, 0), BODY.hip.clone().negate(), BODY.neck.clone().negate(), BODY.neck.clone().add(HAIR_PIVOT).negate()];
+    const meshes = [frame, chest, head, hairPivot].map((parent, k) => {
       const m = new THREE.Mesh(new THREE.BufferGeometry(), obj.material);
       m.castShadow = m.receiveShadow = true;
       m.frustumCulled = false;
       m.raycast = () => {};
-      m.position.copy([V(0, 0, 0), BODY.hip.clone().negate(), BODY.neck.clone().negate()][k]);
+      m.position.copy(offsets[k]);
       parent.add(m);
       return m;
     });
@@ -229,23 +232,45 @@ export function initSit(app) {
     scene.add(root);
     root.visible = false;
     (app.hiddenInPictures ?? []).push(() => [root]);
-    return { root, frame, chest, head, meshes, key: null, rig: null, anim: null, phase: (obj.userData.id * 2.399) % 6.283 };
+    return { root, frame, chest, head, hairPivot, meshes, key: null, rig: null, anim: null, shared: false, phase: (obj.userData.id * 2.399) % 6.283 };
   }
 
-  function shapeActor(actor, person, rig) {
-    const parts = personParts({ ...person, rig }, true);
-    [parts.lower, parts.upper, parts.head].forEach((list, k) => {
-      actor.meshes[k].geometry.dispose();
-      actor.meshes[k].geometry = mergeGeometries(list);
-      list.forEach((g) => g.dispose());
-    });
+  // Bodies in motion (walking, talking) come back to the same few rigs again and again, so
+  // those are kept, ready to show, instead of being rebuilt every frame.
+  const shapeCache = new Map();
+  const inUse = (geos) => [...actors.values()].some((a) => a.meshes[0].geometry === geos[0]);
+  function shapeActor(actor, person, rig, cacheKey = null) {
+    let geos = cacheKey ? shapeCache.get(cacheKey) : null;
+    if (!geos) {
+      const parts = personParts({ ...person, rig }, true);
+      geos = [parts.lower, parts.upper, parts.head, parts.hair].map((list) => {
+        const g = list.length ? mergeGeometries(list) : new THREE.BufferGeometry();
+        list.forEach((p) => p.dispose());
+        return g;
+      });
+      if (cacheKey) {
+        shapeCache.set(cacheKey, geos);
+        for (const [key, old] of shapeCache) {
+          if (shapeCache.size <= 160) break;
+          if (key === cacheKey || inUse(old)) continue;
+          old.forEach((g) => g.dispose());
+          shapeCache.delete(key);
+        }
+      }
+    }
+    actor.meshes.forEach((m, k) => { if (!actor.shared) m.geometry.dispose(); m.geometry = geos[k]; });
+    actor.shared = !!cacheKey;
   }
 
   function dropActor(obj, actor) {
     scene.remove(actor.root);
-    actor.meshes.forEach((m) => m.geometry.dispose());
+    if (!actor.shared) actor.meshes.forEach((m) => m.geometry.dispose());
     actors.delete(obj);
   }
+
+  // Other files (npc-ai.js) can steer how a person is drawn: { rig, key, bob }. The key names
+  // the rig so its shape can be kept; bob lifts the hips a little with each step.
+  const drives = new Map();
 
   // Start moving smoothly from how the person looked a moment ago to how they are now.
   function glide(obj, from, seconds = 0.75) {
@@ -262,13 +287,15 @@ export function initSit(app) {
     time.t += dt;
     const live = alive && !reduced.matches;
     for (const [obj, actor] of actors) if (!world.children.includes(obj) || !isPerson(obj)) dropActor(obj, actor);
+    for (const obj of drives.keys()) if (!world.children.includes(obj) || !isPerson(obj)) drives.delete(obj);
     for (const obj of world.children) {
       if (!isPerson(obj)) continue;
       let actor = actors.get(obj);
       const posing = preview?.obj === obj;
-      if (!actor && (live || posing)) actors.set(obj, actor = makeActor(obj));
+      const drive = editing?.obj === obj ? null : drives.get(obj);
+      if (!actor && (live || posing || drive)) actors.set(obj, actor = makeActor(obj));
       if (!actor) continue;
-      actor.root.visible = (live || posing || !!actor.anim) && !obj.userData.hole && obj.visible;
+      actor.root.visible = (live || posing || !!actor.anim || !!drive) && !obj.userData.hole && obj.visible;
       if (!actor.root.visible) continue;
 
       const person = obj.userData.person;
@@ -291,6 +318,11 @@ export function initSit(app) {
         shapeActor(actor, person, rig);
         actor.key = null;
         if (a.t >= 1) actor.anim = null;
+      } else if (drive?.rig) {
+        rig = drive.rig;
+        const key = `${JSON.stringify(person)}|${drive.key}`;
+        if (actor.key !== key) { shapeActor(actor, person, rig, key); actor.key = key; }
+        if (drive.bob) hip.y += drive.bob;
       } else {
         rig = rigOf(person);
         const key = `${obj.geometry.uuid}|${JSON.stringify(person)}`;
@@ -651,5 +683,10 @@ export function initSit(app) {
     if (person.seat && POSTURES[person.seat.posture]) $('#posture').value = person.seat.posture;
   });
 
-  app.sit = { rebuild };
+  app.sit = {
+    rebuild, actors, drives, sitDown, standUp, seatUnder,
+    isSeat: (o) => !!o && !isPerson(o) && SEATS.test(o.userData.name ?? ''),
+    live: () => alive && !reduced.matches,
+    posing: (obj) => editing?.obj === obj || preview?.obj === obj,
+  };
 }

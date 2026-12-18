@@ -23,7 +23,11 @@ import './generators.js';
 import { initExportPro } from './export-pro.js';
 import { initGraphicsUltra } from './graphics-ultra.js';
 import { initRaytracer } from './raytracer.js';
-import { initBlender } from './blender-mechanics.js';
+import { initProKeys } from './pro-keys.js';
+import { initHumansPro } from './humans-pro.js';
+import { initNpcAI } from './npc-ai.js';
+import { initActionPill } from './action-pill.js';
+import { initSurfaceGlide } from './surface-glide.js';
 import { initModifiers } from './modifiers.js';
 import { initMeshEdit } from './meshedit.js';
 import { initBuild } from './build.js';
@@ -153,7 +157,7 @@ camera.position.copy(HOME_CAMERA);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 1, 0);
 controls.enableDamping = true;
-controls.dampingFactor = 0.075;
+controls.dampingFactor = 0.065;     // a soft glide after every orbit, pan and zoom
 controls.rotateSpeed = 0.85;
 controls.zoomSpeed = 0.9;
 controls.minDistance = 3;
@@ -1400,7 +1404,7 @@ function press(event) {
   if (gesture && event.pointerType === 'touch' && !event.isPrimary && gesture.type !== 'view') endGesture({ pointerId: gesture.id }, true);
   if (event.button !== 0 || gesture || state.presenting) return;
   if (state.busy) { event.stopPropagation(); return; }
-  if (state.tool === 'rotate' && gizmo.axis && !event.hand) { controls.enabled = false; return; }
+  if ((state.tool === 'rotate' || gizmoMode) && gizmo.object && gizmo.axis && !event.hand) { controls.enabled = false; return; }
   const start = { x: event.clientX, y: event.clientY, id: event.pointerId, moved: false };
 
   const custom = app.pointerTools[state.tool];
@@ -2536,16 +2540,29 @@ function settle(obj) {
   followSupport(obj);
 }
 
+// The on-object gizmo: rotation arcs with the Rotate tool, and from the action pill red, green
+// and blue move arrows, rotation arcs or scale handles on whatever is picked.
+let gizmoMode = null;               // 'translate' | 'rotate' | 'scale' from the pill, or null
+gizmo.setTranslationSnap(GRID_SNAP);
 function syncGizmo() {
   const obj = state.selected;
-  if (state.tool === 'rotate' && obj && !obj.userData.fit && !obj.userData.mount && !state.presenting) gizmo.attach(obj);
-  else gizmo.detach();
+  const mode = state.tool === 'rotate' ? 'rotate' : gizmoMode;
+  if (mode && obj && !obj.userData.fit && !obj.userData.mount && !state.presenting) {
+    gizmo.setMode(mode);
+    gizmo.setSpace(mode === 'translate' ? 'world' : 'local');
+    gizmo.attach(obj);
+  } else gizmo.detach();
+}
+function setGizmoMode(mode) {
+  gizmoMode = mode;
+  syncGizmo();
 }
 
 let turning = null;
 gizmo.addEventListener('mouseDown', () => {
   const obj = gizmo.object;
   const normal = getNormal(obj);
+  if (gizmo.mode === 'scale' && !validHome(obj)) rememberHome(obj);
   turning = { before: snapshot(), position: obj.position.clone(), contact: obj.position.dot(normal) + lowestAlong(obj, normal) };
   controls.enabled = false;
 });
@@ -2553,10 +2570,18 @@ gizmo.addEventListener('objectChange', () => {
   const obj = gizmo.object;
   if (!turning || !obj) return;
   const normal = getNormal(obj);
-  setRotation(obj, obj.quaternion.clone());
-  obj.position.copy(turning.position);
-  obj.position.addScaledVector(normal, turning.contact - (obj.position.dot(normal) + lowestAlong(obj, normal)));
-  keepAboveFloor(obj);
+  if (gizmo.mode === 'translate') {
+    // lifted off whatever it stood on; it never sinks below the floor
+    attach(obj, null);
+    keepAboveFloor(obj);
+  } else {
+    // turning or resizing keeps the touching side where it was
+    if (gizmo.mode === 'rotate') setRotation(obj, obj.quaternion.clone());
+    else obj.scale.set(...obj.scale.toArray().map((s) => THREE.MathUtils.clamp(s, 0.05, 40)));
+    obj.position.copy(turning.position);
+    obj.position.addScaledVector(normal, turning.contact - (obj.position.dot(normal) + lowestAlong(obj, normal)));
+    keepAboveFloor(obj);
+  }
   obj.updateMatrixWorld();
   turning.changed = true;
   followSupport(obj);
@@ -2564,9 +2589,16 @@ gizmo.addEventListener('objectChange', () => {
 });
 gizmo.addEventListener('mouseUp', () => {
   controls.enabled = true;
-  if (turning?.changed) {
+  const obj = gizmo.object;
+  if (turning?.changed && obj) {
+    // shapes rebuilt from sizes keep even walls: bake the new size into them
+    if (gizmo.mode === 'scale' && obj.userData.param) {
+      const size = currentSize(obj).toArray();
+      for (let axis = 0; axis < 3; axis++) setDimension(obj, axis, size[axis]);
+      followSupport(obj);
+    }
     pushUndo(turning.before);
-    wiggleKick(gizmo.object, 0.6);
+    wiggleKick(obj, 0.6);
   }
   turning = null;
 });
@@ -3264,6 +3296,7 @@ Object.assign(app, {
   resetHistory: () => { forget(history.splice(0)); forget(future.splice(0)); updateHistoryButtons(); },
   eachSnapshot: (fn) => [...history, ...future].forEach(fn),
   linkedOf, walking: false, mmPerUnit: MM_PER_UNIT,
+  setGizmoMode, gizmoMode: () => gizmoMode, gizmoDragging: () => !!turning, copySelected, deleteSelected, dependentsOf,
   isBusy: () => state.busy || !!gesture,
   // used by Hand Control, which has no real mouse events
   releaseAt: (event, cancelled) => endGesture(event, cancelled),
@@ -3308,10 +3341,14 @@ app.filterLibrary = filterLibrary;
 initScapes(app);
 initExportPro(app);
 initGraphicsUltra(app);       // contact shadows, lighting, depth of field, materials
-initRaytracer(app);           // Z: shading modes and Cycles ray tracing
-initBlender(app);             // after the studio and scapes: it draws the axis gizmo over each frame
+initRaytracer(app);           // Z: shading modes and Spark Trace ray tracing
+initProKeys(app);             // after the studio and scapes: it draws the axis gizmo over each frame
 initModifiers(app);
 initMeshEdit(app);
+initHumansPro(app);           // after sit.js: faces, moods, gaze and hair on the live figures
+initNpcAI(app);               // people who roam, sit, tinker and chat on their own
+initSurfaceGlide(app);        // dragged shapes ease into place
+initActionPill(app);          // the quick actions under a picked shape
 initMotion(app);
 initWalk(app);
 initCircuit(app);

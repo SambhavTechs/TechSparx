@@ -1,4 +1,4 @@
-// Tinkercad-style building keys:
+// Building keys:
 //   Ctrl+D        duplicate in place; move, turn or resize the copy and press it again to
 //                 repeat that same change (stairs, spirals, rings of gear teeth)
 //   H             switch the picked shapes between Solid and Hole

@@ -419,7 +419,7 @@ a { color: var(--cyan); }
 .walking #tools .tool:not([data-tool="move"]) { opacity: .45; }
 
 /* ---------- People and unsaved work ---------- */
-#skins { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; margin-top: 5px; }
+#skins { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-top: 5px; }
 #skins .swatch.chosen { outline: 2px solid var(--cyan); outline-offset: 2px; }
 #personBox select { min-width: 110px; }
 #saveBtn { position: relative; }
@@ -636,7 +636,7 @@ body:not(.role-beta) #tools [data-beta-only] { position: relative; opacity: .45;
 body:not(.role-beta) #tools [data-beta-only]::after { content: 'BETA'; position: absolute; top: 1px; right: 1px; padding: 0 4px; border-radius: 6px; font-size: 7px; font-weight: 700; letter-spacing: .1em; line-height: 11px; color: var(--cyan); box-shadow: inset 0 0 0 1px currentColor; pointer-events: none; }
 .admin-open.me-open { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 40%, transparent); }
 
-/* Profile card (profile.js): Discord-style banner, face, badges and milestones */
+/* Profile card (profile.js): banner, face, badges and milestones */
 .card.profile-card { position: relative; width: min(440px, 100%); padding: 0; overflow: hidden; text-align: left; }
 .profile-scroll { max-height: calc(100vh - 34px); overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .profile-fx { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
@@ -950,13 +950,13 @@ body.lib-closed .panel-handle.left svg, body.insp-closed .panel-handle.right svg
 .backup-info { flex: 1; display: grid; gap: 2px; min-width: 0; }
 .backup-info small { color: var(--muted); }
 
-/* ===== Blender-style controls (blender-mechanics.js, modifiers.js, meshedit.js) ===== */
+/* ===== Pro Keys controls (pro-keys.js, modifiers.js, meshedit.js) ===== */
 .mono, .bl-bar, .bl-hud .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
 .bl-hud { position: absolute; z-index: 12; top: 64px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 7px 14px; border: 1px solid color-mix(in srgb, var(--cyan) 50%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--bg) 88%, transparent); font: 500 12.5px var(--body); text-align: center; pointer-events: none; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
 .bl-hud b { color: var(--cyan); }
 .bl-hud small { display: block; margin-top: 2px; color: var(--muted); font-size: 10.5px; }
 body.bl-modal #viewport canvas { cursor: move; }
-/* a slim status strip along the bottom, like Blender's; the hint and tool options sit above it */
+/* a slim status strip along the bottom; the hint and tool options sit above it */
 .bl-bar { position: absolute; z-index: 5; left: 10px; right: 140px; bottom: 8px; display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 8px; border: 1px solid var(--line); border-radius: 9px; background: color-mix(in srgb, var(--bg) 80%, transparent); font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .bl-bar b { color: var(--text); font-weight: 600; }
 .bl-bar .bl-sel { flex: 1; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -1049,7 +1049,7 @@ body.bl-editing #viewport canvas { cursor: crosshair; }
 .look-panel .check { display: flex; align-items: center; gap: 7px; }
 .look-panel .note { margin: 10px 0 0; font-size: 10.5px; color: var(--muted); }
 
-/* ===== Shading modes and Cycles (raytracer.js) ===== */
+/* ===== Shading modes and Spark Trace (raytracer.js) ===== */
 #viewButtons #shadeBtn.active { background: var(--cyan-soft); color: var(--cyan); }
 .rt-menu { position: fixed; z-index: 60; width: 210px; padding: 6px; border: 1px solid color-mix(in srgb, var(--cyan) 45%, transparent); border-radius: 12px; background: var(--panel); box-shadow: 0 14px 40px rgba(0, 0, 0, .45); animation: bl-pop .14s ease-out both; }
 .rt-menu-head { display: flex; justify-content: space-between; padding: 4px 8px 6px; font: 600 10.5px var(--head); letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); }
@@ -1068,3 +1068,38 @@ body.bl-editing #viewport canvas { cursor: crosshair; }
 .promo-overlay iframe { display: block; width: 100%; height: 100%; border: 0; }
 .promo-overlay .close { position: absolute; z-index: 1; top: 10px; right: 10px; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid #243049; border-radius: 50%; background: rgba(8, 12, 20, .85); color: #dce6f7; font-size: 22px; line-height: 1; cursor: pointer; }
 .promo-overlay .close:hover { border-color: #3ee6ff; color: #3ee6ff; }
+
+/* ===== Quick-Action Pill (action-pill.js): only while something is picked ===== */
+.action-pill { position: absolute; z-index: 7; left: 50%; bottom: 46px; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border: 1px solid color-mix(in srgb, var(--cyan) 45%, transparent); border-radius: 99px; background: color-mix(in srgb, var(--panel) 90%, transparent); backdrop-filter: blur(10px); box-shadow: 0 6px 24px rgba(0, 0, 0, .35), 0 0 18px color-mix(in srgb, var(--cyan) 10%, transparent); animation: pill-in .18s ease-out; transition: opacity .15s; max-width: calc(100% - 16px); overflow-x: auto; scrollbar-width: none; }
+.action-pill[hidden], .action-pill [hidden] { display: none; }
+.action-pill.busy { opacity: .25; pointer-events: none; }
+.action-pill button { display: flex; align-items: center; gap: 5px; padding: 6px 11px; border: 0; border-radius: 99px; background: transparent; color: var(--muted); font: 600 11.5px var(--head, inherit); white-space: nowrap; cursor: pointer; }
+.action-pill button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.action-pill button:hover { background: var(--cyan-soft, rgba(62, 230, 255, .12)); color: var(--text); }
+.action-pill button.active { background: var(--cyan-soft, rgba(62, 230, 255, .12)); color: var(--cyan); }
+.action-pill button.dim { opacity: .5; }
+.action-pill button[data-act="remove"]:hover { color: #ff6b81; background: rgba(255, 79, 109, .12); }
+#stage:has(#actionPill:not([hidden])) #toolOptions { bottom: 94px; }
+@keyframes pill-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+@media (max-width: 720px) { .action-pill button span { display: none; } .action-pill button { padding: 8px 10px; } }
+#matBox.flash { animation: mat-flash 1s ease-out; }
+@keyframes mat-flash { 0%, 30% { box-shadow: 0 0 0 2px var(--cyan); border-radius: 8px; } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+/* ===== Mind & Mood card (npc-ai.js) ===== */
+.mind-card { margin: 4px 0 12px; padding: 10px 11px; border: 1px solid color-mix(in srgb, var(--cyan) 40%, transparent); border-radius: 11px; background: color-mix(in srgb, var(--cyan) 5%, var(--panel)); }
+.mind-card[hidden] { display: none; }
+.mind-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+.mind-mood { padding: 2px 8px; border-radius: 99px; background: var(--cyan-soft, rgba(62, 230, 255, .12)); color: var(--cyan); font: 600 10.5px var(--head, inherit); letter-spacing: .06em; text-transform: uppercase; }
+.mind-mood[data-mood="tired"] { color: #b8a6ff; background: rgba(150, 120, 255, .14); }
+.mind-mood[data-mood="surprised"], .mind-mood[data-mood="talking"] { color: #d7ff3e; background: rgba(215, 255, 62, .12); }
+.mind-thought { margin: 6px 0 8px; font-size: 11.5px; color: var(--muted); min-height: 1.3em; }
+.mind-bars { display: grid; gap: 5px; margin-bottom: 9px; }
+.mind-bar { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+.mind-bar i { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.mind-bar em { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--cyan), #d7ff3e); transition: width .3s; }
+.mind-modes, .mind-speed { display: flex; flex-wrap: wrap; gap: 4px; }
+.mind-speed { align-items: center; margin-top: 7px; font-size: 11px; color: var(--muted); }
+.mind-speed span { margin-right: auto; }
+.mind-modes button, .mind-speed button { padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+.mind-modes button:hover, .mind-speed button:hover { color: var(--text); }
+.mind-modes button.active, .mind-speed button.active { border-color: color-mix(in srgb, var(--cyan) 60%, transparent); background: var(--cyan-soft, rgba(62, 230, 255, .12)); color: var(--cyan); }

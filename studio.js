@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { UnrealBloomPass as GlowPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildDetail } from './detail.js';
 
@@ -52,7 +52,7 @@ export function initStudio(app) {
   };
   composer.addPass(ao);
 
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.14, 0.32, 1.6);
+  const bloom = new GlowPass(new THREE.Vector2(1, 1), 0.14, 0.32, 1.6);
   // A few broken pixels (too bright to store, or not a number) would be smeared by the glow
   // over the whole screen and turn it black on some graphics cards. The glow skips them.
   const pick = bloom.materialHighPassFilter;

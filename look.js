@@ -24,7 +24,7 @@ export const FINISH = {
 const SOFT = /couch|sofa|armchair|bed|pillow|cushion|rug|mattress|blanket|curtain|towel|ottoman|beanbag/i;
 const HARD = /table|chair|stool|desk|shelf|shelves|cabinet|bench|dresser|wardrobe|bookcase|drawer|cupboard|counter/i;
 const WOODEN = ['Table', 'Chair'];    // basic shapes that are wood all through
-const SHOE = '#26242c', EYE = '#1d1b22', BACKPACK = '#ef476f', VEST = '#f4f4f6';   // fixed colors in people.js
+const SHOE = '#26242c', EYE = '#1d1b22', SCLERA = '#f4efe8', BACKPACK = '#ef476f';   // fixed colors in people.js
 
 // Tell the shader what kind of thing this is. For a person, also which vertex colors are
 // skin (1), hair (3), clothes (0), shoes (4) and eyes (5): the shader picks detail by color.
@@ -36,7 +36,9 @@ function giveSurface(obj, finish) {
   if (finish === 'person') {
     mode = 1;
     // A figure painted all one color is like a statue: no skin or cloth.
-    if (!p.paint) palette = [[p.skin, 1], [p.hairColor, 3], [p.shirt, 0], [p.pants, 0], [SHOE, 4], [EYE, 5], [BACKPACK, 0], [VEST, 0]];
+    // (the eye whites get the same wet coat as the irises; a jacket or lab coat is cloth)
+    const outer = ['jacket', 'labcoat'].includes(p.outfit) && p.outer ? p.outer : BACKPACK;
+    if (!p.paint) palette = [[p.skin, 1], [p.hairColor, 3], [p.shirt, 0], [p.pants, 0], [SHOE, 4], [EYE, 5], [SCLERA, 5], [outer, 0]];
   } else if (finish === 'textile') mode = 2;
   else if (finish === 'woodwork') mode = WOODEN.includes(obj.userData.name) ? 4 : 3;
   u.uSurf.value = mode;
