@@ -36,7 +36,7 @@
 <script id="shader" type="x-shader/x-fragment">
 precision highp float;
 uniform vec2 uRes;
-uniform float uT, uScene, uMat, uP, uYaw, uPitch, uDist, uLift, uLight, uWipe;
+uniform float uT, uMat, uP, uYaw, uPitch, uDist, uLift, uLight, uWipe;
 
 float roundBox(vec3 p, vec3 b, float r) {
   vec3 q = abs(p) - b + r;
@@ -45,6 +45,7 @@ float roundBox(vec3 p, vec3 b, float r) {
 float torus(vec3 p, float R, float r) {
   return length(vec2(length(p.xy) - R, p.z)) - r;
 }
+#if SCENE == 1
 float gearSolid(vec3 p, float r, float n, float a) {
   float ang = atan(p.y, p.x) + a;
   float l = length(p.xy);
@@ -53,7 +54,9 @@ float gearSolid(vec3 p, float r, float n, float a) {
   vec2 w = vec2(d2, abs(p.z) - 0.16);
   return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - 0.012;
 }
+#endif
 vec2 nearer(vec2 a, vec2 b) { return a.x < b.x ? a : b; }
+#if SCENE == 5
 float capsule(vec3 p, vec3 a, vec3 b, float r) {
   vec3 pa = p - a, ba = b - a;
   float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
@@ -94,39 +97,39 @@ vec2 person(vec3 p, float walk, float ph, float talk, float cloth) {
   float hair = max(length(p - head - vec3(-0.025, 0.035, 0.0)) - 0.14, (p.x - head.x) * 0.6 - (p.y - head.y) - 0.02);
   return nearer(nearer(vec2(body, cloth), vec2(skin, 3.0)), vec2(hair, 5.0));
 }
+#endif
 
-// returns distance and material id
+// Returns distance and material id. Each shot is built as its own small program with only
+// its own branch (SCENE is defined before building), so no graphics driver ever has to
+// digest every scene at once.
 vec2 scene(vec3 p) {
-  if (uScene < 0.5) {
-    vec2 h = vec2(length(p) - 1.0, uMat);
-    h = nearer(h, vec2(torus(p - vec3(0.0, 0.25, -1.55), 1.75, 0.035), 4.0));
-    float a = uT * 1.6;
-    h = nearer(h, vec2(length(p - vec3(cos(a) * 1.65, -0.55, sin(a) * 1.65)) - 0.24, 8.0));
-    h = nearer(h, vec2(length(p - vec3(cos(a + 3.1416) * 1.65, -0.68, sin(a + 3.1416) * 1.65)) - 0.17, 2.0));
-    return h;
-  }
-  if (uScene < 1.5) {
-    float a = gearSolid(p - vec3(-0.70, 0.0, 0.0), 0.95, 24.0, uT * 0.9);
-    float b = gearSolid(p - vec3(0.955, 0.0, 0.0), 0.633, 16.0, -uT * 1.35 + 0.19635);
-    vec2 h = nearer(vec2(a, 0.0), vec2(b, 7.0));
-    return nearer(h, vec2(torus(p - vec3(0.1, 0.1, -1.1), 2.05, 0.03), 4.0));
-  }
-  if (uScene < 2.5) {
-    vec3 n = normalize(vec3(1.0, 0.38, 0.0));
-    vec3 q1 = p - n * uP;
-    vec3 q2 = p + n * uP;
-    float a = max(roundBox(q1, vec3(0.78), 0.07), -dot(q1, n));
-    float b = max(roundBox(q2, vec3(0.78), 0.07), dot(q2, n));
-    vec2 h = vec2(min(a, b), 2.0);
-    return nearer(h, vec2(length(p) - uP * 1.25, 4.0));
-  }
-  if (uScene < 3.5) {
-    float r = 0.52 + 0.17 * sin(p.y * 2.6 + 0.6);
-    float d = max((length(p.xz) - r) * 0.8, abs(p.y) - 0.98);
-    d = max(d, p.y - (-0.98 + uP * 1.96));
-    return vec2(d, 2.0);
-  }
-  if (uScene > 4.5) {
+#if SCENE == 0
+  vec2 h = vec2(length(p) - 1.0, uMat);
+  h = nearer(h, vec2(torus(p - vec3(0.0, 0.25, -1.55), 1.75, 0.035), 4.0));
+  float a = uT * 1.6;
+  h = nearer(h, vec2(length(p - vec3(cos(a) * 1.65, -0.55, sin(a) * 1.65)) - 0.24, 8.0));
+  h = nearer(h, vec2(length(p - vec3(cos(a + 3.1416) * 1.65, -0.68, sin(a + 3.1416) * 1.65)) - 0.17, 2.0));
+  return h;
+#elif SCENE == 1
+  float a = gearSolid(p - vec3(-0.70, 0.0, 0.0), 0.95, 24.0, uT * 0.9);
+  float b = gearSolid(p - vec3(0.955, 0.0, 0.0), 0.633, 16.0, -uT * 1.35 + 0.19635);
+  vec2 h = nearer(vec2(a, 0.0), vec2(b, 7.0));
+  return nearer(h, vec2(torus(p - vec3(0.1, 0.1, -1.1), 2.05, 0.03), 4.0));
+#elif SCENE == 2
+  vec3 n = normalize(vec3(1.0, 0.38, 0.0));
+  vec3 q1 = p - n * uP;
+  vec3 q2 = p + n * uP;
+  float a = max(roundBox(q1, vec3(0.78), 0.07), -dot(q1, n));
+  float b = max(roundBox(q2, vec3(0.78), 0.07), dot(q2, n));
+  vec2 h = vec2(min(a, b), 2.0);
+  return nearer(h, vec2(length(p) - uP * 1.25, 4.0));
+#elif SCENE == 3
+  float r = 0.52 + 0.17 * sin(p.y * 2.6 + 0.6);
+  float d = max((length(p.xz) - r) * 0.8, abs(p.y) - 0.98);
+  d = max(d, p.y - (-0.98 + uP * 1.96));
+  return vec2(d, 2.0);
+#elif SCENE == 5
+  {
     // two people walk up to each other and start a conversation. One person is measured, mirrored
     // across x = 0 for the other, and only when the point is near them.
     float k = clamp(uP, 0.0, 1.0);
@@ -138,6 +141,7 @@ vec2 scene(vec3 p) {
     if (h.x < 0.12) h = person(q, walk, uT * 7.0 + right * 3.14159, talk * (0.5 + (0.5 - right) * sin(uT * 2.2)), mix(2.0, 6.0, right));
     return nearer(h, vec2(torus(p - vec3(0.0, 0.3, -1.45), 1.7, 0.04), 4.0));
   }
+#else
   // the hero shot: chrome, glass, car paint and neon, all seeing each other
   float bob = sin(uT * 2.0) * 0.07;
   vec2 h = vec2(length(p - vec3(-1.35, -0.34, -0.15)) - 0.70, 8.0);
@@ -148,6 +152,7 @@ vec2 scene(vec3 p) {
   h = nearer(h, vec2(roundBox(q, vec3(0.52), 0.07), 2.0));
   h = nearer(h, vec2(torus(p - vec3(0.0, 0.35, -1.25), 1.25, 0.065), 4.0));
   return h;
+#endif
 }
 vec3 normalAt(vec3 p) {
   vec2 e = vec2(0.0015, -0.0015);
@@ -167,7 +172,7 @@ vec3 env(vec3 d, float rough) {
 }
 float shadowAt(vec3 p, vec3 l) {
   float res = 1.0, t = 0.04;
-  for (int i = 0; i < 26; i++) {
+  for (int i = 0; i < N_SHADOW; i++) {
     float h = scene(p + l * t).x;
     res = min(res, 7.0 * h / t);
     t += clamp(h, 0.06, 0.35);
@@ -184,7 +189,7 @@ float occlusion(vec3 p, vec3 n) {
 }
 vec2 march(vec3 ro, vec3 rd) {
   float t = 0.0;
-  for (int i = 0; i < 88; i++) {
+  for (int i = 0; i < N_MARCH; i++) {
     vec2 h = scene(ro + rd * t);
     if (h.x < 0.0012 * (1.0 + t)) return vec2(t, h.y);
     t += h.x;
@@ -195,7 +200,7 @@ vec2 march(vec3 ro, vec3 rd) {
 // distance to the far side, from inside glass
 float marchInside(vec3 ro, vec3 rd) {
   float t = 0.01;
-  for (int i = 0; i < 32; i++) {
+  for (int i = 0; i < N_INSIDE; i++) {
     float h = -scene(ro + rd * t).x;
     if (h < 0.0015) break;
     t += h;
@@ -236,7 +241,7 @@ vec3 trace(vec3 ro, vec3 rd) {
   vec3 thr = vec3(1.0);
   float rough = 0.0;
   vec3 l = normalize(vec3(0.7, 0.9, 0.7));
-  for (int b = 0; b < 4; b++) {
+  for (int b = 0; b < N_BOUNCE; b++) {
     vec2 hit = march(ro, rd);
     float tf = rd.y < -0.0001 ? (-1.04 - ro.y) / rd.y : -1.0;
     bool floorFirst = tf > 0.0 && (hit.x < 0.0 || tf < hit.x);
@@ -291,6 +296,7 @@ vec3 trace(vec3 ro, vec3 rd) {
   }
   return col;
 }
+#if SCENE == 4
 // the cheaper looks, for the wireframe to ray traced sweep
 vec3 simple(vec3 ro, vec3 rd, float mode) {
   vec2 hit = march(ro, rd);
@@ -319,6 +325,7 @@ vec3 simple(vec3 ro, vec3 rd, float mode) {
   if (id > 3.5 && id < 4.5) return colorOf(id, p) * 2.2;
   return colorOf(id, p) * (0.09 + ndl * 1.25) * occlusion(p, n);
 }
+#endif
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
   uv.y += uLift;
@@ -328,25 +335,28 @@ void main() {
   vec3 u = cross(s, f);
   vec3 rd = normalize(f * 2.05 + s * uv.x + u * uv.y);
   vec3 col;
+#if SCENE == 4
   float x01 = gl_FragCoord.x / uRes.x;
   float edge = 0.0;
-  float mode = 3.0;
-  if (uScene > 3.5 && uScene < 4.5) {
-    float base = floor(uWipe);
-    float fx = fract(uWipe);
-    mode = min(3.0, x01 < fx ? base + 1.0 : base);
-    if (uWipe < 2.999 && fx > 0.001) edge = exp(-abs(x01 - fx) * 260.0);
-  }
+  float base = floor(uWipe);
+  float fx = fract(uWipe);
+  float mode = min(3.0, x01 < fx ? base + 1.0 : base);
+  if (uWipe < 2.999 && fx > 0.001) edge = exp(-abs(x01 - fx) * 260.0);
   if (mode > 2.5) col = trace(ro, rd);
   else col = simple(ro, rd, mode);
-  if (uScene > 2.5 && uScene < 3.5 && uP < 0.995) {
+  col += vec3(0.7, 0.95, 1.0) * edge * 3.0;
+#else
+  col = trace(ro, rd);
+#endif
+#if SCENE == 3
+  if (uP < 0.995) {
     float y = -0.98 + uP * 1.96;
     float tp = (y - ro.y) / rd.y;
     vec3 q = ro + rd * tp;
     float r = 0.52 + 0.17 * sin(y * 2.6 + 0.6);
     if (tp > 0.0) col += vec3(1.0, 0.42, 0.08) * 2.4 * exp(-abs(length(q.xz) - r) * 38.0);
   }
-  col += vec3(0.7, 0.95, 1.0) * edge * 3.0;
+#endif
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
   col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
@@ -460,40 +470,76 @@ function playSound(e) {
 
 /* ------------------------------------------- the 3D renderer (WebGL) */
 
-const UNIFORMS = ['uRes', 'uT', 'uScene', 'uMat', 'uP', 'uYaw', 'uPitch', 'uDist', 'uLift', 'uLight', 'uWipe'];
+const UNIFORMS = ['uRes', 'uT', 'uMat', 'uP', 'uYaw', 'uPitch', 'uDist', 'uLift', 'uLight', 'uWipe', 'uMarch', 'uShadow', 'uInside', 'uBounce'];
+// Shots in the order they are first needed: the poster frame, then the film from the start.
+const BUILD_ORDER = [4, 0, 1, 5, 2, 3];
 const gl3 = (() => {
   try {
     const c = document.createElement('canvas');
-    const g = c.getContext('webgl', { antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    const opts = { antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' };
+    let g = c.getContext('webgl2', opts);
+    const two = !!g;
+    if (!g) g = c.getContext('webgl', opts);
     if (!g) return null;
-    // The shader is built in the background where the browser allows it, so the page never
-    // freezes while the graphics driver works; simple 2D versions show until it is ready.
+    // Each shot is its own small program, built in the background one at a time with a pause in
+    // between, so the graphics driver never has to swallow everything at once and the page stays
+    // responsive. Until a shot is ready a simple 2D version stands in for it.
     const parallel = g.getExtension('KHR_parallel_shader_compile');
-    const shaders = [[g.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }'], [g.FRAGMENT_SHADER, document.getElementById('shader').textContent]]
-      .map(([type, src]) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); return s; });
-    const p = g.createProgram();
-    shaders.forEach((s) => g.attachShader(p, s));
-    g.linkProgram(p);
-    const u = {};
-    const gl = { c, g, u, state: 'building' };
-    gl.ready = () => {
-      if (gl.state !== 'building') return gl.state === 'ready';
-      if (parallel && !g.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR)) return false;
-      if (!g.getProgramParameter(p, g.LINK_STATUS)) {
-        console.error('3D shots unavailable:', shaders.map((s) => g.getShaderInfoLog(s)).join('\n'), g.getProgramInfoLog(p));
-        gl.state = 'failed';
-        const m = document.getElementById('msg');
-        if (m) m.textContent = 'The 3D shots could not start on this device, so simple versions are showing.';
-        return false;
+    const body = document.getElementById('shader').textContent;
+    // With WebGL 2 the loop lengths come from the page, so the driver cannot unroll them.
+    const head = two
+      ? '#version 300 es\nuniform int uMarch, uShadow, uInside, uBounce;\n#define N_MARCH uMarch\n#define N_SHADOW uShadow\n#define N_INSIDE uInside\n#define N_BOUNCE uBounce\nout highp vec4 fragColor;\n'
+      : '#define N_MARCH 88\n#define N_SHADOW 26\n#define N_INSIDE 32\n#define N_BOUNCE 4\n';
+    const frag = two ? body.replace(/gl_FragColor/g, 'fragColor') : body;
+    const vert = two
+      ? '#version 300 es\nin vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }'
+      : 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }';
+    g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+    g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
+    g.enableVertexAttribArray(0);
+    g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+
+    const progs = {};
+    let building = null, wait = performance.now() + 700, warned = false;
+    const gl = { c, g, two, off: false, want: null, current: null };
+    function start(scene) {
+      const shaders = [[g.VERTEX_SHADER, vert], [g.FRAGMENT_SHADER, `${head}#define SCENE ${scene}\n${frag}`]]
+        .map(([type, src]) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); return s; });
+      const p = g.createProgram();
+      shaders.forEach((s) => g.attachShader(p, s));
+      g.bindAttribLocation(p, 0, 'a');
+      g.linkProgram(p);
+      building = progs[scene] = { scene, p, shaders, u: {}, state: 'building' };
+    }
+    function finish(b) {
+      if (parallel && !g.getProgramParameter(b.p, parallel.COMPLETION_STATUS_KHR)) return false;
+      building = null;
+      wait = performance.now() + 300;   // a breather for the graphics driver before the next one
+      if (!g.getProgramParameter(b.p, g.LINK_STATUS)) {
+        console.error(`3D shot ${b.scene} unavailable:`, b.shaders.map((s) => g.getShaderInfoLog(s)).join('\n'), g.getProgramInfoLog(b.p));
+        b.state = 'failed';
+        if (!warned) { warned = true; const m = document.getElementById('msg'); if (m) m.textContent = 'Some 3D shots could not start on this device, so simple versions are showing.'; }
+        return true;
       }
-      g.useProgram(p);
-      g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
-      g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
-      g.enableVertexAttribArray(0);
-      g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
-      for (const n of UNIFORMS) u[n] = g.getUniformLocation(p, n);
-      gl.state = 'ready';
+      for (const n of UNIFORMS) b.u[n] = g.getUniformLocation(b.p, n);
+      b.state = 'ready';
       return true;
+    }
+    // Once per animation frame. Returns true when a shot has just become ready.
+    gl.tick = () => {
+      if (gl.off) return false;
+      if (building) return finish(building);
+      if (performance.now() < wait) return false;
+      const next = gl.want != null && !progs[gl.want] ? gl.want : BUILD_ORDER.find((s) => !progs[s]);
+      if (next != null) start(next);
+      return false;
+    };
+    gl.busy = () => !!building;
+    gl.use = (scene) => {
+      const b = progs[scene];
+      if (gl.off || !b || b.state !== 'ready') { if (!b) gl.want = scene; return null; }
+      if (gl.current !== b) { g.useProgram(b.p); gl.current = b; }
+      return b;
     };
     return gl;
   } catch (error) {
@@ -505,7 +551,7 @@ const gl3 = (() => {
 // Dragging on the video spins the 3D shot; letting go eases it back.
 const drag = { yaw: 0, pitch: 0, on: false, x: 0, y: 0 };
 // Sharpness follows the graphics card: it drops if frames get slow and climbs back when they don't.
-let quality = 0.7;
+let quality = 0.5;
 
 const bloomCv = document.createElement('canvas');
 const bx = bloomCv.getContext('2d');
@@ -524,7 +570,8 @@ function bloom() {
 }
 
 function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2, lift = 0, light = 1, wipe = 3 }) {
-  if (!gl3 || !gl3.ready()) {
+  const prog = gl3 && gl3.use(scene);
+  if (!prog) {
     const R = Math.min(W, H) * 0.25, cy = H * 0.5;
     const g = x.createRadialGradient(W / 2 - R * 0.4, cy - R * 0.5, 0, W / 2, cy, R);
     g.addColorStop(0, `rgba(240,240,245,${clamp(light)})`);
@@ -533,12 +580,12 @@ function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2,
     x.beginPath(); x.arc(W / 2, cy, R, 0, TAU); x.fill();
     return;
   }
-  const { c, g, u } = gl3, w = Math.round(W * quality), h = Math.round(H * quality);
+  drew3D = true;
+  const { c, g } = gl3, u = prog.u, w = Math.round(W * quality), h = Math.round(H * quality);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   g.viewport(0, 0, w, h);
   g.uniform2f(u.uRes, w, h);
   g.uniform1f(u.uT, t);
-  g.uniform1f(u.uScene, scene);
   g.uniform1f(u.uMat, mat);
   g.uniform1f(u.uP, p);
   g.uniform1f(u.uYaw, yaw + drag.yaw);
@@ -547,6 +594,13 @@ function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2,
   g.uniform1f(u.uLift, lift);
   g.uniform1f(u.uLight, light);
   g.uniform1f(u.uWipe, wipe);
+  if (gl3.two) {
+    // on a struggling graphics card the rays bounce one time fewer
+    g.uniform1i(u.uMarch, 88);
+    g.uniform1i(u.uShadow, 26);
+    g.uniform1i(u.uInside, 32);
+    g.uniform1i(u.uBounce, quality < 0.36 ? 3 : 4);
+  }
   g.drawArrays(g.TRIANGLES, 0, 3);
   x.imageSmoothingQuality = 'high';
   x.drawImage(c, 0, 0, W, H);
@@ -870,6 +924,7 @@ const $ = (id) => document.getElementById(id);
 const ui = { play: $('play'), seek: $('seek'), time: $('time'), aspect: $('aspect'), sound: $('sound'), rec: $('rec'), msg: $('msg') };
 ui.seek.max = T.end;
 let t = 0, playing = false, last = 0, next = 0, recorder = null, drawn = null, slow = 0, fast = 0;
+let drew3D = false, prevNow = 0, stalls = 0;
 
 function fit() {
   const box = $('stage').getBoundingClientRect();
@@ -900,7 +955,7 @@ function setPlaying(on) {
 function frame(now) {
   if (playing) {
     const took = now - last;
-    if (took > 34) { fast = 0; if (++slow > 8) { slow = 0; quality = Math.max(0.34, quality - 0.09); } }
+    if (took > 34) { fast = 0; if (++slow > 8) { slow = 0; quality = Math.max(0.3, quality - 0.09); } }
     else if (took < 20) { slow = 0; if (++fast > 90) { fast = 0; quality = Math.min(0.9, quality + 0.05); } }
     t += Math.min(0.1, took / 1000);
     last = now;
@@ -914,7 +969,16 @@ function frame(now) {
       else setPlaying(false);
     }
   }
-  if (gl3 && gl3.state === 'building' && gl3.ready()) drawn = null;   // the 3D shots just finished building
+  if (gl3 && gl3.tick()) drawn = null;   // another 3D shot just finished building
+  // Safety cut-out: if 3D frames keep taking far too long on this graphics card, the simple
+  // versions take over for good so the page never locks up.
+  if (gl3 && !gl3.off && drew3D && !gl3.busy() && document.visibilityState === 'visible') {
+    const gap = now - prevNow;
+    if (gap > 400) { quality = 0.3; if (++stalls >= 4) { gl3.off = true; drawn = null; ui.msg.textContent = 'This graphics card is struggling with the 3D shots, so simple versions are showing.'; } }
+    else if (gap < 120) stalls = 0;
+  }
+  prevNow = now;
+  drew3D = false;
   let moved = drag.on;
   if (!drag.on && (drag.yaw || drag.pitch)) {
     drag.yaw *= 0.93; drag.pitch *= 0.93;
