@@ -478,8 +478,8 @@ function playSound(e) {
 /* ------------------------------------------- the 3D renderer (WebGL) */
 
 const UNIFORMS = ['uRes', 'uT', 'uMat', 'uP', 'uYaw', 'uPitch', 'uDist', 'uLift', 'uLight', 'uWipe', 'uMarch', 'uShadow', 'uInside', 'uBounce'];
-// The poster shot first, then the film's shots, with the people (the biggest to build) last.
-const BUILD_ORDER = [4, 0, 1, 2, 3, 5];
+// The opening shot first, then the poster, then the film's shots, with the people (the biggest to build) last.
+const BUILD_ORDER = [0, 4, 1, 2, 3, 5];
 const gl3 = (() => {
   try {
     const c = document.createElement('canvas');
@@ -507,7 +507,7 @@ const gl3 = (() => {
     g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
 
     const progs = {};
-    let building = [], wait = performance.now() + 700, warned = false;
+    let building = [], wait = performance.now() + 150, warned = false;
     const gl = { c, g, two, off: false, want: null, current: null };
     function start(scene) {
       const shaders = [[g.VERTEX_SHADER, vert], [g.FRAGMENT_SHADER, `${head}#define SCENE ${scene}\n${frag}`]]
@@ -548,7 +548,8 @@ const gl3 = (() => {
     gl.loading = (scene) => !gl.off && (!progs[scene] || progs[scene].state === 'building');
     gl.use = (scene) => {
       const b = progs[scene];
-      if (gl.off || !b || b.state !== 'ready') { if (!b) gl.want = scene; return null; }
+      // only playback jumps the queue; the poster frame waits its turn
+      if (gl.off || !b || b.state !== 'ready') { if (!b && playing) gl.want = scene; return null; }
       if (gl.current !== b) { g.useProgram(b.p); gl.current = b; }
       return b;
     };
@@ -943,7 +944,7 @@ const $ = (id) => document.getElementById(id);
 const ui = { play: $('play'), seek: $('seek'), time: $('time'), aspect: $('aspect'), sound: $('sound'), rec: $('rec'), msg: $('msg') };
 ui.seek.max = T.end;
 let t = 0, playing = false, last = 0, next = 0, recorder = null, drawn = null, slow = 0, fast = 0;
-let drew3D = false, prevNow = 0, stalls = 0;
+let drew3D = false, prevNow = 0, stalls = 0, playStart = 0;
 
 function fit() {
   const box = $('stage').getBoundingClientRect();
@@ -967,7 +968,7 @@ function seekTo(v) {
 }
 function setPlaying(on) {
   playing = on;
-  if (on) { audio(); if (t >= T.end) seekTo(0); last = performance.now(); }
+  if (on) { audio(); if (t >= T.end) seekTo(0); last = playStart = performance.now(); }
   else if (ac && ac.state === 'running') ac.suspend();
   ui.play.textContent = on ? '❚❚ Pause' : '▶ Play';
 }
@@ -976,9 +977,11 @@ function frame(now) {
     const took = now - last;
     if (took > 34) { fast = 0; if (++slow > 8) { slow = 0; quality = Math.max(0.3, quality - 0.09); } }
     else if (took < 20) { slow = 0; if (++fast > 90) { fast = 0; quality = Math.min(0.9, quality + 0.05); } }
-    t += Math.min(0.1, took / 1000);
+    // From the very start, the film waits (up to 5 s) for the opening 3D shot to be ready.
+    const hold = t === 0 && gl3 && gl3.loading(0) && now - playStart < 5000;
+    if (!hold) t += Math.min(0.1, took / 1000);
     last = now;
-    while (next < events.length && events[next].t <= t) {
+    while (!hold && next < events.length && events[next].t <= t) {
       if (t - events[next].t < 0.25) playSound(events[next]);
       next++;
     }
