@@ -61,33 +61,32 @@ float capsule(vec3 p, vec3 a, vec3 b, float r) {
 }
 // A person facing +x with feet on the floor: rounded torso, shoulders, jointed arms and legs,
 // shoes, hands, a head with hair. walk 0..1 strides, talk 0..1 raises a hand to explain.
+// Kept small on purpose (no loops, one limb folded onto both sides with abs(z)): graphics
+// drivers copy this into every place the scene is measured, and a big one stalls the browser.
 vec2 person(vec3 p, float walk, float ph, float talk, float cloth) {
-  float s = sin(ph) * walk, c = cos(ph) * walk;
-  float bob = abs(c) * 0.025;
+  float side = p.z < 0.0 ? -1.0 : 1.0;
+  vec3 q = vec3(p.x, p.y, abs(p.z));
+  float s = sin(ph) * walk * side, c = cos(ph) * walk * side;
+  float bob = abs(cos(ph)) * walk * 0.025;
   vec3 hip = vec3(0.0, -0.2 + bob, 0.0);
   vec3 chest = vec3(0.03, 0.3 + bob, 0.0);
-  float body = capsule(p, hip, chest, 0.17);
-  body = min(body, capsule(p, chest + vec3(0.0, 0.02, -0.19), chest + vec3(0.0, 0.02, 0.19), 0.085));
-  float skin = 1e5;
-  for (int i = 0; i < 2; i++) {
-    float side = i == 0 ? 1.0 : -1.0;
-    float sw = s * side;
-    vec3 top = hip + vec3(0.0, -0.02, 0.1 * side);
-    vec3 knee = top + vec3(0.2 * sw + 0.03, -0.41, 0.0);
-    vec3 foot = vec3(knee.x + 0.12 * sw - 0.14 * max(0.0, c * side), -0.96, top.z);
-    body = min(body, capsule(p, top, knee, 0.085));
-    body = min(body, capsule(p, knee, foot, 0.064));
-    body = min(body, roundBox(p - foot - vec3(0.07, -0.035, 0.0), vec3(0.12, 0.035, 0.055), 0.03));
-    vec3 shoulder = chest + vec3(0.0, 0.0, 0.22 * side);
-    vec3 elbow = shoulder + vec3(-0.17 * sw, -0.27, 0.03 * side);
-    vec3 hand = elbow + vec3(-0.1 * sw + 0.04, -0.24, 0.0);
-    float g = talk * step(0.0, side);
-    elbow = mix(elbow, shoulder + vec3(0.12, -0.24, 0.06), g);
-    hand = mix(hand, elbow + vec3(0.25, 0.06 + 0.05 * sin(uT * 6.0), -0.02), g);
-    body = min(body, capsule(p, shoulder, elbow, 0.062));
-    body = min(body, capsule(p, elbow, hand, 0.05));
-    skin = min(skin, length(p - hand - vec3(0.0, -0.05, 0.0)) - 0.055);
-  }
+  float body = capsule(q, hip, chest, 0.17);
+  body = min(body, capsule(q, chest + vec3(0.0, 0.02, 0.0), chest + vec3(0.0, 0.02, 0.19), 0.085));
+  vec3 top = hip + vec3(0.0, -0.02, 0.1);
+  vec3 knee = top + vec3(0.2 * s + 0.03, -0.41, 0.0);
+  vec3 foot = vec3(knee.x + 0.12 * s - 0.14 * max(0.0, c), -0.96, 0.1);
+  body = min(body, capsule(q, top, knee, 0.085));
+  body = min(body, capsule(q, knee, foot, 0.064));
+  body = min(body, roundBox(q - foot - vec3(0.07, -0.035, 0.0), vec3(0.12, 0.035, 0.055), 0.03));
+  vec3 shoulder = chest + vec3(0.0, 0.0, 0.22);
+  vec3 elbowW = shoulder + vec3(-0.17 * s, -0.27, 0.03);
+  vec3 handW = elbowW + vec3(-0.1 * s + 0.04, -0.24, 0.0);
+  float g = talk * step(0.0, side);
+  vec3 elbow = mix(elbowW, shoulder + vec3(0.12, -0.24, 0.06), g);
+  vec3 hand = mix(handW, elbow + vec3(0.25, 0.06 + 0.05 * sin(uT * 6.0), -0.02), g);
+  body = min(body, capsule(q, shoulder, elbow, 0.062));
+  body = min(body, capsule(q, elbow, hand, 0.05));
+  float skin = length(q - hand - vec3(0.0, -0.05, 0.0)) - 0.055;
   vec3 head = chest + vec3(0.02, 0.3 + 0.012 * sin(uT * 4.3) * talk, 0.0);
   skin = min(skin, capsule(p, chest, head, 0.05));
   skin = min(skin, length((p - head) * vec3(1.0, 0.92, 1.05)) - 0.13);
@@ -128,14 +127,15 @@ vec2 scene(vec3 p) {
     return vec2(d, 2.0);
   }
   if (uScene > 4.5) {
-    // two people walk up to each other and start a conversation
+    // two people walk up to each other and start a conversation. One person is measured, mirrored
+    // across x = 0 for the other, and only when the point is near them.
     float k = clamp(uP, 0.0, 1.0);
     float walk = 1.0 - smoothstep(0.8, 1.0, k);
     float talk = smoothstep(0.9, 1.0, k);
-    vec3 a = p - vec3(-1.3 + 0.78 * k, 0.0, -0.1);
-    vec3 b = p - vec3(1.3 - 0.78 * k, 0.0, 0.15);
-    vec2 h = person(a, walk, uT * 7.0, talk * (0.5 + 0.5 * sin(uT * 2.2)), 2.0);
-    h = nearer(h, person(vec3(-b.x, b.y, b.z), walk, uT * 7.0 + 3.14159, talk * (0.5 - 0.5 * sin(uT * 2.2)), 6.0));
+    float right = step(0.0, p.x);
+    vec3 q = vec3(1.3 - 0.78 * k - abs(p.x), p.y, p.z);      // each faces the middle
+    vec2 h = vec2(roundBox(q - vec3(0.05, -0.15, 0.0), vec3(0.5, 0.95, 0.42), 0.1), 6.0);
+    if (h.x < 0.12) h = person(q, walk, uT * 7.0 + right * 3.14159, talk * (0.5 + (0.5 - right) * sin(uT * 2.2)), mix(2.0, 6.0, right));
     return nearer(h, vec2(torus(p - vec3(0.0, 0.3, -1.45), 1.7, 0.04), 4.0));
   }
   // the hero shot: chrome, glass, car paint and neon, all seeing each other
@@ -466,26 +466,36 @@ const gl3 = (() => {
     const c = document.createElement('canvas');
     const g = c.getContext('webgl', { antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     if (!g) return null;
-    const compile = (type, src) => {
-      const s = g.createShader(type);
-      g.shaderSource(s, src);
-      g.compileShader(s);
-      if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s));
-      return s;
-    };
+    // The shader is built in the background where the browser allows it, so the page never
+    // freezes while the graphics driver works; simple 2D versions show until it is ready.
+    const parallel = g.getExtension('KHR_parallel_shader_compile');
+    const shaders = [[g.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }'], [g.FRAGMENT_SHADER, document.getElementById('shader').textContent]]
+      .map(([type, src]) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); return s; });
     const p = g.createProgram();
-    g.attachShader(p, compile(g.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }'));
-    g.attachShader(p, compile(g.FRAGMENT_SHADER, document.getElementById('shader').textContent));
+    shaders.forEach((s) => g.attachShader(p, s));
     g.linkProgram(p);
-    if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p));
-    g.useProgram(p);
-    g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
-    g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
-    g.enableVertexAttribArray(0);
-    g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
     const u = {};
-    for (const n of UNIFORMS) u[n] = g.getUniformLocation(p, n);
-    return { c, g, u };
+    const gl = { c, g, u, state: 'building' };
+    gl.ready = () => {
+      if (gl.state !== 'building') return gl.state === 'ready';
+      if (parallel && !g.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR)) return false;
+      if (!g.getProgramParameter(p, g.LINK_STATUS)) {
+        console.error('3D shots unavailable:', shaders.map((s) => g.getShaderInfoLog(s)).join('\n'), g.getProgramInfoLog(p));
+        gl.state = 'failed';
+        const m = document.getElementById('msg');
+        if (m) m.textContent = 'The 3D shots could not start on this device, so simple versions are showing.';
+        return false;
+      }
+      g.useProgram(p);
+      g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+      g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
+      g.enableVertexAttribArray(0);
+      g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+      for (const n of UNIFORMS) u[n] = g.getUniformLocation(p, n);
+      gl.state = 'ready';
+      return true;
+    };
+    return gl;
   } catch (error) {
     console.error('3D shots unavailable:', error);
     return null;
@@ -514,7 +524,7 @@ function bloom() {
 }
 
 function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2, lift = 0, light = 1, wipe = 3 }) {
-  if (!gl3) {
+  if (!gl3 || !gl3.ready()) {
     const R = Math.min(W, H) * 0.25, cy = H * 0.5;
     const g = x.createRadialGradient(W / 2 - R * 0.4, cy - R * 0.5, 0, W / 2, cy, R);
     g.addColorStop(0, `rgba(240,240,245,${clamp(light)})`);
@@ -904,6 +914,7 @@ function frame(now) {
       else setPlaying(false);
     }
   }
+  if (gl3 && gl3.state === 'building' && gl3.ready()) drawn = null;   // the 3D shots just finished building
   let moved = drag.on;
   if (!drag.on && (drag.yaw || drag.pitch)) {
     drag.yaw *= 0.93; drag.pitch *= 0.93;
