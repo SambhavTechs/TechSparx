@@ -1103,3 +1103,9 @@ body.bl-editing #viewport canvas { cursor: crosshair; }
 .mind-modes button, .mind-speed button { padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
 .mind-modes button:hover, .mind-speed button:hover { color: var(--text); }
 .mind-modes button.active, .mind-speed button.active { border-color: color-mix(in srgb, var(--cyan) 60%, transparent); background: var(--cyan-soft, rgba(62, 230, 255, .12)); color: var(--cyan); }
+
+/* ===== Speech bubbles over people chatting (humans-pro.js) ===== */
+.speech-bubble { position: fixed; z-index: 6; transform: translate(-50%, -100%); max-width: 190px; padding: 6px 11px; border-radius: 14px; background: rgba(250, 252, 255, .94); color: #141a26; font: 600 12.5px/1.25 var(--head, system-ui); text-align: center; pointer-events: none; box-shadow: 0 4px 16px rgba(0, 0, 0, .3); animation: bubble-in .18s ease-out; transition: opacity .3s; }
+.speech-bubble::after { content: ''; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); border: 6px solid transparent; border-top-color: rgba(250, 252, 255, .94); border-bottom: 0; }
+.speech-bubble.fading { opacity: 0; }
+@keyframes bubble-in { from { opacity: 0; transform: translate(-50%, -80%) scale(.8); } }

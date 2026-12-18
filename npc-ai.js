@@ -18,6 +18,7 @@ const MODES = { roam: 'Free Roam', tinker: 'Tinker', social: 'Socialize', guard:
 const DRIVES = [['energy', 'Energy'], ['curiosity', 'Curiosity'], ['social', 'Social'], ['tinker', 'Tinker']];
 const GADGETS = /led|battery|motor|circuit|arduino|board|robot|sensor|switch|servo|computer|laptop|phone|tv|screen|monitor|speaker|radio|drone|console|keyboard|electronic/i;
 const CELL = 0.25;
+const STEPS = 24;            // body poses per stride: enough for a smooth walk, few enough to keep
 const UP = new THREE.Vector3(0, 1, 0);
 const clamp = THREE.MathUtils.clamp;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -354,7 +355,10 @@ export function initNpcAI(app) {
   }
 
   function follow(obj, b) {
-    const goal = (app.walking ? camera.position : controls.target).clone().setY(obj.position.y);
+    // you are where the camera is: walk toward it (inside the floor) and stop a step away
+    const goal = camera.position.clone().setY(obj.position.y);
+    goal.x = clamp(goal.x, -half + 0.4, half - 0.4);
+    goal.z = clamp(goal.z, -half + 0.4, half - 0.4);
     const h = heightOf(obj);
     b.thought = 'Following you';
     app.humans?.setLook(obj, camera.position);
@@ -396,6 +400,7 @@ export function initNpcAI(app) {
       return;
     }
     if (!t) {
+      closeBehind(obj, b, h);
       app.humans?.setMood(obj, d.energy < 0.25 ? 'tired' : b.mode === 'guard' ? 'focused' : null);
       b.wait -= dt;
       if (b.wait <= 0) decide(obj, b);
@@ -434,9 +439,10 @@ export function initNpcAI(app) {
         return;
       }
       if (t.then === 'follow' && (t.repath += dt) > 1.5) { b.task = null; b.wait = 0; follow(obj, b); return; }
+      doors(obj, b, move, h);
       b.phase += (dt * pace) / (1.25 * h) * Math.PI * 2;
-      const q = Math.round((b.phase / (Math.PI * 2)) * 12) % 12;
-      const ph = (q / 12) * Math.PI * 2;
+      const q = Math.round((b.phase / (Math.PI * 2)) * STEPS) % STEPS;
+      const ph = (q / STEPS) * Math.PI * 2;
       drive(obj, walkRig(ph), `walk${q}`, Math.abs(Math.cos(ph)) * 0.012 * h);
       app.humans?.setMood(obj, t.then?.type === 'sit' ? 'tired' : null);
       return;
@@ -476,6 +482,34 @@ export function initNpcAI(app) {
       app.humans?.setMood(obj, t.mood ?? null);
       if (t.face) face(obj, t.face, dt);
       if ((t.time -= dt) <= 0) endTask(obj, b);
+    }
+  }
+
+  // A closed door just ahead gets opened; once through and clear, they close it behind them.
+  // Doors they did not open themselves are left as they are.
+  const doorsIn = () => world.children.filter((o) => o.userData.fixture?.type === 'door');
+  function doors(obj, b, move, h) {
+    b.opened ??= new Set();
+    for (const door of doorsIn()) {
+      const to = door.position.clone().sub(obj.position).setY(0);
+      const d = to.length();
+      if (door.userData.fixture.open < 0.5 && d < 0.9 * h && to.dot(move) > 0) {
+        app.toggleFixture(door, 1);
+        b.opened.add(door);
+        b.thought = 'Opening the door';
+      }
+    }
+    closeBehind(obj, b, h);
+  }
+  function closeBehind(obj, b, h) {
+    if (!b.opened?.size) return;
+    for (const door of [...b.opened]) {
+      if (!world.children.includes(door)) { b.opened.delete(door); continue; }
+      const near = [...brains.keys()].some((o) => world.children.includes(o) && o.position.distanceTo(door.position) < 1.1 * h);
+      if (!near && obj.position.distanceTo(door.position) > 1.5 * h) {
+        if (door.userData.fixture.open > 0.5) app.toggleFixture(door, 0);
+        b.opened.delete(door);
+      }
     }
   }
 

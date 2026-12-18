@@ -368,6 +368,25 @@ function makeMaterial() {
       // Cloth, skin and hair have no varnish; wood and leather a little.
       if (dLayer > -0.5) material.clearcoat *= (dLayer > 1.5 && dLayer < 2.5) ? 0.7 : (dLayer > 3.5 ? 0.5 : 0.0);
       if (dEye > 0.5) { material.clearcoat = 1.0; material.clearcoatRoughness = 0.04; }
+      #endif`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      #if NUM_DIR_LIGHTS > 0
+      if (dLayer > 0.5 && dLayer < 1.5) {
+        // Skin lets light in (subsurface scattering, approximated): it spills warm and red past
+        // the shadow line instead of cutting off hard, and thin edges glow when lit from behind.
+        vec3 scatter = vec3(0.0);
+        for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
+          vec3 L = directionalLights[i].direction;
+          float ndl = dot(normal, L);
+          float wrap = max(0.0, (ndl + 0.5) / 1.5) - max(0.0, ndl);
+          float rim = pow(1.0 - max(dot(normal, geometryViewDir), 0.0), 3.0);
+          float behind = pow(clamp(dot(geometryViewDir, -L), 0.0, 1.0), 5.0) * rim;
+          scatter += directionalLights[i].color * (wrap * vec3(0.9, 0.3, 0.18) + behind * vec3(1.0, 0.22, 0.1) * 0.6);
+        }
+        reflectedLight.directDiffuse += scatter * diffuseColor.rgb * 0.85;
+        // a touch of blood-warm light in the shade, so skin never looks grey
+        reflectedLight.indirectDiffuse *= vec3(1.06, 0.97, 0.94);
+      }
       #endif`);
     shader.vertexShader = `
       uniform int uMode; uniform float uTime; uniform float uEnergy;

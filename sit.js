@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { giveFinish } from './look.js';
-import { BODY, HAIR_PIVOT, rigOf, spineTurn, headTurn, personParts, personCenter, makePerson } from './people.js';
+import { BODY, HAIR_PIVOT, LOOSE_PIVOT, rigOf, spineTurn, headTurn, personParts, personCenter, makePerson } from './people.js';
 
 const SEATS = /couch|sofa|armchair|chair|stool|bench|\bbed|bed_|ottoman|beanbag|seat/i;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -216,8 +216,11 @@ export function initSit(app) {
     head.position.copy(BODY.neck).sub(BODY.hip);
     hairPivot.position.copy(HAIR_PIVOT);          // the hair swings from the crown (humans-pro.js)
     head.add(hairPivot);
-    const offsets = [V(0, 0, 0), BODY.hip.clone().negate(), BODY.neck.clone().negate(), BODY.neck.clone().add(HAIR_PIVOT).negate()];
-    const meshes = [frame, chest, head, hairPivot].map((parent, k) => {
+    const loosePivot = new THREE.Group();         // hoods, hems and coat tails swing from the chest
+    loosePivot.position.copy(LOOSE_PIVOT).sub(BODY.hip);
+    chest.add(loosePivot);
+    const offsets = [V(0, 0, 0), BODY.hip.clone().negate(), BODY.neck.clone().negate(), BODY.neck.clone().add(HAIR_PIVOT).negate(), LOOSE_PIVOT.clone().negate()];
+    const meshes = [frame, chest, head, hairPivot, loosePivot].map((parent, k) => {
       const m = new THREE.Mesh(new THREE.BufferGeometry(), obj.material);
       m.castShadow = m.receiveShadow = true;
       m.frustumCulled = false;
@@ -232,7 +235,7 @@ export function initSit(app) {
     scene.add(root);
     root.visible = false;
     (app.hiddenInPictures ?? []).push(() => [root]);
-    return { root, frame, chest, head, hairPivot, meshes, key: null, rig: null, anim: null, shared: false, phase: (obj.userData.id * 2.399) % 6.283 };
+    return { root, frame, chest, head, hairPivot, loosePivot, meshes, key: null, rig: null, anim: null, shared: false, phase: (obj.userData.id * 2.399) % 6.283 };
   }
 
   // Bodies in motion (walking, talking) come back to the same few rigs again and again, so
@@ -243,7 +246,7 @@ export function initSit(app) {
     let geos = cacheKey ? shapeCache.get(cacheKey) : null;
     if (!geos) {
       const parts = personParts({ ...person, rig }, true);
-      geos = [parts.lower, parts.upper, parts.head, parts.hair].map((list) => {
+      geos = [parts.lower, parts.upper, parts.head, parts.hair, parts.loose].map((list) => {
         const g = list.length ? mergeGeometries(list) : new THREE.BufferGeometry();
         list.forEach((p) => p.dispose());
         return g;
@@ -251,7 +254,7 @@ export function initSit(app) {
       if (cacheKey) {
         shapeCache.set(cacheKey, geos);
         for (const [key, old] of shapeCache) {
-          if (shapeCache.size <= 160) break;
+          if (shapeCache.size <= 260) break;
           if (key === cacheKey || inUse(old)) continue;
           old.forEach((g) => g.dispose());
           shapeCache.delete(key);

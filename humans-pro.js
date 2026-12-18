@@ -50,7 +50,8 @@ export function initHumansPro(app) {
       minds.set(obj, {
         mood: null, look: null, talking: false, idleMood: 'happy', idleUntil: 0,
         cur: { ...MOODS.happy }, blink: 0, nextBlink: 1 + Math.random() * 3, gaze: new THREE.Quaternion(), gazeW: 0,
-        hair: { ax: 0, az: 0, vx: 0, vz: 0 }, lastPos: null, lastVel: new THREE.Vector3(), lastYaw: null,
+        hair: { ax: 0, az: 0, vx: 0, vz: 0 }, loose: { ax: 0, az: 0, vx: 0, vz: 0 }, lastPos: null, lastVel: new THREE.Vector3(), lastYaw: null,
+        react: null, sacc: { x: 0, y: 0, next: 0 }, bubble: null, wasTalking: false,
       });
     }
     return minds.get(obj);
@@ -109,6 +110,7 @@ export function initHumansPro(app) {
 
   const IDLE = ['happy', 'happy', 'curious', 'focused', 'happy', 'curious'];
   function targetMood(mind, t) {
+    if (mind.react && t < mind.react.until) return mind.react.mood;
     if (mind.talking) return 'talking';
     if (mind.mood) return mind.mood;
     if (t > mind.idleUntil) {
@@ -147,7 +149,8 @@ export function initHumansPro(app) {
 
       // blinking
       mind.nextBlink -= dt;
-      if (mind.nextBlink <= 0 && !still) { mind.blink = 0.13; mind.nextBlink = 2.2 + Math.random() * 3.6; }
+      // (now and then a quick double blink, as real people do)
+      if (mind.nextBlink <= 0 && !still) { mind.blink = 0.13; mind.nextBlink = Math.random() < 0.15 ? 0.24 : 2.2 + Math.random() * 3.6; }
       const shut = mind.blink > 0 ? Math.sin((1 - mind.blink / 0.13) * Math.PI) : 0;
       mind.blink = Math.max(0, mind.blink - dt);
       const lid = THREE.MathUtils.lerp(mind.cur.lid, 1.55, shut);
@@ -166,7 +169,8 @@ export function initHumansPro(app) {
       // where they look: what the mind is looking at, or you when you come close and in front
       actor.root.updateMatrixWorld(true);
       actor.head.getWorldPosition(tmp.p);
-      let target = mind.look;
+      const reacting = mind.react && time < mind.react.until;
+      let target = (reacting && mind.react.look) || mind.look;
       const height = 1.8 * Math.abs(actor.root.matrix.elements[5]) || 1.8;
       if (!target && !driven && camera.position.distanceTo(tmp.p) < height * 6) target = camera.position;
       let want = 0;
@@ -183,6 +187,13 @@ export function initHumansPro(app) {
         }
       }
       if (!want) for (const eye of face.eyes) eye.rotation.set(0, 0, 0);
+      // saccades: eyes never hold perfectly still, they flick to a new spot every moment or two
+      if (!still && time > mind.sacc.next) {
+        mind.sacc.x = (Math.random() - 0.5) * 0.1;
+        mind.sacc.y = (Math.random() - 0.5) * 0.16;
+        mind.sacc.next = time + 0.35 + Math.random() * 1.6;
+      }
+      for (const eye of face.eyes) { eye.rotation.x += mind.sacc.x; eye.rotation.y += mind.sacc.y; }
       mind.gazeW += (want - mind.gazeW) * (1 - Math.exp(-dt * 3));
       if (mind.gazeW > 0.01) actor.head.quaternion.slerp(mind.gaze, mind.gazeW * 0.85);
       if (goal.talk && !still) actor.head.quaternion.multiply(tmp.q.setFromEuler(tmp.e.set(Math.sin(time * 4.3 + actor.phase) * 0.05, 0, 0)));
@@ -211,8 +222,106 @@ export function initHumansPro(app) {
         h.az = clamp(h.az + h.vz * dt, -0.3, 0.3);
       }
       actor.hairPivot.rotation.set(h.ax, 0, h.az);
+
+      // loose clothing (hoods, jacket hems, coat tails, backpacks): heavier and slower than
+      // hair, it trails behind when walking and sways from side to side with each step
+      const c = mind.loose;
+      if (!still) {
+        const speed = mind.lastVel.length() / height;
+        const trail = -clamp(speed, 0, 1.6) * 0.07;
+        const sway = clamp(speed, 0, 1.6) * 0.05 * Math.sin(time * 5.4 + actor.phase);
+        c.vx += (-38 * (c.ax - trail) - 5 * c.vx) * dt;
+        c.vz += (-38 * (c.az - sway) - 5 * c.vz + (h.vz * 0.3)) * dt;
+        c.ax = clamp(c.ax + c.vx * dt, -0.22, 0.22);
+        c.az = clamp(c.az + c.vz * dt, -0.22, 0.22);
+      }
+      actor.loosePivot.rotation.set(c.ax, 0, c.az);
+
+      speech(obj, actor, mind, height);
+    }
+    for (const [obj, mind] of bubbles) if (!app.sit.actors.get(obj)?.root.visible) dropBubble(obj, mind);
+  });
+
+  /* ------------------------------------------------------ noticing things */
+
+  // A new model appearing nearby makes people start, look at it, then grow curious.
+  // Picking someone makes them notice you; dropping them gives them a little fright.
+  const known = new WeakSet();
+  let primed = false;
+  function react(obj, mood, look, seconds) {
+    const m = mindOf(obj);
+    m.react = { mood, look: look?.clone() ?? null, until: time + seconds };
+  }
+  app.frameHooks.push(() => {
+    const fresh = [];
+    for (const o of app.world.children) {
+      if (known.has(o)) continue;
+      known.add(o);
+      if (primed && !o.userData.person && !o.userData.hole) fresh.push(o);
+    }
+    primed = true;
+    // a whole scene arriving at once (opening, Undo) is not a surprise; one new thing is
+    if (fresh.length > 2) return;
+    for (const o of fresh) {
+      const at = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+      for (const [p, actor] of app.sit?.actors ?? []) {
+        if (!actor.root.visible) continue;
+        const h = 1.8 * Math.abs(actor.root.matrix.elements[5]) || 1.8;
+        if (p.position.distanceTo(at) < h * 3.5) {
+          react(p, 'surprised', at, 1.1 + Math.random() * 0.4);
+          setTimeout(() => { if (mindOf(p).react?.mood === 'surprised') react(p, 'curious', at, 2.2); }, 1300);
+        }
+      }
     }
   });
+  let lastPicked = null;
+  app.refreshHooks.push(() => {
+    const o = app.state.selected;
+    if (o !== lastPicked && o?.userData.person) react(o, 'happy', camera.position, 2.2);
+    lastPicked = o;
+  });
+  app.dropHooks.push((o) => { if (o?.userData.person) react(o, 'surprised', null, 0.9); });
+
+  /* -------------------------------------------------------- speech bubbles */
+
+  const LINES = [
+    'Did you build this?', 'Look at that!', 'Nice colors.', 'How does it move?', 'Let\u2019s add a roof.',
+    'Totally.', 'Ha, true!', 'What does this one do?', 'I like it.', 'Wait, really?', 'Let\u2019s print it.',
+    'The circuit works!', 'Cool idea.', 'Hmm\u2026', 'Same!', 'Can we make it bigger?',
+  ];
+  const bubbles = new Map();
+  const where = new THREE.Vector3();
+  function dropBubble(obj, mind) {
+    mind.bubble?.remove();
+    mind.bubble = null;
+    bubbles.delete(obj);
+  }
+  function speech(obj, actor, mind, height) {
+    const talking = mind.talking && !reduced.matches;
+    if (talking && !mind.wasTalking) {
+      // a new turn to speak: a short line in a bubble over their head
+      mind.bubble?.remove();
+      const el = document.createElement('div');
+      el.className = 'speech-bubble';
+      el.textContent = LINES[Math.floor(Math.random() * LINES.length)];
+      document.body.append(el);
+      mind.bubble = el;
+      mind.bubbleUntil = time + 2.4;
+      bubbles.set(obj, mind);
+    }
+    mind.wasTalking = talking;
+    if (!mind.bubble) return;
+    if (time > mind.bubbleUntil || app.state.presenting) { dropBubble(obj, mind); return; }
+    actor.head.getWorldPosition(where);
+    where.y += height * 0.2;
+    where.project(camera);
+    const r = app.renderer.domElement.getBoundingClientRect();
+    const off = where.z > 1 || Math.abs(where.x) > 1.1 || Math.abs(where.y) > 1.1;
+    mind.bubble.hidden = off;
+    mind.bubble.style.left = `${r.left + (where.x + 1) / 2 * r.width}px`;
+    mind.bubble.style.top = `${r.top + (1 - where.y) / 2 * r.height}px`;
+    mind.bubble.classList.toggle('fading', mind.bubbleUntil - time < 0.35);
+  }
 
   app.humans = {
     MOODS,

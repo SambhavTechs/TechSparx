@@ -153,6 +153,8 @@ export const BODY = {
 };
 // Where the hair swings from, relative to the neck (the live view springs the hair here).
 export const HAIR_PIVOT = V(0, 0.4, -0.05);
+// Where loose clothing swings from (hood, drawstrings, jacket hem, coat tails, backpack).
+export const LOOSE_PIVOT = V(0, 1.2, 0);
 const LIMBS = ['armR', 'armL', 'legR', 'legL'];
 const num = (x, min, max) => (Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : 0);
 
@@ -183,8 +185,8 @@ export function faceLayout(options) {
   return { center: V(0, 1.5 + hs * 0.85, 0), hs };
 }
 
-// The loose pieces of a figure, in four groups that move separately: legs, chest, head and
-// hair. With straight = true the spine and head are left unturned and the eyes, brows and
+// The loose pieces of a figure, in five groups that move separately: legs, chest, head, hair and
+// loose clothing. With straight = true the spine and head are left unturned and the eyes, brows and
 // mouth are left off (the live view turns the body itself and draws an animated face).
 export function personParts(options, straight = false) {
   const o = { ...defaultPerson(options.kind ?? 'adult'), ...options };
@@ -194,7 +196,7 @@ export function personParts(options, straight = false) {
   const legs = LEGS[o.legs] ? o.legs : 'jeans';
   const rig = rigOf(o);
   const sitting = rig.legR[0][1] > -0.6 || rig.legL[0][1] > -0.6;
-  const lower = [], upper = [], headParts = [], hair = [];
+  const lower = [], upper = [], headParts = [], hair = [], loose = [];
   const hip = BODY.hip;
   const { center: head, hs } = faceLayout(o);
   const outer = outfit === 'jacket' || outfit === 'labcoat';
@@ -215,9 +217,9 @@ export function personParts(options, straight = false) {
     upper.push(standardize(new THREE.TorusGeometry(0.068, 0.02, 8, 20).rotateX(Math.PI / 2).scale(1, 1, 0.8).translate(0, 1.415, -0.005), o.outer));
   }
   if (outfit === 'hoodie') {
-    upper.push(ball(0.14, V(0, 1.43, -0.11), o.shirt, 1.25, 0.72, 0.85));
+    loose.push(ball(0.14, V(0, 1.43, -0.11), o.shirt, 1.25, 0.72, 0.85));
     upper.push(standardize(box(0.2 * B.chest, 0.09, 0.03, 0, 1.0, front(1.0) + 0.006), o.shirt));
-    for (const x of [-0.04, 0.04]) upper.push(taper(V(x, 1.37, front(1.37) + 0.012), V(x * 1.15, 1.23, front(1.23) + 0.016), 0.006, 0.007, VEST, 1, 6));
+    for (const x of [-0.04, 0.04]) loose.push(taper(V(x, 1.37, front(1.37) + 0.012), V(x * 1.15, 1.23, front(1.23) + 0.016), 0.006, 0.007, VEST, 1, 6));
   }
   lower.push(ball(0.165 * B.hip, hip.clone().setY(0.87), o.pants, 1, 0.7, 0.7 * B.depth));
   upper.push(taper(V(0, 1.38, 0), V(0, head.y - hs * 0.6, 0), 0.052 * B.limb, 0.046 * B.limb, o.skin));
@@ -295,7 +297,7 @@ export function personParts(options, straight = false) {
     else lower.push(tube(0.16 * B.hip, 0.31 * B.hip, 0.44, V(0, 0.7, 0), o.pants, 0.75));
   }
   if (spec.extra === 'backpack') {
-    upper.push(standardize(box(0.28, 0.36, 0.14, 0, 1.15, -front(1.15) - 0.06), BACKPACK));
+    loose.push(standardize(box(0.28, 0.36, 0.14, 0, 1.15, -front(1.15) - 0.06), BACKPACK));
     for (const x of [-0.11, 0.11]) upper.push(standardize(box(0.04, 0.4, 0.03, x, 1.17, front(1.17) + 0.01), BACKPACK));
   }
   if (spec.extra === 'hardhat') {
@@ -304,22 +306,24 @@ export function personParts(options, straight = false) {
     const r = widthAt(rows, 1.12) * 1.06;
     upper.push(tube(r, r * 0.97, 0.07, V(0, 1.12, 0), VEST, depth * 1.04));
   }
-  if (outfit === 'labcoat' && !sitting) lower.push(tube(0.185 * B.hip, 0.25 * B.hip, 0.34, V(0, 0.76, 0), o.outer, 0.68 * B.depth));
+  if (outfit === 'labcoat' && !sitting) loose.push(tube(0.185 * B.hip, 0.25 * B.hip, 0.34, V(0, 0.76, 0), o.outer, 0.68 * B.depth));
+  // an open jacket flares a little at the hem, and swings when they move
+  if (outfit === 'jacket') loose.push(tube(widthAt(rows, 0.97) * 1.1, 0.148 * B.waist * 1.17, 0.09, V(0, 0.93, 0), o.outer, depth * 1.1));
 
   if (!straight) {
     const hq = headTurn(rig), sq = spineTurn(rig);
     [...headParts, ...hair].forEach((g) => turnAbout(g, hq, BODY.neck));
-    for (const g of [...upper, ...headParts, ...hair]) turnAbout(g, sq, hip);
+    for (const g of [...upper, ...headParts, ...hair, ...loose]) turnAbout(g, sq, hip);
   }
-  if (o.paint) for (const g of [...lower, ...upper, ...headParts, ...hair]) paintGeometry(g, new THREE.Color(o.paint));      // painted all one color
-  return { lower, upper, head: headParts, hair, size: spec.size * B.size, rig };
+  if (o.paint) for (const g of [...lower, ...upper, ...headParts, ...hair, ...loose]) paintGeometry(g, new THREE.Color(o.paint));      // painted all one color
+  return { lower, upper, head: headParts, hair, loose, size: spec.size * B.size, rig };
 }
 
 // Where the middle of the figure is, in its own units: finished shapes are centered on this.
 export function personCenter(options) {
-  const { lower, upper, head, hair, size } = personParts(options);
+  const { lower, upper, head, hair, loose, size } = personParts(options);
   const bounds = new THREE.Box3();
-  for (const g of [...lower, ...upper, ...head, ...hair]) {
+  for (const g of [...lower, ...upper, ...head, ...hair, ...loose]) {
     g.computeBoundingBox();
     bounds.union(g.boundingBox);
     g.dispose();
@@ -329,8 +333,8 @@ export function personCenter(options) {
 
 // A draft is only the loose pieces: instant, and good enough for a thumbnail.
 export function makePerson(options, draft = false) {
-  const { lower, upper, head, hair, size } = personParts(options);
-  const parts = [...lower, ...upper, ...head, ...hair];
+  const { lower, upper, head, hair, loose, size } = personParts(options);
+  const parts = [...lower, ...upper, ...head, ...hair, ...loose];
   // Fused into one solid, so the figure cuts and prints like any other shape.
   const body = draft ? mergeGeometries(parts) : join(parts);
   parts.forEach((p) => p.dispose());
