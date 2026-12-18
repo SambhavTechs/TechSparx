@@ -31,6 +31,7 @@
 <div id="saved" hidden></div>
 <div id="bar">
   <button class="main" id="play">▶ Play</button>
+  <button id="replay" title="Start the film again from the first frame">↺ Replay</button>
   <input id="seek" type="range" min="0" step="0.01" value="0" aria-label="Seek">
   <span id="time"></span>
   <button id="aspect">16:9</button>
@@ -46,6 +47,7 @@
 precision highp float;
 uniform vec2 uRes;
 uniform float uT, uMat, uP, uYaw, uPitch, uDist, uLift, uLight, uWipe;
+uniform vec3 uFocus;
 
 float roundBox(vec3 p, vec3 b, float r) {
   vec3 q = abs(p) - b + r;
@@ -82,7 +84,9 @@ vec2 person(vec3 p, float walk, float ph, float talk, float cloth) {
   float bob = abs(cos(ph)) * walk * 0.025;
   vec3 hip = vec3(0.0, -0.2 + bob, 0.0);
   vec3 chest = vec3(0.03, 0.3 + bob, 0.0);
-  float body = capsule(q, hip, chest, 0.17);
+  // the jacket wiggles: a ripple runs up the torso, strongest while walking
+  float wig = 0.011 * sin(uT * 9.0 + q.y * 15.0 + ph) * (0.35 + walk);
+  float body = capsule(q, hip, chest, 0.17 + wig);
   body = min(body, capsule(q, chest + vec3(0.0, 0.02, 0.0), chest + vec3(0.0, 0.02, 0.19), 0.085));
   vec3 top = hip + vec3(0.0, -0.02, 0.1);
   vec3 knee = top + vec3(0.2 * s + 0.03, -0.41, 0.0);
@@ -104,7 +108,16 @@ vec2 person(vec3 p, float walk, float ph, float talk, float cloth) {
   skin = min(skin, length((p - head) * vec3(1.0, 0.92, 1.05)) - 0.13);
   // hair on the top and back of the head, never over the face (+x)
   float hair = max(length(p - head - vec3(-0.025, 0.035, 0.0)) - 0.14, (p.x - head.x) * 0.6 - (p.y - head.y) - 0.02);
-  return nearer(nearer(vec2(body, cloth), vec2(skin, 3.0)), vec2(hair, 5.0));
+  // eyes that blink every few seconds, and a mouth whose smile comes and goes
+  float bl = fract(uT * 0.37 + 0.2);
+  float open = 1.0 - (1.0 - smoothstep(0.0, 0.025, abs(bl - 0.5) - 0.015)) * 0.93;
+  vec3 eyeC = head + vec3(0.113, 0.032, 0.05);
+  float eyes = length((q - eyeC) * vec3(1.0, 1.0 / max(open, 0.07), 1.0)) - 0.019;
+  float smile = 0.5 + 0.5 * sin(uT * 0.9);
+  vec3 m0 = head + vec3(0.122, -0.05, 0.0);
+  vec3 m1 = head + vec3(0.106, -0.05 + smile * 0.03, 0.05);
+  vec2 face = nearer(vec2(eyes, 9.0), vec2(capsule(q, m0, m1, 0.0095), 10.0));
+  return nearer(nearer(nearer(vec2(body, cloth), vec2(skin, 3.0)), vec2(hair, 5.0)), face);
 }
 #endif
 
@@ -150,6 +163,8 @@ vec2 scene(vec3 p) {
     if (h.x < 0.12) h = person(q, walk, uT * 7.0 + right * 3.14159, talk * (0.5 + (0.5 - right) * sin(uT * 2.2)), mix(2.0, 6.0, right));
     return nearer(h, vec2(torus(p - vec3(0.0, 0.3, -1.45), 1.7, 0.04), 4.0));
   }
+#elif SCENE == 6
+  return vec2(length(p - vec3(0.0, -0.1, 0.0)) - 0.9, 0.0);
 #else
   // the hero shot: chrome, glass, car paint and neon, all seeing each other
   float bob = sin(uT * 2.0) * 0.07;
@@ -231,6 +246,8 @@ vec3 colorOf(float id, vec3 p) {
   }
   if (id < 6.5) return vec3(0.72, 0.73, 0.76);
   if (id < 7.5) return vec3(0.98, 0.55, 0.32);
+  if (id > 9.5) return vec3(0.55, 0.06, 0.08);
+  if (id > 8.5) return vec3(0.012, 0.012, 0.016);
   return vec3(0.95);
 }
 // x: how much it mirrors, y: how blurry the mirror is, z: how much plain color it shows
@@ -241,6 +258,7 @@ vec3 surfaceOf(float id) {
   if (id < 5.5) return vec3(0.13, 0.04, 1.0);
   if (id < 6.5) return vec3(0.05, 0.7, 0.95);
   if (id < 7.5) return vec3(0.92, 0.14, 0.04);
+  if (id > 8.5) return vec3(0.1, 0.03, 1.0);
   return vec3(0.97, 0.0, 0.0);
 }
 
@@ -342,16 +360,101 @@ vec3 simple(vec3 ro, vec3 rd, float mode) {
   return colorOf(id, p) * (0.09 + ndl * 1.25) * occlusion(p, n);
 }
 #endif
+#if SCENE == 6
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 11.7; a *= 0.5; }
+  return s;
+}
+const vec3 SUN = vec3(0.55, 0.30, -0.78);
+// a sky with three layers of cloud, each lit from the sun's side
+vec3 sky(vec3 rd) {
+  vec3 sd = normalize(SUN);
+  float h = clamp(rd.y, 0.0, 1.0);
+  vec3 c = mix(vec3(0.95, 0.62, 0.42), vec3(0.16, 0.34, 0.68), pow(h, 0.5));
+  float sunA = max(dot(rd, sd), 0.0);
+  c += vec3(1.0, 0.62, 0.3) * pow(sunA, 8.0) * 0.6 + vec3(1.0, 0.9, 0.7) * pow(sunA, 600.0) * 5.0;
+  if (rd.y > 0.01) {
+    for (int l = 0; l < 3; l++) {
+      float hgt = 2.0 + float(l) * 1.7;
+      float tt = hgt / rd.y;
+      vec2 q = rd.xz * tt * 0.16 + vec2(uT * (0.05 + 0.02 * float(l)), float(l) * 7.0);
+      float d = smoothstep(0.46, 0.8, fbm(q));
+      float toSun = smoothstep(0.46, 0.8, fbm(q + sd.xz * 0.18));
+      float lightK = clamp(1.0 - (toSun - d * 0.3) * 1.6, 0.0, 1.0);
+      vec3 cc = mix(vec3(0.34, 0.36, 0.5), vec3(1.0, 0.86, 0.7), lightK) + vec3(1.0, 0.6, 0.3) * pow(sunA, 4.0) * lightK * 0.7;
+      c = mix(c, cc, d * (1.0 - exp(-tt * 0.5)) * 0.95);
+    }
+  }
+  return c;
+}
+#endif
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
   uv.y += uLift;
-  vec3 ro = uDist * vec3(sin(uYaw) * cos(uPitch), sin(uPitch), cos(uYaw) * cos(uPitch));
-  vec3 f = normalize(-ro);
+  vec3 ro = uFocus + uDist * vec3(sin(uYaw) * cos(uPitch), sin(uPitch), cos(uYaw) * cos(uPitch));
+  vec3 f = normalize(uFocus - ro);
   vec3 s = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
   vec3 u = cross(s, f);
   vec3 rd = normalize(f * 2.05 + s * uv.x + u * uv.y);
   vec3 col;
-#if SCENE == 4
+#if SCENE == 6
+  {
+    vec3 sd = normalize(SUN);
+    vec3 sph = vec3(0.0, -0.1, 0.0);
+    float R = 0.9;
+    vec3 outc;
+    float ts = -1.0;
+    vec3 oc = ro - sph;
+    float bq = dot(oc, rd), cq = dot(oc, oc) - R * R, disc = bq * bq - cq;
+    if (disc > 0.0) ts = -bq - sqrt(disc);
+    float tw = rd.y < -0.0001 ? (-1.0 - ro.y) / rd.y : -1.0;
+    if (ts > 0.0 && (tw < 0.0 || ts < tw)) {
+      vec3 p = ro + rd * ts;
+      vec3 n = normalize(p - sph);
+      vec3 r = reflect(rd, n);
+      vec3 rc;
+      if (r.y < 0.0) rc = mix(vec3(0.02, 0.1, 0.16), sky(vec3(r.x, -r.y * 0.6, r.z)), 0.35 + 0.4 * pow(1.0 + r.y, 3.0));
+      else rc = sky(r);
+      float fr = pow(1.0 - max(dot(n, -rd), 0.0), 4.0);
+      outc = rc * (0.78 + 0.5 * fr) + vec3(0.9, 0.85, 0.8) * pow(max(dot(r, sd), 0.0), 120.0) * 3.0;
+    } else if (tw > 0.0) {
+      vec3 p = ro + rd * tw;
+      vec2 w = p.xz * 1.6 + vec2(uT * 0.25, uT * 0.18);
+      vec3 n = normalize(vec3((fbm(w) - 0.5) * 0.22, 1.0, (fbm(w + 5.3) - 0.5) * 0.22));
+      vec3 r = reflect(rd, n);
+      float fr = 0.04 + 0.96 * pow(1.0 - max(-rd.y, 0.0), 5.0);
+      vec3 rc = sky(vec3(r.x, abs(r.y) + 0.03, r.z));
+      vec3 oc2 = p - sph;
+      float b2 = dot(oc2, r), c2 = dot(oc2, oc2) - R * R, d2 = b2 * b2 - c2;
+      if (d2 > 0.0 && -b2 - sqrt(d2) > 0.0) rc = mix(rc, vec3(0.5, 0.55, 0.6), 0.6);
+      outc = mix(vec3(0.01, 0.07, 0.11), rc, fr);
+      // a grounded contact shadow, soft, with a longer one cast away from the sun
+      vec2 sh = (p.xz - sph.xz + sd.xz * 0.6) * vec2(1.0, 1.9);
+      float contact = exp(-dot(p.xz - sph.xz, p.xz - sph.xz) * 1.6);
+      float castSh = exp(-dot(sh, sh) * 1.1);
+      outc *= 1.0 - 0.8 * max(contact, castSh * 0.8);
+      outc += vec3(1.0, 0.7, 0.4) * pow(max(dot(r, sd), 0.0), 60.0) * 1.4;
+      outc = mix(outc, sky(vec3(rd.x, 0.02, rd.z)), smoothstep(8.0, 30.0, tw));
+    } else {
+      outc = sky(rd);
+    }
+    // sun rays: streaks fanning out from the sun across the picture
+    vec2 sunUV = vec2(dot(sd, s), dot(sd, u)) / max(dot(sd, f), 0.05) * 2.05;
+    float facing = step(0.0, dot(sd, f));
+    vec2 dv = uv - sunUV;
+    float ang = atan(dv.y, dv.x);
+    float ray = pow(vnoise(vec2(ang * 9.0, uT * 0.4)) * 0.6 + vnoise(vec2(ang * 23.0, -uT * 0.3)) * 0.4, 2.0);
+    outc += vec3(1.0, 0.72, 0.4) * ray * exp(-length(dv) * 1.5) * 0.4 * facing;
+    col = outc * uLight * 0.42;
+  }
+#elif SCENE == 4
   float x01 = gl_FragCoord.x / uRes.x;
   float edge = 0.0;
   float base = floor(uWipe);
@@ -387,36 +490,74 @@ const LOGO_SRC = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5v
 /* ------------------------------ timeline: 120 BPM, one beat = 0.5 s */
 
 const QUERY = 'race car';
-// 35 seconds: search, one F3 click, then the materials morph every 0.45 s, ray tracing,
-// physics, AI humans, slicing, voice, printing and the logo. Every feature shown is released.
-const MATERIALS = ['Brushed Metal', 'Frosted Glass', 'Car Paint', 'Clay', 'Neon Glow', 'Carbon Fiber', 'Matte Plastic'];
+// 48 seconds: the live workspace boots, a cloudscape dive, the search, one F3 click, five material
+// snaps, ray tracing, a living person in slow motion, whip-cuts through gears, slicing, circuits and
+// voice chat, then a garage-rock finale and the logo. Every feature shown is released.
+const MATERIALS = [
+  { name: 'Brushed Metal', mat: 0 }, { name: 'Refractive Glass', mat: 1 }, { name: 'Neon Emissive', mat: 4 },
+  { name: 'Carbon Fiber', mat: 5 }, { name: 'Clearcoat', mat: 2 },
+];
 const BEAT = 0.45;                      // one material per 0.45 s
 const T = {
-  open: 0, search: 2.5, f3: 6.5, materials: 8, rays: 11.15, gears: 16.15, humans: 19.15,
-  slice: 23.15, together: 25.65, print: 28.15, logo: 31, end: 35,
-  typeStart: 1.2, typeStep: 0.11, f3Click: 0.9, cutAt: 0.75,
+  open: 0, dive: 2.6, search: 5, f3: 11, materials: 13.4, rays: 15.65, humans: 18, gears: 27, slice: 30.2,
+  circuits: 33, voice: 36, finale: 39, logo: 43.8, end: 48,
+  typeStart: 1.9, typeStep: 0.075, f3Click: 0.9, cutAt: 0.75,
+  slowIn: 20, slowOut: 26.4,            // the slow-motion window: the sound drops to 140 Hz inside it
 };
+const WHIPS = [T.gears, T.slice, T.circuits, T.voice, T.finale];   // quick whip-pan cuts
 
-const events = [{ t: 0, kind: 'riser', len: 2.4 }];
-for (let b = T.search; b < T.logo; b += 0.5) {
-  const n = Math.round((b - T.search) * 2);
-  events.push({ t: b, kind: 'kick' }, { t: b + 0.25, kind: 'hat' });
-  if (n % 2 === 1) events.push({ t: b, kind: 'clap' });
-  events.push({ t: b + 0.25, kind: 'bass', f: [55, 55, 65.41, 49][Math.floor(n / 4) % 4] });
+// the person scene runs at 0.35x for a while, then snaps back to full speed
+function speedAt(k) {
+  if (k < 0.3) return 1;
+  if (k < 2.5) return lerp(1, 0.35, ease((k - 0.3) / 2.2));
+  if (k < 8.4) return 0.35;
+  return lerp(0.35, 1, clamp((k - 8.4) / 0.12));
 }
+function slowClock(k) {
+  let s = 0;
+  const step = 0.05;
+  for (let a = 0; a < k; a += step) s += speedAt(a + Math.min(step, k - a) / 2) * Math.min(step, k - a);
+  return s;
+}
+
+const events = [{ t: 0, kind: 'riser', len: 2.5 }, { t: T.dive, kind: 'impact' }, { t: T.dive, kind: 'wind', len: 2.4 }];
+// 120 BPM beat from the search to the start of slow motion, and again after the snap back
+const groove = (from, to) => {
+  for (let b = from; b < to - 0.001; b += 0.5) {
+    const n = Math.round((b - from) * 2);
+    events.push({ t: b, kind: 'kick' }, { t: b + 0.25, kind: 'hat' });
+    if (n % 2 === 1) events.push({ t: b, kind: 'clap' });
+    events.push({ t: b + 0.25, kind: 'bass', f: [55, 55, 65.41, 49][Math.floor(n / 4) % 4] });
+  }
+};
+groove(T.search, T.slowIn);
+groove(T.gears, T.finale);
 events.push({ t: T.search + 0.85, kind: 'click' });
 [...QUERY].forEach((ch, i) => events.push({ t: T.search + T.typeStart + i * T.typeStep, kind: ch === ' ' ? 'space' : 'key' }));
-events.push({ t: T.f3 + T.f3Click, kind: 'click' }, { t: T.slice + T.cutAt, kind: 'cut' });
+events.push({ t: T.f3 + T.f3Click, kind: 'click' }, { t: T.slice + T.cutAt, kind: 'cut' }, { t: T.circuits + T.f3Click, kind: 'click' });
+for (let i = 0; i < 5; i++) events.push({ t: T.voice + 0.5 + i * 0.12, kind: 'blip', i });   // the call connects
 MATERIALS.forEach((_, i) => events.push({ t: T.materials + i * BEAT, kind: 'morph', i }));
-for (let i = 0; i < 6; i++) events.push({ t: T.humans + 3.0 + i * 0.17, kind: 'blip', i });   // the chat starts
-for (const t of [T.search, T.f3, T.materials, T.rays, T.gears, T.humans, T.slice, T.together, T.print]) events.push({ t, kind: 'impact' });
-events.push({ t: T.print + 0.3, kind: 'riser', len: 2.5 });
-events.push({ t: T.logo, kind: 'impact' }, { t: T.logo, kind: 'chord' });
+// slow motion: a sub-bass drone and a heartbeat rumble, then the snap back
+events.push({ t: T.slowIn, kind: 'sub', len: T.slowOut - T.slowIn });
+for (let h = T.slowIn + 0.4; h < T.slowOut - 0.2; h += 1.1) events.push({ t: h, kind: 'heart' });
+events.push({ t: T.slowOut - 0.1, kind: 'riser', len: 0.1 }, { t: T.slowOut, kind: 'impact' });
+for (const t of [26.55, 26.7, 26.85]) events.push({ t, kind: 'kick' });
+for (const t of [T.search, T.f3, T.materials, T.rays, T.humans, T.gears, T.slice, T.circuits, T.voice]) events.push({ t, kind: 'impact' });
+// garage-rock finale: 150 BPM, distorted power chords, snare on 2 and 4, crash on the one
+const FB = 0.4, RIFF = [82.41, 82.41, 98, 110];
+events.push({ t: T.finale, kind: 'crash' });
+for (let b = T.finale, n = 0; b < T.logo - 0.001; b += FB, n++) {
+  events.push({ t: b, kind: 'rock-kick' }, { t: b + FB / 2, kind: 'rock-hat' }, { t: b, kind: 'rock-hat' });
+  if (n % 2 === 1) events.push({ t: b, kind: 'rock-snare' });
+  if (n % 4 === 2) events.push({ t: b + FB / 2, kind: 'rock-kick' });
+  events.push({ t: b, kind: 'power', f: RIFF[Math.floor(n / 2) % 4], len: n % 2 ? 0.2 : 0.34 }, { t: b + FB / 2, kind: 'power', f: RIFF[Math.floor(n / 2) % 4], len: 0.14 });
+}
+events.push({ t: T.logo, kind: 'crash' }, { t: T.logo, kind: 'impact' }, { t: T.logo, kind: 'chord' }, { t: T.logo, kind: 'power', f: 82.41, len: 2.4 });
 events.sort((a, b) => a.t - b.t);
 
 /* --------------------------------------------------------------- sound */
 
-let ac = null, master = null, streamOut = null, noiseBuf = null, soundOn = true;
+let ac = null, master = null, lowpass = null, streamOut = null, noiseBuf = null, soundOn = true, muffled = false, crush = null;
 
 function audio() {
   if (!ac) {
@@ -425,7 +566,20 @@ function audio() {
     ac = new AC();
     master = ac.createGain();
     const comp = ac.createDynamicsCompressor();
-    master.connect(comp);
+    // everything passes one low-pass filter: wide open normally, closed to 140 Hz in slow motion
+    lowpass = ac.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 18000;
+    lowpass.Q.value = 0.7;
+    master.connect(lowpass);
+    lowpass.connect(comp);
+    // a hard-clipping curve for the guitar-style power chords
+    crush = ac.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < curve.length; i++) { const v = i / 512 - 1; curve[i] = Math.tanh(v * 7); }
+    crush.curve = curve;
+    crush.oversample = '2x';
+    crush.connect(master);
     comp.connect(ac.destination);
     if (ac.createMediaStreamDestination) { streamOut = ac.createMediaStreamDestination(); comp.connect(streamOut); }
     noiseBuf = ac.createBuffer(1, ac.sampleRate * 6, ac.sampleRate);
@@ -477,7 +631,34 @@ function playSound(e) {
     case 'key': case 'space': {
       const low = e.kind === 'space' ? 0.7 : 1;
       noise(at, 0.022, 'highpass', 3200 * r * low, 0.26);
+      noise(at + 0.012, 0.03, 'bandpass', 1400 * r * low, 0.14);   // the switch bottoming out
       tone(at, 0.045, 'triangle', 240 * r * low, 95, 0.16);
+      break;
+    }
+    case 'sub': tone(at, e.len, 'sine', 46, 40, 0.3, 0.8); tone(at, e.len, 'sine', 92, 80, 0.08, 1.2); break;
+    case 'heart':      // a slow lub-dub, felt more than heard
+      tone(at, 0.26, 'sine', 64, 34, 0.6); noise(at, 0.14, 'lowpass', 220, 0.2);
+      tone(at + 0.22, 0.24, 'sine', 56, 32, 0.42); break;
+    case 'wind': noise(at, e.len, 'bandpass', 500, 0.07, 2600, e.len * 0.5); break;
+    case 'crash': noise(at, 1.1, 'highpass', 5200, 0.2); noise(at, 0.5, 'bandpass', 9000, 0.12); break;
+    case 'rock-kick': tone(at, 0.22, 'sine', 140, 48, 0.55); noise(at, 0.03, 'lowpass', 900, 0.2); break;
+    case 'rock-snare': noise(at, 0.2, 'bandpass', 2100, 0.3); noise(at, 0.07, 'highpass', 5000, 0.18); tone(at, 0.12, 'triangle', 220, 150, 0.2); break;
+    case 'rock-hat': noise(at, 0.045, 'highpass', 7500, 0.09); break;
+    case 'power': {    // a fuzzed power chord: a root, its fifth and its octave, sawtooth, then clipped
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.5, at + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + e.len);
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 3200;
+      for (const m of [1, 1.4983, 2]) {
+        const o = ac.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = e.f * m * (0.995 + Math.random() * 0.01);
+        o.connect(g);
+        o.start(at); o.stop(at + e.len + 0.05);
+      }
+      g.connect(lp); lp.connect(crush);
       break;
     }
     case 'chord': [130.81, 196, 261.63, 329.63, 392, 523.25].forEach((f, i) => tone(at + i * 0.04, 4.2, 'sine', f, f * 1.002, 0.055, 0.12)); break;
@@ -486,9 +667,9 @@ function playSound(e) {
 
 /* ------------------------------------------- the 3D renderer (WebGL) */
 
-const UNIFORMS = ['uRes', 'uT', 'uMat', 'uP', 'uYaw', 'uPitch', 'uDist', 'uLift', 'uLight', 'uWipe', 'uMarch', 'uShadow', 'uInside', 'uBounce'];
+const UNIFORMS = ['uRes', 'uT', 'uMat', 'uP', 'uYaw', 'uPitch', 'uDist', 'uLift', 'uLight', 'uWipe', 'uFocus', 'uMarch', 'uShadow', 'uInside', 'uBounce'];
 // The opening shot first, then the poster, then the film's shots, with the people (the biggest to build) last.
-const BUILD_ORDER = [0, 4, 1, 2, 3, 5];
+const BUILD_ORDER = [6, 0, 4, 5, 1, 2];
 const gl3 = (() => {
   try {
     const c = document.createElement('canvas');
@@ -590,9 +771,17 @@ function bloom() {
   x.restore();
 }
 
-function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2, lift = 0, light = 1, wipe = 3 }) {
+function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2, lift = 0, light = 1, wipe = 3, focus = [0, 0, 0] }) {
   const prog = gl3 && gl3.use(scene);
   if (!prog) {
+    if (scene === 6) {       // the cloudscape's stand-in: a sunset sky over dark water
+      const sky = x.createLinearGradient(0, 0, 0, H * 0.62);
+      sky.addColorStop(0, '#27508f'); sky.addColorStop(1, '#f09a62');
+      x.fillStyle = sky; x.fillRect(0, 0, W, H * 0.62);
+      const sea = x.createLinearGradient(0, H * 0.62, 0, H);
+      sea.addColorStop(0, '#2a2f44'); sea.addColorStop(1, '#03090d');
+      x.fillStyle = sea; x.fillRect(0, H * 0.62, W, H * 0.38);
+    }
     const R = Math.min(W, H) * 0.25, cy = H * 0.5;
     const g = x.createRadialGradient(W / 2 - R * 0.4, cy - R * 0.5, 0, W / 2, cy, R);
     g.addColorStop(0, `rgba(240,240,245,${clamp(light)})`);
@@ -623,6 +812,7 @@ function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2,
   g.uniform1f(u.uLift, lift);
   g.uniform1f(u.uLight, light);
   g.uniform1f(u.uWipe, wipe);
+  g.uniform3f(u.uFocus, focus[0], focus[1], focus[2]);
   if (gl3.two) {
     // on a struggling graphics card the rays bounce one time fewer
     g.uniform1i(u.uMarch, 88);
@@ -725,40 +915,144 @@ function glow(cx, cy, r, rgb, a) {
 
 /* -------------------------------------------------------------- scenes */
 
-function sceneOpen(k) {
-  shot({ scene: 0, t: k, mat: 8, yaw: -1.3 + out(k / 3) * 1.5, pitch: 0.1 + out(k / 3) * 0.16, dist: lerp(9, 5.6, out(k / 2.6)), light: ease(span(k, 0, 1.6)) });
-  word(k, 0.6, 2.5, 'Imagine.');
+// The live workspace: while the film plays (not while it records) the real app runs in a frame.
+const live = { el: null, rect: null };
+const liveActive = () => !!live.el && live.el.isConnected;
+
+const VOLT = '212,255,0';
+const HEAVY = '"Arial Black", Impact, system-ui, sans-serif';
+const hash1 = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+// shallow depth of field: sharp in the middle, softly blurred toward the edges
+const dofCv = document.createElement('canvas');
+const dx = dofCv.getContext('2d');
+function blurEdges(amount) {
+  if (!dx || amount <= 0.02 || !('filter' in dx)) return;
+  const w = Math.round(W / 3), h = Math.round(H / 3);
+  if (dofCv.width !== w || dofCv.height !== h) { dofCv.width = w; dofCv.height = h; }
+  dx.globalCompositeOperation = 'source-over';
+  dx.clearRect(0, 0, w, h);
+  dx.filter = `blur(${(1.5 + amount * 3.5).toFixed(1)}px)`;
+  dx.drawImage(cv, 0, 0, w, h);
+  dx.filter = 'none';
+  dx.globalCompositeOperation = 'destination-in';
+  const g = dx.createRadialGradient(w / 2, h * 0.5, Math.min(w, h) * 0.2, w / 2, h * 0.5, Math.max(w, h) * 0.6);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, `rgba(0,0,0,${clamp(amount)})`);
+  dx.fillStyle = g;
+  dx.fillRect(0, 0, w, h);
+  dx.globalCompositeOperation = 'source-over';
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(dofCv, 0, 0, W, H);
+}
+
+function chip(label, px, py, size, color = `rgb(${VOLT})`) {
+  x.save();
+  x.font = `700 ${size}px ${FONT}`;
+  const w = x.measureText(label).width + size * 2.6, h = size * 1.9;
+  rr(px - w / 2, py - h / 2, w, h, h / 2);
+  x.fillStyle = 'rgba(8,10,14,.82)';
+  x.fill();
+  x.strokeStyle = color;
+  x.lineWidth = 2;
+  x.stroke();
+  x.beginPath(); x.arc(px - w / 2 + size * 1.0, py, size * 0.28, 0, TAU);
+  x.fillStyle = color;
+  x.fill();
+  text(label, px + size * 0.5, py, size, '#f5f5f7', 700, w, 'center');
+  x.restore();
+}
+
+function bootWindow(k) {
+  const e = ease(span(k, 1.95, T.dive));
+  const w0 = portrait ? W * 0.9 : W * 0.72, h0 = portrait ? w0 * 1.45 : w0 * 9 / 16;
+  const cx = W / 2, cy = H * 0.47;
+  return { x: lerp(cx - w0 / 2, 0, e), y: lerp(cy - h0 / 2, 0, e), w: lerp(w0, W, e), h: lerp(h0, H, e), r: lerp(18, 0, e), e };
+}
+
+function cloudShot(k, wide) {
+  const q = wide ? 0 : k;
+  shot({ scene: 6, t: k + 2, yaw: lerp(0.5, -0.12, out(q / 2.4)), pitch: lerp(0.02, 0.07, out(q / 2.4)), dist: lerp(11, 4.3, out(q / 2.3)), lift: 0.17, light: 0.35 + 0.65 * ease(span(k, 0, 1.2)) });
+}
+
+/* -------------------------------------------------------------- scenes */
+
+function sceneBoot(k) {
+  if (k < T.dive) {
+    // a dark studio, a lit frame, and the real TechSparx workspace booting inside it
+    const bg = x.createRadialGradient(W / 2, H * 0.1, 0, W / 2, H * 0.5, Math.max(W, H) * 0.8);
+    bg.addColorStop(0, '#171b26'); bg.addColorStop(1, '#020305');
+    x.fillStyle = bg;
+    x.fillRect(0, 0, W, H);
+    glow(W / 2, H * 0.98, Math.max(W, H) * 0.5, '60,110,200', 0.18);
+    const win = bootWindow(k);
+    live.rect = win;
+    const pad = 16 * (1 - win.e);
+    x.save();
+    x.shadowColor = 'rgba(80,140,255,.35)';
+    x.shadowBlur = 90 * (1 - win.e);
+    rr(win.x - pad, win.y - pad, win.w + pad * 2, win.h + pad * 2, win.r + pad);
+    x.fillStyle = '#10131a';
+    x.fill();
+    x.restore();
+    x.save();
+    rr(win.x, win.y, win.w, win.h, win.r);
+    x.clip();
+    x.fillStyle = '#000';
+    x.fillRect(win.x, win.y, win.w, win.h);
+    if (!liveActive()) cloudShot(k, true);       // when the live app is not showing, the 3D shot fills the frame
+    x.restore();
+    rr(win.x - pad, win.y - pad, win.w + pad * 2, win.h + pad * 2, win.r + pad);
+    x.strokeStyle = 'rgba(255,255,255,.14)';
+    x.lineWidth = 2;
+    x.stroke();
+    const a = 1 - win.e;
+    if (a > 0.01) {
+      x.save();
+      x.globalAlpha = a * ease(span(k, 0.1, 0.5));
+      text('TECHSPARX', W / 2, win.y - H * 0.06, portrait ? 52 : 46, '#8e94a3', 700);
+      chip(liveActive() ? 'LIVE · the real workspace, booting' : 'TechSparx · Build in 3D', W / 2, win.y + win.h + H * (portrait ? 0.045 : 0.075), portrait ? 30 : 26);
+      x.restore();
+    }
+    return;
+  }
+  const q = k - T.dive;
+  cloudShot(k, false);
+  const f = 1 - out(q / 0.4);
+  if (f > 0) { x.fillStyle = `rgba(255,255,255,${f * 0.35})`; x.fillRect(0, 0, W, H); }
+  word(q, 0.35, 2.3, 'Imagine.');
 }
 
 function sceneMaterials(k) {
   const i = Math.min(MATERIALS.length - 1, Math.floor(k / BEAT)), b = k - i * BEAT;
-  shot({ scene: 0, t: k + 3, mat: i, yaw: 0.2 + k * 0.28, pitch: 0.24, dist: 5.6 - out(b / BEAT) * 0.45 });
+  shot({ scene: 0, t: k + 3, mat: MATERIALS[i].mat, yaw: 0.2 + k * 0.28, pitch: 0.24, dist: 5.6 - out(b / BEAT) * 0.45 });
   x.save();
   x.translate(W / 2, H * (portrait ? 0.14 : 0.13));
   const s = lerp(1.3, 1, back(b / 0.35));
   x.scale(s, s);
-  text(MATERIALS[i], 0, 0, portrait ? 96 : 110, '#f5f5f7');
+  text(MATERIALS[i].name, 0, 0, portrait ? 96 : 110, '#f5f5f7');
   x.restore();
   const flash = 1 - out(b / 0.2);
   if (flash > 0) { x.fillStyle = `rgba(255,255,255,${flash * 0.16})`; x.fillRect(0, 0, W, H); }
 }
 
 function sceneRays(k) {
-  const wipe = ease(span(k, 0.7, 1.5)) + ease(span(k, 1.7, 2.5)) + ease(span(k, 2.7, 3.6));
-  shot({ scene: 4, t: k, wipe, yaw: -0.55 + k * 0.2, pitch: 0.2 + span(k, 3, 5) * 0.1, dist: lerp(6.4, 5.5, ease(k / 5)) });
+  const wipe = ease(span(k, 0.1, 0.6)) + ease(span(k, 0.65, 1.15)) + ease(span(k, 1.2, 1.7));
+  shot({ scene: 4, t: k, wipe, yaw: -0.55 + k * 0.25, pitch: 0.2 + span(k, 1.5, 2.35) * 0.1, dist: lerp(6.4, 5.3, ease(k / 2.35)) });
   const names = ['Wireframe', 'Clay', 'Studio', 'Ray traced.'];
-  if (wipe < 2.98) {
-    x.save();
-    text(names[Math.round(wipe)], W / 2, H * (portrait ? 0.14 : 0.13), portrait ? 92 : 104, '#f5f5f7');
-    x.restore();
-  } else word(k, 3.55, 5, 'Ray traced.');
+  if (wipe < 2.98) text(names[Math.min(3, Math.round(wipe))], W / 2, H * (portrait ? 0.14 : 0.13), portrait ? 92 : 104, '#f5f5f7');
+  else {
+    word(k, 1.75, 2.35, 'Ray traced.');
+    chip('GPU RAY TRACING · LIGHT BOUNCES', W / 2, H * (portrait ? 0.9 : 0.9), portrait ? 30 : 28);
+  }
 }
 
 function sceneSearch(k) {
   glow(W / 2, H * 0.55, Math.max(W, H) * 0.6, '60,100,190', 0.28);
-  const s = (portrait ? W / 900 : W / 1500) * lerp(0.6, 1, back(k / 0.6));
-  const zoom = lerp(1, portrait ? 1.12 : 1.35, ease(span(k, 0.9, 1.6)));
-  const bw = 700, bh = 104, cy = H * 0.5;
+  const s = (portrait ? W / 2030 : W / 2400) * lerp(0.6, 1, back(k / 0.6));
+  // zooms in 2.6x on the box while typing, then eases back to show the results
+  const zoom = lerp(1, 2.6, ease(span(k, 0.9, 1.7))) * lerp(1, 0.58, ease(span(k, 3.2, 3.9)));
+  const bw = 700, bh = 104, cy = H * 0.42;
   x.save();
   x.translate(W / 2, cy);
   x.scale(s * zoom, s * zoom);
@@ -779,7 +1073,7 @@ function sceneSearch(k) {
     x.fillRect(-bw / 2 + 123 + (n ? x.measureText(QUERY.slice(0, n)).width : 0), -28, 4, 56);
   }
   ['Race Car', 'Sports Car', 'Truck'].forEach((name, i) => {
-    const a = back(span(k, 2.15 + i * 0.16, 2.65 + i * 0.16));
+    const a = back(span(k, 3.5 + i * 0.16, 4.0 + i * 0.16));
     if (a <= 0) return;
     x.save();
     x.globalAlpha = clamp(a);
@@ -793,21 +1087,23 @@ function sceneSearch(k) {
   });
   x.restore();
   if (k < 1.5) {
-    const p = bez([W * 0.95, H], [W * 0.7, H * 0.2], [W / 2 + bw * 0.3 * s, cy + 14], ease(span(k, 0.1, 0.8)));
+    const tx = W / 2 + bw * 0.3 * s * lerp(0.6, 1, 1), ty = cy + 14;
+    const p = bez([W * 0.95, H], [W * 0.7, H * 0.2], [tx, ty], ease(span(k, 0.1, 0.8)));
     x.save();
     x.globalAlpha = 1 - span(k, 1.15, 1.5);
     cursor(p[0], p[1], span(k, 0.78, 0.86) * (1 - span(k, 0.86, 1.02)));
     x.restore();
   }
   burst(W / 2 + bw * 0.3 * s, cy + 14, span(k, 0.85, 1.6));
-  word(k, 0.2, 4, '771 models.');
+  if (k > 1.0 && k < 3.3) chip(`${(zoom).toFixed(1)}×`, W / 2, H * (portrait ? 0.88 : 0.9), portrait ? 30 : 28);
+  word(k, 0.2, 5.8, '771 models.');
 }
 
 function sceneF3(k) {
   glow(W / 2, H * 0.58, Math.max(W, H) * 0.55, '110,80,190', 0.3);
   const c = T.f3Click;
   const press = span(k, c - 0.07, c) * (1 - span(k, c + 0.06, c + 0.25));
-  const zoom = lerp(0.6, 1, back(k / 0.55)) * lerp(1, 1.5, ease(span(k, c, 2.5)));
+  const zoom = lerp(0.6, 1, back(k / 0.55)) * lerp(1, 1.5, ease(span(k, c, 2.4)));
   const S = (portrait ? W * 0.42 : H * 0.36) * zoom;
   const cx = W / 2, cy = H * 0.59, d = press * S * 0.06;
   x.save();
@@ -840,18 +1136,46 @@ function sceneF3(k) {
     x.restore();
   }
   burst(cx, cy, span(k, c, c + 0.6));
-  word(k, 0.15, 1.5, 'One key.');
+  word(k, 0.15, 1.8, 'One key.');
+}
+
+// a living person, filmed close: blinking, changing expression, walking, jacket wiggling
+function sceneHumans(k) {
+  const sT = slowClock(k), sp = speedAt(k);
+  const pp = clamp(sT / 5.6) * 0.97;
+  const dive = ease(span(k, 0.2, 2.8)) * (1 - ease(span(k, 7.9, 9)));
+  const hx = -(1.25 - 0.78 * pp);
+  shot({
+    scene: 5, t: 5 + sT, p: pp,
+    yaw: lerp(-0.35, 1.2, dive) + Math.sin(sT * 0.5) * 0.05 * dive,
+    pitch: lerp(0.12, 0.03, dive),
+    dist: Math.exp(lerp(Math.log(6.4), Math.log(0.95), dive)),
+    focus: [lerp(0, hx, dive), lerp(0.1, 0.62, dive), 0],
+  });
+  const slowAmt = clamp((1 - sp) / 0.65);
+  blurEdges(dive * slowAmt * 0.95);
+  // the heartbeat pulses the edges while time is slow
+  if (k > 2.2 && k < 8.3) {
+    const ph = (((k - 2.4) % 1.1) + 1.1) % 1.1;
+    const pulse = Math.exp(-ph * 6) + 0.6 * Math.exp(-Math.abs(ph - 0.22) * 18);
+    const g = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, `rgba(0,0,0,${0.35 + 0.35 * pulse})`);
+    x.fillStyle = g;
+    x.fillRect(0, 0, W, H);
+  }
+  const bar = H * 0.06 * ease(span(sp, 1, 0.4));
+  x.fillStyle = '#000';
+  x.fillRect(0, 0, W, bar); x.fillRect(0, H - bar, W, bar);
+  if (k > 0.4 && k < 8.9) chip(`${sp.toFixed(2)}× SPEED`, portrait ? W / 2 : W * 0.14, H - bar - H * 0.05, portrait ? 28 : 26);
+  word(k, 0.2, 2.2, 'AI humans.');
+  word(k, 3.6, 6.8, 'Alive.');
+  word(k, 8.5, 9, 'Full speed.');
 }
 
 function sceneGears(k) {
-  shot({ scene: 1, t: k, yaw: -0.95 + ease(k / 3) * 1.55, pitch: 0.34 - ease(k / 3) * 0.2, dist: lerp(7, 5.3, out(k / 2)) });
-  word(k, 0.3, 3, 'It moves.');
-}
-
-function sceneHumans(k) {
-  shot({ scene: 5, t: T.humans + k, p: ease(span(k, 0, 2.6)), yaw: -0.35 + k * 0.1, pitch: 0.12 + span(k, 2.6, 4) * 0.05, dist: lerp(6.4, 5.3, out(k / 2.4)) });
-  word(k, 0.15, 2.2, 'AI humans.');
-  word(k, 2.4, 4, 'They chat.');
+  shot({ scene: 1, t: k, yaw: -0.95 + ease(k / 3) * 1.7, pitch: 0.34 - ease(k / 3) * 0.2, dist: lerp(7, 5, out(k / 2.4)) });
+  word(k, 0.15, 3.1, 'HyperMotion.');
 }
 
 function sceneSlice(k) {
@@ -876,38 +1200,273 @@ function sceneSlice(k) {
   }
   const flash = span(k, c, c + 0.05) * (1 - out(span(k, c + 0.05, c + 0.4)));
   if (flash > 0) { x.fillStyle = `rgba(255,255,255,${flash * 0.3})`; x.fillRect(0, 0, W, H); }
-  word(k, 0.15, 2.5, 'Slice it.');
+  word(k, 0.1, 2.7, 'Precision slice.');
 }
 
-function sceneTogether(k) {
-  glow(W / 2, H * 0.6, Math.max(W, H) * 0.6, '50,90,190', 0.3);
-  const cx = W / 2, cy = H * (portrait ? 0.55 : 0.6), R = portrait ? W * 0.33 : H * 0.27;
+// a battery, a switch, a resistor and an LED on a loop of wire, with current running round it
+function sceneCircuits(k) {
+  const bg = x.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#04130f'); bg.addColorStop(1, '#010605');
+  x.fillStyle = bg;
+  x.fillRect(0, 0, W, H);
+  x.fillStyle = 'rgba(80,200,150,.12)';
+  for (let gx = 0; gx < W; gx += 54) for (let gy = 0; gy < H; gy += 54) x.fillRect(gx, gy, 3, 3);
+  const L = W * (portrait ? 0.14 : 0.22), R = W * (portrait ? 0.86 : 0.78), Tp = H * (portrait ? 0.34 : 0.38), B = H * (portrait ? 0.66 : 0.76);
+  const w = R - L, h = B - Tp, P = 2 * (w + h), cx = (L + R) / 2, cy = (Tp + B) / 2;
+  const unit = Math.min(W, H) / 1080;
+  const on = k > T.f3Click;               // the switch closes at 0.9 s
+  const closeA = ease(span(k, 0.7, 0.9));
+  const pos = (d) => {
+    d = ((d % P) + P) % P;
+    if (d < w) return [L + d, Tp];
+    d -= w;
+    if (d < h) return [R, Tp + d];
+    d -= h;
+    if (d < w) return [R - d, B];
+    d -= w;
+    return [L, B - d];
+  };
+  const appear = back(span(k, 0, 0.5));
+  x.save();
+  x.globalAlpha = clamp(appear);
+  x.lineJoin = 'round';
+  x.strokeStyle = on ? '#2fe0a0' : '#1d6b4f';
+  x.lineWidth = 9 * unit;
+  x.shadowColor = '#2fe0a0';
+  x.shadowBlur = on ? 26 : 0;
+  rr(L, Tp, w, h, 28);
+  x.stroke();
+  x.restore();
+  // the board in the middle, with pins and four status lights
+  const bw = w * 0.34, bh = h * 0.42;
+  x.save();
+  x.globalAlpha = clamp(appear);
+  rr(cx - bw / 2, cy - bh / 2, bw, bh, 16 * unit);
+  x.fillStyle = '#0a1a16';
+  x.fill();
+  x.strokeStyle = '#3a8f72';
+  x.lineWidth = 3 * unit;
+  x.stroke();
+  for (let i = 0; i < 6; i++) {
+    x.fillStyle = '#b6c2bd';
+    x.fillRect(cx - bw / 2 - 14 * unit, cy - bh / 2 + (i + 0.7) * bh / 6.4, 14 * unit, 6 * unit);
+    x.fillRect(cx + bw / 2, cy - bh / 2 + (i + 0.7) * bh / 6.4, 14 * unit, 6 * unit);
+  }
+  text('MCU', cx, cy - bh * 0.2, 46 * unit, '#6fc9a8', 800);
+  for (let i = 0; i < 4; i++) {
+    const lit = on && Math.floor(k * 5) % 4 === i;
+    x.beginPath(); x.arc(cx + (i - 1.5) * bw * 0.2, cy + bh * 0.2, 11 * unit, 0, TAU);
+    x.fillStyle = lit ? `rgb(${VOLT})` : '#173a2f';
+    x.shadowColor = `rgb(${VOLT})`;
+    x.shadowBlur = lit ? 30 : 0;
+    x.fill();
+    x.shadowBlur = 0;
+  }
+  x.restore();
+  // parts sit on the wire: each masks the wire behind it
+  const mask = (px, py, mw, mh) => { x.fillStyle = '#031210'; x.fillRect(px - mw / 2, py - mh / 2, mw, mh); };
+  x.save();
+  x.globalAlpha = clamp(appear);
+  x.lineWidth = 7 * unit;
+  x.lineCap = 'round';
+  x.strokeStyle = '#e8efe9';
+  // battery, left edge
+  mask(L, cy, 40 * unit, 120 * unit);
+  x.beginPath(); x.moveTo(L - 34 * unit, cy - 14 * unit); x.lineTo(L + 34 * unit, cy - 14 * unit);
+  x.moveTo(L - 18 * unit, cy + 14 * unit); x.lineTo(L + 18 * unit, cy + 14 * unit); x.stroke();
+  text('+', L + 66 * unit, cy - 14 * unit, 40 * unit, '#e8efe9', 700);
+  // resistor, top edge
+  mask(cx, Tp, 220 * unit, 40 * unit);
+  x.beginPath(); x.moveTo(cx - 100 * unit, Tp);
+  for (let i = 0; i < 6; i++) x.lineTo(cx - 80 * unit + i * 32 * unit, Tp + (i % 2 ? 18 : -18) * unit);
+  x.lineTo(cx + 100 * unit, Tp); x.stroke();
+  // switch, bottom edge: the lever drops flat when it closes
+  mask(cx, B, 220 * unit, 70 * unit);
+  x.beginPath(); x.moveTo(cx - 100 * unit, B); x.lineTo(cx - 60 * unit, B);
+  x.moveTo(cx + 60 * unit, B); x.lineTo(cx + 100 * unit, B);
+  x.moveTo(cx - 60 * unit, B); x.lineTo(cx - 60 * unit + Math.cos(lerp(-0.55, 0, closeA)) * 120 * unit, B + Math.sin(lerp(-0.55, 0, closeA)) * 120 * unit);
+  x.stroke();
+  // LED, right edge
+  const pulse = on ? 0.75 + 0.25 * Math.sin(k * 14) : 0;
+  mask(R, cy, 70 * unit, 130 * unit);
+  x.beginPath(); x.moveTo(R - 30 * unit, cy - 26 * unit); x.lineTo(R + 30 * unit, cy - 26 * unit); x.lineTo(R, cy + 26 * unit); x.closePath();
+  x.moveTo(R - 30 * unit, cy + 30 * unit); x.lineTo(R + 30 * unit, cy + 30 * unit);
+  x.fillStyle = on ? `rgba(${VOLT},${0.4 + 0.5 * pulse})` : 'rgba(255,255,255,.08)';
+  x.fill();
+  x.stroke();
+  x.restore();
+  if (on) glow(R, cy, 330 * unit * pulse, VOLT, 0.55 * pulse * clamp(appear));
+  // current: bright pulses running round the loop
+  if (on) {
+    x.save();
+    x.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 20; i++) {
+      const [px, py] = pos(i * P / 20 + (k - T.f3Click) * P * 0.32);
+      glow(px, py, 26 * unit, '120,255,200', 0.9);
+    }
+    x.restore();
+  }
+  [['BATTERY', L + 100 * unit, cy + 70 * unit], ['RESISTOR', cx, Tp - 52 * unit], ['SWITCH', cx, B + 80 * unit], ['LED', R - 80 * unit, cy + 70 * unit]].forEach(([s, px, py]) => text(s, px, py, 26 * unit, 'rgba(180,230,210,.7)', 700));
+  word(k, 0.1, 2.9, 'Live circuits.');
+}
+
+// the volt yellow-green glass prism with the voice-activated overlay, over five people on a call
+function sceneVoice(k) {
+  const bg = x.createRadialGradient(W / 2, H * 0.5, 0, W / 2, H * 0.5, Math.max(W, H) * 0.7);
+  bg.addColorStop(0, '#10140a'); bg.addColorStop(1, '#030403');
+  x.fillStyle = bg;
+  x.fillRect(0, 0, W, H);
+  const cx = W / 2, cy = H * (portrait ? 0.44 : 0.47), R = Math.min(W, H) * (portrait ? 0.37 : 0.4);
   const colors = ['120,210,255', '255,120,190', '130,240,170', '255,185,100', '185,160,255'];
+  const speaking = Math.floor(k * 2.4) % 5;
   colors.forEach((c, i) => {
-    const a = back(span(k, 0.1 + i * 0.25, 0.6 + i * 0.25));
+    const a = back(span(k, 0.1 + i * 0.12, 0.5 + i * 0.12));
     if (a <= 0) return;
-    const q = -Math.PI / 2 + i * TAU / 5 + k * 0.22;
-    const px = cx + Math.cos(q) * R, py = cy + Math.sin(q) * R, r = R * 0.25 * a;
-    const loud = 0.5 + 0.5 * Math.sin(k * TAU + i * 1.9);
-    glow(px, py, r * (2.3 + loud), c, 0.36);
+    const q = -Math.PI / 2 + i * TAU / 5 + k * 0.25;
+    const px = cx + Math.cos(q) * R, py = cy + Math.sin(q) * R * 0.92, r = R * 0.15 * a * (i === speaking ? 1.18 : 1);
+    glow(px, py, r * (i === speaking ? 3.4 : 2.1), c, i === speaking ? 0.5 : 0.25);
     const g = x.createRadialGradient(px - r * 0.4, py - r * 0.5, 0, px, py, r);
-    g.addColorStop(0, '#ffffff'); g.addColorStop(0.3, `rgb(${c})`); g.addColorStop(1, '#0a0a0c');
+    g.addColorStop(0, '#fff'); g.addColorStop(0.3, `rgb(${c})`); g.addColorStop(1, '#0a0a0c');
     x.fillStyle = g;
     x.beginPath(); x.arc(px, py, r, 0, TAU); x.fill();
   });
-  for (let b = 0; b < 11; b++) {
-    const h = R * (0.08 + 0.42 * Math.abs(Math.sin(k * TAU + b * 0.8)) * Math.sin((b + 0.5) / 11 * Math.PI));
-    x.fillStyle = 'rgba(245,245,247,.92)';
-    rr(cx + (b - 5) * R * 0.082 - R * 0.022, cy - h / 2, R * 0.044, h, R * 0.022);
+  // the prism: six corners, five faces, drawn back to front
+  glow(cx, cy, R * 1.0, VOLT, 0.35 * clamp(back(span(k, 0, 0.5))));
+  const sc = R * 0.78 * lerp(0.4, 1, back(span(k, 0, 0.6)));
+  const corners = [];
+  for (const z of [-0.78, 0.78]) for (let i = 0; i < 3; i++) { const a = -Math.PI / 2 + i * TAU / 3; corners.push([Math.cos(a) * 0.82, Math.sin(a) * 0.82, z]); }
+  const yaw = 0.7 + k * 1.5 + 2.6 * (1 - Math.exp(-k * 3)), pitch = -0.42 + Math.sin(k * 1.7) * 0.1;
+  const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const pts = corners.map(([px, py, pz]) => {
+    const x1 = px * cyw + pz * syw, z1 = pz * cyw - px * syw;
+    const y2 = py * cp - z1 * sp, z2 = z1 * cp + py * sp;
+    const kk = sc * (3.6 / (3.6 + z2));
+    return [cx + x1 * kk, cy + y2 * kk, z2];
+  });
+  const faces = [[0, 1, 2], [3, 5, 4], [0, 3, 4, 1], [1, 4, 5, 2], [2, 5, 3, 0]];
+  const depth = (f) => f.reduce((n, i) => n + pts[i][2], 0) / f.length;
+  x.save();
+  x.lineJoin = 'round';
+  for (const f of [...faces].sort((a, b) => depth(b) - depth(a))) {
+    const near = clamp(0.5 - depth(f) * 0.55);
+    x.beginPath();
+    f.forEach((i, n) => (n ? x.lineTo(pts[i][0], pts[i][1]) : x.moveTo(pts[i][0], pts[i][1])));
+    x.closePath();
+    x.fillStyle = `rgba(${VOLT},${0.07 + 0.2 * near})`;
     x.fill();
+    x.shadowColor = `rgb(${VOLT})`;
+    x.shadowBlur = 24;
+    x.strokeStyle = `rgba(234,255,112,${0.55 + 0.4 * near})`;
+    x.lineWidth = 4;
+    x.stroke();
   }
-  word(k, 0.1, 2.5, 'Together.');
+  x.restore();
+  // VOICE ACTIVATED, with a level meter either side
+  const b = back(span(k, 0.5, 1.0));
+  if (b > 0) {
+    const ty = cy + R * (portrait ? 0.98 : 1.02);
+    x.save();
+    x.globalAlpha = clamp(b);
+    x.translate(cx, ty);
+    x.scale(lerp(1.4, 1, b), lerp(1.4, 1, b));
+    const size = portrait ? 74 : 84;
+    x.font = `900 ${size}px ${HEAVY}`;
+    const tw = Math.min(W * 0.9, x.measureText('VOICE ACTIVATED').width + size);
+    rr(-tw / 2, -size * 0.8, tw, size * 1.6, size * 0.2);
+    x.fillStyle = `rgb(${VOLT})`;
+    x.shadowColor = `rgb(${VOLT})`;
+    x.shadowBlur = 50;
+    x.fill();
+    x.shadowBlur = 0;
+    text('VOICE ACTIVATED', 0, 4, size, '#0a0d02', 900, tw - size * 0.6);
+    x.restore();
+    for (let side = -1; side <= 1; side += 2) for (let i = 0; i < 6; i++) {
+      const hgt = size * (0.3 + 0.9 * Math.abs(Math.sin(k * 9 + i * 1.3 + side)));
+      x.fillStyle = `rgba(${VOLT},.9)`;
+      rr(cx + side * (tw / 2 + 36 + i * 22) - 6, ty - hgt / 2, 12, hgt, 6);
+      x.fill();
+    }
+  }
+  word(k, 0.1, 2.9, 'Talk it through.');
 }
 
-function scenePrint(k) {
-  shot({ scene: 3, p: ease(span(k, 0.15, 2.5)), yaw: 0.3 + k * 0.42, pitch: 0.18 + k * 0.07, dist: lerp(6.4, 5, out(k / 2.8)) });
-  word(k, 0.2, 2.8, 'Print it.');
+// garage-rock kinetic type: hard cuts on every beat, heavy tight lettering, glitch and shake
+function sceneFinale(k) {
+  const FB = 0.4, n = Math.floor(k / FB), local = k - n * FB;
+  const WORDS = ['BUILD', 'IN 3D', 'ZERO', 'CODE'];
+  const SCHEMES = [['#050505', '#f5f5f7'], [`rgb(${VOLT})`, '#050505'], ['#ff2e88', '#050505'], ['#f5f5f7', '#050505']];
+  const stacked = k >= 3.2;
+  const wi = Math.min(3, Math.floor(k / 0.8)), pair = Math.floor((k % 0.8) / FB);
+  const sch = stacked ? SCHEMES[n % 4] : SCHEMES[wi];
+  x.fillStyle = sch[0];
+  x.fillRect(0, 0, W, H);
+  // hazard stripes along the top and bottom, sliding
+  x.save();
+  x.fillStyle = sch[1];
+  x.globalAlpha = 0.9;
+  const sh = H * 0.035, off = (k * 260) % 120;
+  for (let sx = -240; sx < W + 240; sx += 120) {
+    for (const [sy2, up] of [[0, 0], [H - sh, 1]]) {
+      x.beginPath();
+      x.moveTo(sx + off, sy2); x.lineTo(sx + off + 60, sy2); x.lineTo(sx + off + 60 - sh, sy2 + sh); x.lineTo(sx + off - sh, sy2 + sh);
+      x.closePath(); x.fill();
+    }
+  }
+  x.restore();
+  const slam = back(span(local, 0, 0.14));
+  const shake = Math.max(0, 1 - local / 0.22);
+  const jx = (hash1(n * 3.1 + Math.floor(k * 60)) - 0.5) * 34 * shake, jy = (hash1(n * 5.7 + Math.floor(k * 60)) - 0.5) * 24 * shake;
+  const heavy = (s, px, py, size, color, spacing) => {
+    x.font = `900 ${size}px ${HEAVY}`;
+    if ('letterSpacing' in x) x.letterSpacing = `${(-0.05 * size).toFixed(1)}px`;
+    let w = x.measureText(s).width;
+    let fs = size;
+    if (w > W * 0.94) { fs = size * W * 0.94 / w; x.font = `900 ${fs}px ${HEAVY}`; }
+    x.fillStyle = color;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText(s, px, py);
+    if ('letterSpacing' in x) x.letterSpacing = '0px';
+  };
+  x.save();
+  x.translate(W / 2 + jx, H / 2 + jy);
+  if (stacked) {
+    const pull = ease(span(k, 4.35, 4.8));            // the clean pull-back into the logo
+    const s = lerp(1, 0.5, pull) * lerp(1.15, 1, slam);
+    x.scale(s, s);
+    x.rotate(-0.045 * (1 - pull));
+    const size = portrait ? 270 : 215;
+    WORDS.forEach((wd, i) => heavy(wd, 0, (i - 1.5) * size * 0.88, size, sch[1]));
+  } else {
+    const s = lerp(1.5, 1, slam) * (1 + local * 0.04);
+    x.scale(s, s);
+    x.rotate((n % 2 ? 1 : -1) * 0.035);
+    const size = portrait ? 400 : 520;
+    // a split-colour ghost on the hit
+    if (shake > 0.05) {
+      x.save();
+      x.globalAlpha = 0.8 * shake;
+      heavy(WORDS[wi], -26 * shake, 0, size, '#ff2e88');
+      heavy(WORDS[wi], 26 * shake, 0, size, '#00e5ff');
+      x.restore();
+    }
+    heavy(WORDS[wi], 0, 0, size, sch[1]);
+  }
+  x.restore();
+  // glitch: a few strips of the picture knocked sideways on each hit
+  if (shake > 0.1) {
+    for (let g = 0; g < 4; g++) {
+      const gy = hash1(n * 9.3 + g) * H, gh = H * (0.02 + 0.04 * hash1(n * 2.9 + g)), gx = (hash1(n * 4.1 + g) - 0.5) * W * 0.16 * shake;
+      x.drawImage(cv, 0, gy, W, gh, gx, gy, W, gh);
+    }
+  }
+  // a rough film-grain / scanline texture over everything
+  x.fillStyle = 'rgba(0,0,0,.08)';
+  for (let ly = 0; ly < H; ly += 6) x.fillRect(0, ly, W, 2);
+  const fade = ease(span(k, 4.5, 4.8));
+  if (fade > 0) { x.fillStyle = `rgba(0,0,0,${fade})`; x.fillRect(0, 0, W, H); }
 }
+
 
 const logo = new Image();
 if (LOGO_SRC.startsWith('data:')) logo.src = LOGO_SRC;
@@ -930,9 +1489,34 @@ function sceneLogo(k) {
 /* -------------------------------------------------------------- player */
 
 const SCENES = [
-  [T.open, sceneOpen], [T.search, sceneSearch], [T.f3, sceneF3], [T.materials, sceneMaterials], [T.rays, sceneRays],
-  [T.gears, sceneGears], [T.humans, sceneHumans], [T.slice, sceneSlice], [T.together, sceneTogether], [T.print, scenePrint], [T.logo, sceneLogo],
+  [T.open, sceneBoot], [T.search, sceneSearch], [T.f3, sceneF3], [T.materials, sceneMaterials], [T.rays, sceneRays],
+  [T.humans, sceneHumans], [T.gears, sceneGears], [T.slice, sceneSlice], [T.circuits, sceneCircuits], [T.voice, sceneVoice],
+  [T.finale, sceneFinale], [T.logo, sceneLogo],
 ];
+const DIPS = [T.search, T.f3, T.materials, T.rays, T.humans, T.logo];   // cuts that dip to black
+const snapCv = document.createElement('canvas');
+const sx2 = snapCv.getContext('2d');
+// a whip-pan: the picture smears sideways into each cut and out the other side
+function whip(t, cut, dir) {
+  const d = t - cut, reach = 0.13;
+  if (!sx2 || Math.abs(d) >= reach) return;
+  const amt = 1 - Math.abs(d) / reach;
+  if (snapCv.width !== W / 2 || snapCv.height !== H) { snapCv.width = W / 2; snapCv.height = H; }
+  const w = Math.round(W / 2);
+  sx2.clearRect(0, 0, w, H);
+  sx2.drawImage(cv, 0, 0, w, H);
+  const shift = (d < 0 ? 1 : -1) * dir * amt * amt * W * 0.3;
+  x.fillStyle = '#000';
+  x.fillRect(0, 0, W, H);
+  x.save();
+  for (let i = 0; i < 7; i++) {
+    x.globalAlpha = i === 6 ? 0.9 : 0.28;
+    x.drawImage(snapCv, shift * (i / 6), 0, W, H);
+  }
+  x.restore();
+  x.fillStyle = `rgba(255,255,255,${amt * amt * 0.28})`;
+  x.fillRect(0, 0, W, H);
+}
 function render(t) {
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.globalAlpha = 1;
@@ -941,25 +1525,50 @@ function render(t) {
   let at = SCENES[0];
   for (const s of SCENES) if (t >= s[0]) at = s;
   at[1](t - at[0]);
-  // every cut lands with a quick dip
-  for (const [cut] of SCENES) {
-    if (!cut) continue;
+  for (const cut of DIPS) {
     const d = Math.abs(t - cut);
     if (d < 0.11) { x.fillStyle = `rgba(0,0,0,${1 - d / 0.11})`; x.fillRect(0, 0, W, H); }
   }
+  WHIPS.forEach((cut, i) => whip(t, cut, i % 2 ? -1 : 1));
 }
 
 const $ = (id) => document.getElementById(id);
-const ui = { play: $('play'), seek: $('seek'), time: $('time'), aspect: $('aspect'), sound: $('sound'), rec: $('rec'), save: $('save'), send: $('send'), mine: $('mine'), msg: $('msg') };
+const ui = { play: $('play'), replay: $('replay'), seek: $('seek'), time: $('time'), aspect: $('aspect'), sound: $('sound'), rec: $('rec'), save: $('save'), send: $('send'), mine: $('mine'), msg: $('msg') };
 ui.seek.max = T.end;
 let t = 0, playing = false, last = 0, next = 0, recorder = null, drawn = null, slow = 0, fast = 0;
 let drew3D = false, prevNow = 0, stalls = 0, playStart = 0;
+
+// The real workspace, running live in the studio frame while the film plays. A recording cannot
+// capture another page, so while recording the 3D shot fills the frame instead.
+const LIVE_OK = location.protocol !== 'file:';
+function startLive() {
+  const f = document.createElement('iframe');
+  f.src = '../index.html';
+  f.title = 'TechSparx workspace, live';
+  f.tabIndex = -1;
+  f.setAttribute('aria-hidden', 'true');
+  f.style.cssText = 'position:absolute;border:0;background:#000;transform-origin:0 0;pointer-events:none;overflow:hidden';
+  $('stage').append(f);
+  live.el = f;
+}
+function stopLive() { live.el?.remove(); live.el = null; }
+function placeLive(k) {
+  if (!live.el) return;
+  const win = bootWindow(Math.min(k, T.dive)), sb = $('stage').getBoundingClientRect(), cb = cv.getBoundingClientRect();
+  const s = cb.width / W, px = cb.left - sb.left + win.x * s, py = cb.top - sb.top + win.y * s;
+  const dw = portrait ? 760 : 1440, dh = dw * win.h / win.w;
+  Object.assign(live.el.style, {
+    left: `${px}px`, top: `${py}px`, width: `${dw}px`, height: `${dh}px`,
+    transform: `scale(${win.w * s / dw})`, borderRadius: `${win.r * s / (win.w * s / dw)}px`,
+  });
+}
 
 function fit() {
   const box = $('stage').getBoundingClientRect();
   const s = Math.min((box.width - 20) / W, (box.height - 20) / H);
   cv.style.width = `${Math.max(1, W * s)}px`;
   cv.style.height = `${Math.max(1, H * s)}px`;
+  if (liveActive()) placeLive(t);
 }
 function setAspect(tall) {
   portrait = tall;
@@ -986,8 +1595,8 @@ function frame(now) {
     const took = now - last;
     if (took > 34) { fast = 0; if (++slow > 8) { slow = 0; quality = Math.max(0.3, quality - 0.09); } }
     else if (took < 20) { slow = 0; if (++fast > 90) { fast = 0; quality = Math.min(0.9, quality + 0.05); } }
-    // From the very start, the film waits (up to 5 s) for the opening 3D shot to be ready.
-    const hold = t === 0 && gl3 && gl3.loading(0) && now - playStart < 5000;
+    // The film waits (up to 7 s) at the end of the boot for the cloudscape to be ready.
+    const hold = !!gl3 && t >= (liveActive() ? T.dive - 0.05 : 0) && t < T.dive + 0.05 && gl3.loading(6) && now - playStart < 7000;
     if (!hold) t += Math.min(0.1, took / 1000);
     last = now;
     while (!hold && next < events.length && events[next].t <= t) {
@@ -1018,8 +1627,21 @@ function frame(now) {
   }
   if (playing || recorder || moved || drawn !== t) {
     // before Play is pressed, a finished frame stands in as the poster
-    render(!playing && t === 0 ? T.rays + 4.6 : Math.min(t, T.end - 0.001));
+    render(!playing && t === 0 ? T.dive + 2.2 : Math.min(t, T.end - 0.001));
     drawn = t;
+  }
+  // the live workspace shows only while the film plays its first seconds (never while recording)
+  const wantLive = LIVE_OK && playing && !recorder && t < T.dive;
+  if (wantLive && !liveActive()) startLive(); else if (!wantLive && liveActive()) stopLive();
+  if (liveActive()) placeLive(t);
+  // in slow motion the whole soundscape sinks through a 140 Hz low-pass filter
+  if (ac && lowpass) {
+    const low = playing && t >= T.slowIn && t < T.slowOut;
+    if (low !== muffled) {
+      muffled = low;
+      lowpass.frequency.cancelScheduledValues(ac.currentTime);
+      lowpass.frequency.setTargetAtTime(low ? 140 : 18000, ac.currentTime, low ? 0.5 : 0.015);
+    }
   }
   if (document.activeElement !== ui.seek) ui.seek.value = t;
   ui.time.textContent = `${t.toFixed(1)} / ${T.end.toFixed(1)} s`;
@@ -1059,6 +1681,7 @@ function record(intent = 'download') {
 }
 
 ui.play.onclick = () => { ui.msg.textContent = ''; setPlaying(!playing); };
+ui.replay.onclick = () => { if (recorder) return; ui.msg.textContent = ''; stopLive(); seekTo(0); setPlaying(true); };
 ui.seek.oninput = () => seekTo(+ui.seek.value);
 ui.seek.onchange = () => ui.seek.blur();
 ui.aspect.onclick = () => setAspect(!portrait);
