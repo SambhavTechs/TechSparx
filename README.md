@@ -80,6 +80,7 @@ While drawing, **right-drag** turns the view.
 - Click your name to see your profile. Change your photo, banner and effect there, and earn badges. A banner and a chime tell you when you unlock one.
 - Change how TechSparx looks in **Account Settings → UI Style & Theme**: 5 styles and 5 colour themes. **Replay Tutorial** there (or **How to Start → Take the tour**) shows the tour again.
 - **Friends** (next to your name) lets you add friends and chat with them.
+- **Promo video:** **Account Settings → Play Promo Video** plays a 35 s film of TechSparx. **Save to account** records it and keeps it under your account on this device (up to 5, in **My videos**, where you can play, send, download or delete them). **Send** records it and opens your device's share sheet (or downloads it if the browser cannot send files).
 
 ## Credits
 

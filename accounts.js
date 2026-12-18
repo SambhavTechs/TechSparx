@@ -872,7 +872,7 @@ export function initAccounts(app) {
     promo.className = 'overlay promo-overlay';
     promo.innerHTML = `<div class="promo-card" role="dialog" aria-label="TechSparx promo video">
       <button type="button" class="close" aria-label="Close">×</button>
-      <iframe src="promo-video/index.html" title="TechSparx promo video" allow="autoplay"></iframe></div>`;
+      <iframe src="promo-video/index.html#u=${encodeURIComponent(user.key)}" title="TechSparx promo video" allow="autoplay"></iframe></div>`;
     promo.addEventListener('click', (e) => { if (e.target === promo || e.target.closest('.close')) closePromo(); });
     document.body.append(promo);
   }

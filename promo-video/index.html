@@ -18,11 +18,17 @@
   button:disabled { opacity: .4; cursor: default; }
   #seek { width: min(260px, 40vw); accent-color: #f5f5f7; }
   #time { font: 500 11.5px ui-monospace, monospace; color: #86868b; min-width: 84px; text-align: center; }
+  #saved { position: fixed; inset: 0 0 auto 0; bottom: 0; background: rgba(0,0,0,.92); padding: 18px; overflow: auto; display: flex; flex-direction: column; gap: 8px; align-items: center; z-index: 5; }
+  #saved[hidden] { display: none; }
+  #saved video { max-width: 100%; max-height: 78vh; border-radius: 10px; }
+  .saved-head { display: flex; gap: 12px; align-items: center; color: #f5f5f7; font-size: 14px; margin-bottom: 6px; }
+  .saved-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; color: #c7c7cc; font: 500 12.5px system-ui, sans-serif; }
   #msg { width: 100%; text-align: center; font-size: 11.5px; color: #86868b; min-height: 15px; }
 </style>
 </head>
 <body>
 <div id="stage"><canvas id="c"></canvas></div>
+<div id="saved" hidden></div>
 <div id="bar">
   <button class="main" id="play">▶ Play</button>
   <input id="seek" type="range" min="0" step="0.01" value="0" aria-label="Seek">
@@ -30,6 +36,9 @@
   <button id="aspect">16:9</button>
   <button id="sound">🔊 Sound On</button>
   <button id="rec">● Record (.webm)</button>
+  <button id="save" title="Record the film and keep it in your account">☁ Save to account</button>
+  <button id="send" title="Record the film and send it to someone">➤ Send</button>
+  <button id="mine">☁ My videos</button>
   <div id="msg" role="status"></div>
 </div>
 
@@ -941,7 +950,7 @@ function render(t) {
 }
 
 const $ = (id) => document.getElementById(id);
-const ui = { play: $('play'), seek: $('seek'), time: $('time'), aspect: $('aspect'), sound: $('sound'), rec: $('rec'), msg: $('msg') };
+const ui = { play: $('play'), seek: $('seek'), time: $('time'), aspect: $('aspect'), sound: $('sound'), rec: $('rec'), save: $('save'), send: $('send'), mine: $('mine'), msg: $('msg') };
 ui.seek.max = T.end;
 let t = 0, playing = false, last = 0, next = 0, recorder = null, drawn = null, slow = 0, fast = 0;
 let drew3D = false, prevNow = 0, stalls = 0, playStart = 0;
@@ -1017,7 +1026,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-function record() {
+function record(intent = 'download') {
   if (recorder) { recorder.cancelled = true; recorder.stop(); setPlaying(false); return; }
   if (!window.MediaRecorder || !cv.captureStream) { ui.msg.textContent = 'This browser cannot record video.'; return; }
   const type = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
@@ -1026,21 +1035,22 @@ function record() {
   const stream = cv.captureStream(60);
   if (streamOut) streamOut.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr.clone()));
   const chunks = [];
-  recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 16e6 });
+  recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: intent === 'download' ? 16e6 : 6e6 });
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   recorder.onstop = () => {
     const cancelled = recorder.cancelled;
     recorder = null;
     stream.getTracks().forEach((tr) => tr.stop());
     ui.rec.textContent = '● Record (.webm)';
-    for (const b of [ui.play, ui.seek, ui.aspect]) b.disabled = false;
+    for (const b of [ui.play, ui.seek, ui.aspect, ui.save, ui.send, ui.mine]) b.disabled = false;
     if (cancelled || !chunks.length) { ui.msg.textContent = 'Recording cancelled.'; return; }
-    const url = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
-    Object.assign(document.createElement('a'), { href: url, download: `techsparx-promo-${portrait ? '9x16' : '16x9'}.webm` }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    ui.msg.textContent = 'Saved. Check your downloads.';
+    lastClip = { blob: new Blob(chunks, { type: 'video/webm' }), portrait };
+    ui.msg.textContent = '';
+    if (intent === 'send') ui.msg.textContent = 'Recording ready. Press Send again to choose where it goes.';   // sharing needs a fresh click
+    else deliver[intent](lastClip);
+    if (intent === 'download') ui.msg.textContent = 'Saved. Check your downloads.';
   };
-  for (const b of [ui.play, ui.seek, ui.aspect]) b.disabled = true;
+  for (const b of [ui.play, ui.seek, ui.aspect, ui.save, ui.send, ui.mine]) b.disabled = true;
   ui.rec.textContent = '■ Stop';
   ui.msg.textContent = `Recording ${Math.round(T.end)} seconds. Keep this tab open and in front.`;
   seekTo(0);
@@ -1057,7 +1067,114 @@ ui.sound.onclick = () => {
   if (master) master.gain.value = soundOn ? 1 : 0;
   ui.sound.textContent = soundOn ? '🔊 Sound On' : '🔇 Sound Off';
 };
-ui.rec.onclick = record;
+
+/* ------------------------------------- save to account, send, my videos */
+
+// The account comes from the page that opened this one (Account Settings); opened on its own
+// there is no account, so only Send is offered.
+const account = new URLSearchParams(location.hash.slice(1)).get('u');
+const MAX_SAVED = 5;
+const clipsDB = () => new Promise((resolve, reject) => {
+  const r = indexedDB.open('techsparx-promos', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('clips', { keyPath: 'id', autoIncrement: true });
+  r.onsuccess = () => resolve(r.result);
+  r.onerror = () => reject(r.error);
+});
+async function clipsRun(mode, fn) {
+  const d = await clipsDB();
+  return new Promise((resolve, reject) => {
+    const s = d.transaction('clips', mode).objectStore('clips');
+    const r = fn(s);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+const myClips = async () => (await clipsRun('readonly', (s) => s.getAll())).filter((c) => c.user === account).sort((a, b) => b.at - a.at);
+const clipName = (c) => `techsparx-promo-${c.portrait ? '9x16' : '16x9'}.webm`;
+const megabytes = (n) => `${(n / 1048576).toFixed(1)} MB`;
+
+let lastClip = null;                       // the newest recording made in this visit
+function downloadClip(c) {
+  const url = URL.createObjectURL(c.blob);
+  Object.assign(document.createElement('a'), { href: url, download: clipName(c) }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+async function sendClip(c) {
+  const file = new File([c.blob], clipName(c), { type: 'video/webm' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'TechSparx promo', text: 'Made with TechSparx' });
+      ui.msg.textContent = 'Sent.';
+    } catch (error) {
+      ui.msg.textContent = error.name === 'AbortError' ? 'Sending cancelled.' : 'Could not send it from here. Use Download in My videos.';
+    }
+    return;
+  }
+  downloadClip(c);
+  ui.msg.textContent = 'This browser cannot send files directly, so the video was downloaded. Attach it to a message or email.';
+}
+async function saveClip(c) {
+  try {
+    if ((await myClips()).length >= MAX_SAVED) { ui.msg.textContent = `You have ${MAX_SAVED} saved videos. Delete one in My videos first.`; return; }
+    await clipsRun('readwrite', (s) => s.add({ user: account, at: Date.now(), portrait: c.portrait, blob: c.blob }));
+    ui.msg.textContent = 'Saved to your account on this device. Find it in My videos.';
+    refreshSaved();
+  } catch {
+    ui.msg.textContent = 'This browser would not save the video. Private windows and full storage can cause that.';
+  }
+}
+const deliver = { download: downloadClip, save: saveClip, send: sendClip };
+
+// A recording is made once, then used for whichever of Save, Send or Download was asked for.
+function useClip(intent) {
+  if (lastClip && intent !== 'download') deliver[intent](lastClip);
+  else record(intent);
+}
+
+const savedPanel = document.getElementById('saved');
+async function refreshSaved() {
+  if (!account) return;
+  const list = await myClips().catch(() => []);
+  ui.mine.textContent = `☁ My videos (${list.length})`;
+  savedPanel.replaceChildren();
+  const head = document.createElement('div');
+  head.className = 'saved-head';
+  head.textContent = list.length ? 'My videos' : 'No saved videos yet. Press Save to account to make one.';
+  const close = Object.assign(document.createElement('button'), { textContent: 'Close' });
+  close.onclick = () => { savedPanel.hidden = true; };
+  head.append(close);
+  savedPanel.append(head);
+  for (const c of list) {
+    const row = document.createElement('div');
+    row.className = 'saved-row';
+    const label = document.createElement('span');
+    label.textContent = `${c.portrait ? '9:16' : '16:9'} · ${megabytes(c.blob.size)} · ${new Date(c.at).toLocaleString()}`;
+    row.append(label);
+    for (const [name, act] of [
+      ['Play', () => {
+        const v = Object.assign(document.createElement('video'), { src: URL.createObjectURL(c.blob), controls: true, autoplay: true });
+        v.onended = v.onerror = () => {};
+        const back = Object.assign(document.createElement('button'), { textContent: '← Back' });
+        back.onclick = () => { URL.revokeObjectURL(v.src); refreshSaved(); };
+        savedPanel.replaceChildren(back, v);
+      }],
+      ['Send', () => sendClip(c)],
+      ['Download', () => downloadClip(c)],
+      ['Delete', async () => { await clipsRun('readwrite', (s) => s.delete(c.id)); refreshSaved(); }],
+    ]) {
+      const b = Object.assign(document.createElement('button'), { textContent: name });
+      b.onclick = act;
+      row.append(b);
+    }
+    savedPanel.append(row);
+  }
+}
+if (!account) { ui.save.hidden = true; ui.mine.hidden = true; }
+else refreshSaved();
+ui.save.onclick = () => useClip('save');
+ui.send.onclick = () => useClip('send');
+ui.mine.onclick = () => { savedPanel.hidden = !savedPanel.hidden; if (!savedPanel.hidden) refreshSaved(); };
+ui.rec.onclick = () => record('download');
 cv.onpointerdown = (e) => {
   if (recorder) return;
   Object.assign(drag, { on: true, x: e.clientX, y: e.clientY });
