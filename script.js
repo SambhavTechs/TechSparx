@@ -622,7 +622,11 @@ function place(obj, point, normal) {
 function worldBox(obj) {
   obj.updateMatrixWorld();
   if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
-  return new THREE.Box3().setFromObject(obj, true);
+  const all = obj.children;                       // architectural dressing (architecture-ultra.js) never changes a size
+  obj.children = all.filter((c) => !c.userData.isArchDressing);
+  const box = new THREE.Box3().setFromObject(obj, true);
+  obj.children = all;
+  return box;
 }
 
 // Remember which spot of which shape this one is stuck to.
@@ -2938,10 +2942,17 @@ function exportGroup(matrix) {
     }));
     mesh.name = obj.userData.name;
     group.add(mesh);
-    if (obj.children[0]) {                 // the glass in a window
-      const pane = obj.children[0].geometry.clone().applyMatrix4(obj.matrixWorld).applyMatrix4(matrix);
+    const glass = obj.children.find((c) => !c.userData.isArchDressing);
+    if (glass) {                           // the glass in a window
+      const pane = glass.geometry.clone().applyMatrix4(glass.matrixWorld).applyMatrix4(matrix);
       group.add(new THREE.Mesh(pane, app.glassMaterial.clone()));
     }
+    obj.traverse((c) => {                  // plinths, sills, frames and roof tiles travel with the building
+      if (!c.isMesh || !c.userData.isArchDressing) return;
+      const m = c.material;
+      group.add(new THREE.Mesh(c.geometry.clone().applyMatrix4(c.matrixWorld).applyMatrix4(matrix),
+        new THREE.MeshStandardMaterial({ color: m.color, roughness: m.roughness, metalness: m.metalness })));
+    });
   }
   group.updateMatrixWorld(true);
   return group;
@@ -3371,6 +3382,8 @@ app.filterLibrary = filterLibrary;
 initScapes(app);
 initExportPro(app);
 initGraphicsUltra(app);       // contact shadows, lighting, depth of field, materials
+window.TechSparxStudioDepth?.init(app);     // drill-down dimming and spring settle (studio-depth.js)
+window.TechSparxArchitecture?.init(app);   // hard-surface buildings (architecture-ultra.js, after shaders-aaa.js)
 import('./lens.js').then((m) => m.initLens(app)).catch((e) => console.warn('lens.js did not load', e));   // f-stop camera, hover focus, haze, vignette and grain, Snap Grid
 import('./drilldown.js').then((m) => m.initDrillDown(app)).catch((e) => console.warn('drilldown.js did not load', e));   // double-click a group to open it; Origin commands
 initRaytracer(app);           // Z: shading modes and Spark Trace ray tracing
@@ -3398,7 +3411,7 @@ renderer.setAnimationLoop(() => {
   if (!app.walking) controls.update();
   updateWiggle(dt, clock.elapsedTime);
   selectionBox.visible = !!state.selected;
-  if (state.selected) selectionBox.box.setFromObject(state.selected);
+  if (state.selected) selectionBox.box.copy(worldBox(state.selected));
   updateHandles();
   app.frameHooks.forEach((hook) => hook(dt));
   if (app.renderFrame) app.renderFrame(); else renderer.render(scene, camera);

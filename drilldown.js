@@ -11,6 +11,7 @@ import * as THREE from 'three';
 export function initDrillDown(app) {
   const { state, world, renderer } = app;
   const opened = [];                       // each entry: the ids of the pieces that came out of one group
+  app.drill = { opened };                  // studio-depth.js dims the other pieces and closes the group on a click outside
 
   function ids() { return [state.selected, ...state.extra].filter(Boolean).map((o) => o.userData.id); }
 

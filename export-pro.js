@@ -30,7 +30,8 @@ function worldMeshes(app, matrix = new THREE.Matrix4()) {
       out.push({ name: obj.userData.name || 'Shape', geometry: g, material: mesh.material, opacity: obj.userData.opacity ?? 1 });
     };
     take(obj);
-    if (obj.children[0]?.isMesh) take(obj.children[0]);      // the glass in a window
+    for (const child of obj.children) if (child.isMesh) take(child);      // the glass in a window
+    obj.traverse((c) => { if (c.isMesh && c.userData.isArchDressing) take(c); });   // and the architectural dressing
   }
   return out;
 }

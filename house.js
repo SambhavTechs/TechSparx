@@ -284,7 +284,7 @@ export function initHouse(app) {
   // Give a window its see-through pane, and make the pane clickable.
   function dressGlass(obj) {
     const shape = obj.geometry.userData.glass;
-    let pane = obj.children[0];
+    let pane = obj.children.find((c) => !c.userData.isArchDressing);
     if (!shape) { if (pane) obj.remove(pane); return; }
     if (!pane) {
       pane = new THREE.Mesh(shape, glassMaterial);
@@ -292,7 +292,7 @@ export function initHouse(app) {
       obj.raycast = function raycast(caster, found) {
         THREE.Mesh.prototype.raycast.call(this, caster, found);
         const through = [];
-        this.children[0]?.raycast(caster, through);
+        this.children.find((c) => !c.userData.isArchDressing)?.raycast(caster, through);
         for (const hit of through) found.push({ ...hit, object: this });
       };
     }

@@ -1,0 +1,113 @@
+// Studio depth: the parts of depth and touch that graphics-ultra.js, lens.js and drilldown.js do not cover.
+//   Depth of field (f/2.2 autofocus), ground mist, sun-tinted haze and light shafts already live in
+//   graphics-ultra.js and lens.js, and step down by themselves in Automatic and Fast graphics. Not repeated here.
+//   Drill-down   while a group is opened (double-click, drilldown.js), the pieces you are not editing dim
+//                to a ghost. Esc, or a click on empty space, closes the group again.
+//   Spring       furniture, props, plants and characters settle with a 140 ms elastic squash when you
+//                drop, stretch or snap them. Walls, roofs, doors, windows and houses stay rock-solid.
+
+import * as THREE from 'three';
+
+const ARCHITECTURE = /house|building|tower|cabin|castle|shop|structure|cottage|church|barracks|tavern|market|home|hut|barn|garage|mill|store|wall|roof|door|window|floor|fence|pillar|column|stair/i;
+const OMEGA = 34, ZETA = 0.7;           // 1 / s, and a little under critical damping: it settles in about 140 ms with one soft rebound
+const GHOST = 0.28;
+
+export function initStudioDepth(app) {
+  const { state, world, renderer } = app;
+  const pickedNow = (o) => o === state.selected || state.extra.has(o);
+
+  /* ------------------------------------------------------------ drill-down */
+
+  const group = () => (app.drill?.opened.at(-1) ?? []).map((id) => app.byId(id)).filter(Boolean);
+  const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+  const dimmed = new Set();
+
+  // Dim every piece of the open group that is not being edited; bring them back when it closes.
+  function dim() {
+    const pieces = group();
+    const live = pieces.length > 1 && pieces.some(pickedNow) ? pieces : [];
+    for (const o of live) {
+      if (pickedNow(o)) { if (dimmed.delete(o)) app.applyLook(o); continue; }
+      const m = o.material;
+      if (m.opacity !== GHOST || m.depthWrite) { m.transparent = true; m.opacity = GHOST; m.depthWrite = false; o.castShadow = false; }
+      dimmed.add(o);
+    }
+    for (const o of [...dimmed]) if (!live.includes(o)) { dimmed.delete(o); if (o.parent === world) app.applyLook(o); }
+  }
+
+  // Pick every piece of the open group, so drilldown.js's Esc can close it from any piece.
+  function pickGroup() {
+    const pieces = group();
+    if (pieces.length < 2 || pieces.every(pickedNow)) return pieces.length > 1;
+    app.select(pieces[0]);
+    for (const o of pieces.slice(1)) { state.extra.add(o); app.highlight(o); }
+    return true;
+  }
+
+  window.addEventListener('keydown', (e) => {                                   // capture: runs before drilldown.js
+    if (e.key === 'Escape' && !typing() && !app.editMode?.active) pickGroup();
+  }, true);
+
+  let down = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    const click = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5;
+    down = null;
+    if (!click || e.button !== 0 || !app.drill?.opened.length || app.editMode?.active || !['move', 'resize', 'rotate'].includes(state.tool)) return;
+    if (app.pick(e)) return;                                                    // the click landed on a shape: carry on editing
+    if (pickGroup()) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  });
+
+  /* ---------------------------------------------------------------- spring */
+
+  const springy = (o) => {
+    const u = o.userData;
+    return !(u.hole || u.fixture || u.mount || u.roof || u.kind === 'wall' || u.kind === 'panel' || u.part || ARCHITECTURE.test(u.name ?? ''));
+  };
+  const watch = new WeakMap();                                                  // per shape: what it looked like last frame
+  const ink = new THREE.Vector3();
+
+  function settle(o, t) {
+    o.geometry.boundingBox ?? o.geometry.computeBoundingBox();
+    const tall = o.geometry.boundingBox.getSize(ink).y * o.scale.y;
+    t.spring = { x: -THREE.MathUtils.clamp(0.06 / Math.max(1, tall), 0.015, 0.05), v: 0, base: o.scale.clone(), wrote: o.scale.clone() };
+  }
+
+  function step(o, t, dt) {
+    const s = t.spring;
+    for (let i = 0; i < 2; i++) {                                               // two sub-steps keep it stable on slow frames
+      const h = Math.min(dt, 1 / 30) / 2;
+      s.v += (-OMEGA * OMEGA * s.x - 2 * ZETA * OMEGA * s.v) * h;
+      s.x += s.v * h;
+    }
+    if (Math.abs(s.x) < 4e-4 && Math.abs(s.v) < 0.02) { t.spring = null; return; }
+    o.scale.set(s.base.x * (1 - s.x * 0.5), s.base.y * (1 + s.x), s.base.z * (1 - s.x * 0.5));   // squash, with the volume roughly kept
+    s.wrote.copy(o.scale);
+  }
+
+  app.frameHooks.push((dt) => {
+    dim();
+    const holding = app.isBusy?.() || app.gizmoDragging?.() || app.walking;
+    for (const o of world.children) {
+      let t = watch.get(o);
+      if (!t) watch.set(o, t = { sig: null, moving: false, still: 0, spring: null });
+      if (t.spring) {                                                           // take back last frame's squash first
+        if (o.scale.distanceToSquared(t.spring.wrote) < 1e-10) o.scale.copy(t.spring.base);
+        else t.spring = null;                                                   // someone resized it meanwhile: let them have it
+      }
+      const sig = [o.position.x, o.position.y, o.position.z, o.quaternion.x, o.quaternion.y, o.quaternion.z, o.scale.x, o.scale.y, o.scale.z];
+      const changed = !t.sig || sig.some((n, i) => Math.abs(n - t.sig[i]) > 1e-5);
+      t.sig = sig;
+      if (changed || holding) {
+        t.still = 0;
+        if (changed && pickedNow(o)) { t.moving = true; t.spring = null; }      // being dragged, stretched or snapped by the person
+      } else if (t.moving && ++t.still >= 3) {
+        t.moving = false;
+        if (springy(o)) settle(o, t);
+      }
+      if (t.spring) step(o, t, dt);
+    }
+  });
+}
+
+window.TechSparxStudioDepth = { init: initStudioDepth };
