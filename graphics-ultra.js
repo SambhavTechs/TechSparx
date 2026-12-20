@@ -125,7 +125,7 @@ const RIGS = {
 export function initGraphicsUltra(app) {
   const { $, state, world, scene, camera, renderer, sun, rim, fill } = app;
   const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
-  const prefs = { contact: true, contactStrength: 0.55, dof: false, blur: 0.4, glow: 0.14, rig: 'studio', exposure: 1, ...saved };
+  const prefs = { contact: true, contactStrength: 0.55, dof: true, blur: 0.4, glow: 0.14, rig: 'studio', exposure: 1, ...saved };
   const save = () => localStorage.setItem(STORE, JSON.stringify(prefs));
 
   /* ------------------------------------------------------ contact shadows */
@@ -236,11 +236,14 @@ export function initGraphicsUltra(app) {
   let focus = 10;
   const focusRay = new THREE.Raycaster();
   function autofocus(dt) {
-    bokeh.enabled = prefs.dof && !!graphics?.composer && !app.walking && !app.blueprint?.on;
+    // Fast mode has no post-processing at all; with Automatic, the blur is the first thing to go
+    bokeh.enabled = prefs.dof && !!graphics?.composer && (graphics.level ?? 3) >= 2 && !app.walking && !app.blueprint?.on;
     if (!bokeh.enabled) return;
-    // the picked shape, or whatever is in the middle of the view
+    // the picked shape, else the shape under the pointer (lens.js), else the middle of the view
     let point = null;
+    const hovered = app.lens?.hover?.parent === world ? app.lens.hover : null;
     if (state.selected?.parent === world) point = app.worldBox(state.selected).getCenter(new THREE.Vector3());
+    else if (hovered) point = app.worldBox(hovered).getCenter(new THREE.Vector3());
     else {
       focusRay.setFromCamera(new THREE.Vector2(0, 0), camera);
       point = focusRay.intersectObjects(world.children.filter((o) => o.visible), false)[0]?.point ?? app.controls.target.clone();
@@ -248,8 +251,10 @@ export function initGraphicsUltra(app) {
     const want = Math.max(0.5, -point.clone().applyMatrix4(camera.matrixWorldInverse).z);
     focus += (want - focus) * Math.min(1, dt * 6);
     bokeh.uniforms.focus.value = focus;
-    bokeh.uniforms.aperture.value = 0.0002 + prefs.blur * prefs.blur * 0.012;
-    bokeh.uniforms.maxblur.value = 0.004 + prefs.blur * 0.016;
+    // f-stop: the opening grows as the number falls, so the blur goes with 1 / f squared
+    const f = app.lens?.fstop ?? 2.2;
+    bokeh.uniforms.aperture.value = 0.0121 / (f * f) * (0.6 + prefs.blur);
+    bokeh.uniforms.maxblur.value = THREE.MathUtils.clamp(0.03 / f, 0.004, 0.02);
   }
 
   /* ------------------------------------------------- glow and lighting rig */

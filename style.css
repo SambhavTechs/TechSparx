@@ -401,7 +401,7 @@ a { color: var(--cyan); }
 #toolOptions select { display: block; margin-top: 3px; }
 #roofColor { width: 40px; height: 24px; }
 
-/* ---------- Machines: HyperMotion, lift arrow, Dive In ---------- */
+/* ---------- Machines: SparxLogics, lift arrow, Dive In ---------- */
 .sticky { display: flex; align-items: center; gap: 7px; margin: 9px 2px 0; font-size: 11.5px; color: var(--muted); cursor: pointer; }
 .action.motion { color: #7fe7ff; }
 #motionPanel { position: absolute; z-index: 6; left: 12px; bottom: 52px; width: 236px; padding: 11px; border: 1px solid color-mix(in srgb, var(--cyan) 55%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--panel) 94%, transparent); box-shadow: 0 0 24px color-mix(in srgb, var(--cyan) 12%, transparent); }
@@ -1109,3 +1109,12 @@ body.bl-editing #viewport canvas { cursor: crosshair; }
 .speech-bubble::after { content: ''; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); border: 6px solid transparent; border-top-color: rgba(250, 252, 255, .94); border-bottom: 0; }
 .speech-bubble.fading { opacity: 0; }
 @keyframes bubble-in { from { opacity: 0; transform: translate(-50%, -80%) scale(.8); } }
+
+/* ---------- Lens: Snap Grid selector and collapsible cards ---------- */
+.snap-grid { position: absolute; z-index: 6; right: 142px; bottom: 12px; display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted, #aab4cc); font-size: 11px; opacity: .72; transition: opacity .15s; }
+.snap-grid:hover, .snap-grid:focus-within { opacity: 1; }
+.snap-grid select { border: 0; background: transparent; color: inherit; font: inherit; padding: 3px 2px; cursor: pointer; }
+.look-card { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
+.look-card > summary { cursor: pointer; font-size: 12px; font-weight: 600; list-style: none; }
+.look-card > summary::after { content: "\25BE"; float: right; opacity: .6; }
+.look-card:not([open]) > summary::after { content: "\25B8"; }

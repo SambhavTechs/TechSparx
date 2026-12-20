@@ -1,6 +1,6 @@
 // Circuits: wire parts together, press Run, and the circuit really works.
 // A small solver finds the voltage everywhere, so LEDs and bulbs glow with the
-// right brightness, motors drive HyperMotion, and wrong circuits fail the way
+// right brightness, motors drive SparxLogics, and wrong circuits fail the way
 // real ones do (an LED with no resistor burns out).
 
 import * as THREE from 'three';

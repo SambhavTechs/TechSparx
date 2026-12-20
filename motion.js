@@ -1,4 +1,4 @@
-// HyperMotion: machines you build really run. Gears turn their neighbors at the
+// SparxLogics: machines you build really run. Gears turn their neighbors at the
 // right speed and direction, racks slide, and a jammed machine is spotted.
 // Also: the lift arrow, so any part can be raised into the air.
 

@@ -56,6 +56,8 @@ const MODEL_HEIGHT = 2;        // imported models are scaled to this height
 const MODEL_MAX_SPAN = 6;      // ...unless that would make them wider than this
 const FLOOR_SIZE = 24;
 const GRID_SNAP = 0.25;
+let snapStep = GRID_SNAP;          // the Snap Grid selector (lens.js) changes this; 0 means free
+const snapTo = (v) => (snapStep > 0 ? Math.round(v / snapStep) * snapStep : v);
 const MM_PER_UNIT = 10;        // one floor square prints as 1 cm
 const COLORS = ['#ef476f', '#ff9f1c', '#ffd23f', '#19b87a', '#2ec4b6', '#5b7cfa', '#9b5de5', '#ff77c8', '#f4f4f6', '#3d405b', '#c68642', '#a8e6ff'];
 const CLAY = ['pull', 'puff', 'dent', 'smudge', 'smooth'];
@@ -959,6 +961,10 @@ const gltfLoader = new GLTFLoader().setDRACOLoader(dracoLoader).setMeshoptDecode
 const modelCache = new Map();
 
 function loadModel(url) {
+  if (url.startsWith('proc:')) {      // library-expanded.js builds these in code, no download
+    if (!modelCache.has(url)) modelCache.set(url, import('./library-expanded.js').then((m) => ({ scene: m.buildProcedural(url.slice(5)) })));
+    return modelCache.get(url);
+  }
   if (!modelCache.has(url)) {
     const request = gltfLoader.loadAsync(url);
     request.catch(() => modelCache.delete(url));
@@ -1055,7 +1061,7 @@ function bakeModel(root) {
 function guessJiggle(name) {
   if (/cable|wire|rope|cord/i.test(name)) return 'cable';
   if (/paper|cloth|flag|banner|curtain|rug|towel/i.test(name)) return 'sheet';
-  if (/jelly|plant|tree|bush|balloon|grass|flower/i.test(name)) return 'jelly';
+  if (/jelly|plant|tree|bush|balloon|grass|flower|mattress|pillow|cushion|couch|sofa|armchair|ottoman|\bbed\b|beanbag|jacket|hoodie|shirt|outfit|dress|sock|hat/i.test(name)) return 'jelly';
   return null;
 }
 
@@ -1238,7 +1244,10 @@ async function loadCatalog() {
   try {
     // A fresh address on retry, because browsers remember a failed file.
     const { default: data } = await import(catalogTries++ ? `./library.js?try=${catalogTries}` : './library.js');
-    data.packs.forEach((pack, index) => {
+    // 1,500+ built-in procedural models (library-expanded.js), added after the downloadable packs
+    let packs = data.packs;
+    try { packs = [...packs, ...(await import('./library-expanded.js')).packs]; } catch (error) { console.warn('Could not load library-expanded.js', error); }
+    packs.forEach((pack, index) => {
       catalog.packs.push(pack.label);
       for (const file of pack.files) {
         const name = prettyName(file);
@@ -1588,9 +1597,9 @@ function moveShape(event, obj) {
     const point = raycaster.ray.intersectPlane(gesture.level, new THREE.Vector3());
     if (!point) return;
     point.add(gesture.grab);
-    const limit = FLOOR_SIZE / 2;
-    obj.position.x = THREE.MathUtils.clamp(Math.round(point.x * 10) / 10, -limit, limit);
-    obj.position.z = THREE.MathUtils.clamp(Math.round(point.z * 10) / 10, -limit, limit);
+    const limit = app.floorHalf ?? FLOOR_SIZE / 2;
+    obj.position.x = THREE.MathUtils.clamp(snapStep === GRID_SNAP ? Math.round(point.x * 10) / 10 : snapTo(point.x), -limit, limit);
+    obj.position.z = THREE.MathUtils.clamp(snapStep === GRID_SNAP ? Math.round(point.z * 10) / 10 : snapTo(point.z), -limit, limit);
     obj.updateMatrixWorld();
     attach(obj, null);
     return;
@@ -1613,9 +1622,9 @@ function moveShape(event, obj) {
   } else {
     const point = raycaster.ray.intersectPlane(new THREE.Plane(UP, 0), new THREE.Vector3());
     if (!point) return;
-    const limit = FLOOR_SIZE / 2;
-    point.x = THREE.MathUtils.clamp(Math.round(point.x / GRID_SNAP) * GRID_SNAP, -limit, limit);
-    point.z = THREE.MathUtils.clamp(Math.round(point.z / GRID_SNAP) * GRID_SNAP, -limit, limit);
+    const limit = app.floorHalf ?? FLOOR_SIZE / 2;
+    point.x = THREE.MathUtils.clamp(snapTo(point.x), -limit, limit);
+    point.z = THREE.MathUtils.clamp(snapTo(point.z), -limit, limit);
     place(obj, point, UP);
     attach(obj, null);
   }
@@ -2563,6 +2572,8 @@ function settle(obj) {
 // and blue move arrows, rotation arcs or scale handles on whatever is picked.
 let gizmoMode = null;               // 'translate' | 'rotate' | 'scale' from the pill, or null
 gizmo.setTranslationSnap(GRID_SNAP);
+app.setSnapStep = (step) => { snapStep = step; gizmo.setTranslationSnap(step > 0 ? step : null); };
+app.getSnapStep = () => snapStep;
 function syncGizmo() {
   const obj = state.selected;
   const mode = state.tool === 'rotate' ? 'rotate' : gizmoMode;
@@ -3360,6 +3371,8 @@ app.filterLibrary = filterLibrary;
 initScapes(app);
 initExportPro(app);
 initGraphicsUltra(app);       // contact shadows, lighting, depth of field, materials
+import('./lens.js').then((m) => m.initLens(app)).catch((e) => console.warn('lens.js did not load', e));   // f-stop camera, hover focus, haze, vignette and grain, Snap Grid
+import('./drilldown.js').then((m) => m.initDrillDown(app)).catch((e) => console.warn('drilldown.js did not load', e));   // double-click a group to open it; Origin commands
 initRaytracer(app);           // Z: shading modes and Spark Trace ray tracing
 initProKeys(app);             // after the studio and scapes: it draws the axis gizmo over each frame
 initModifiers(app);
