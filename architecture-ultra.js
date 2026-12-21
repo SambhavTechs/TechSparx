@@ -3,6 +3,7 @@
 // sills and see-through glass panes, and layered roof tiles. The dressing is parented onto the
 // building mesh itself (userData.isArchDressing, skipped when sizing), so it moves, scales and exports with it.
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const PI = Math.PI, LOG = '[TechSparx Architecture-Ultra]';
 const BUILDING = /house|building|tower|cabin|castle|shop|structure|cottage|church|barracks|tavern|market|home|hut|barn|garage|mill|store/i;
@@ -11,7 +12,12 @@ const STONEY = /tower|castle|church|barracks/i;
 export function initArchitectureUltra(app) {
   const T = window.TechSparxShaders;
   if (!T) { console.warn(`${LOG} shaders-aaa.js is missing`); return; }
-  const { world, sun } = app;
+  const { world, scene, sun, renderer } = app;
+
+  /* ----- studio light: ACES tone mapping, and a softbox sky (PMREM) if look.js has not made one ----- */
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  if (!scene.environment) { const pmrem = new THREE.PMREMGenerator(renderer); scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; pmrem.dispose(); }
 
   /* ----- sun shadows: 4096 x 4096, fixed bias (studio.js keeps trying to move it) ----- */
   sun.shadow.mapSize.set(4096, 4096);
@@ -38,13 +44,28 @@ export function initArchitectureUltra(app) {
     m.castShadow = m.receiveShadow = true;
     return m;
   }
-  // Crisp faces (one normal per triangle), and box-projected coordinates for the surface grain.
-  function harden(g) {
-    if (g.userData.hard || !g.attributes.position) return;
-    g.userData.hard = true;
+  // Rigid architecture is mostly flat walls, floors and ceilings square to the axes (even with rounded edges).
+  // Curved or organic shapes (domes, round towers, lamps, trees, characters) are not, and keep smooth shading.
+  function isRigid(g) {
+    const p = g.attributes.position;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    let square = 0, total = 0;
+    for (let i = 0; i + 2 < p.count; i += 3) {
+      a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+      b.sub(a); c.sub(a); b.cross(c);                                            // twice the triangle's area, pointing along its face
+      const area = b.length();
+      total += area;
+      if (area > 0 && Math.max(Math.abs(b.x), Math.abs(b.y), Math.abs(b.z)) / area > 0.996) square += area;
+    }
+    return total > 0 && square / total > 0.55;
+  }
+  // Crisp faces (one normal per triangle) on rigid parts, and box-projected coordinates for the surface grain.
+  function harden(g, force = false) {
+    if (g.userData.hard !== undefined || !g.attributes.position) return;
     const src = g.index ? g.toNonIndexed() : g;
-    if (src !== g) { g.setAttribute('position', src.attributes.position); g.setAttribute('color', src.attributes.color ?? g.attributes.color); g.setIndex(null); }
-    g.computeVertexNormals();
+    if (src !== g) { g.setAttribute('position', src.attributes.position); g.setAttribute('normal', src.attributes.normal); g.setAttribute('color', src.attributes.color ?? g.attributes.color); g.setIndex(null); }
+    g.userData.hard = force || isRigid(g);
+    if (g.userData.hard) g.computeVertexNormals();
     const p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2);
     for (let i = 0; i < p.count; i++) {
       const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
@@ -53,6 +74,8 @@ export function initArchitectureUltra(app) {
     }
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   }
+  // A material's own envMap follows the studio sky; a program rebuild is only needed when it appears or disappears.
+  const sync = (m) => { const e = scene.environment; if (m.envMap === e) return; const flip = !m.envMap !== !e; m.envMap = e; if (flip) m.needsUpdate = true; };
   const bounds = (g) => (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox));
 
   /* ----- dressing for each kind of part ----- */
@@ -122,10 +145,14 @@ export function initArchitectureUltra(app) {
   function upgrade(o, kind, doors) {
     if (!logged.has(o)) { logged.add(o); console.log(`${LOG} Upgraded ${o.userData.name}`); }
     o.userData.jiggle = null;
-    harden(o.geometry);
+    harden(o.geometry, kind !== 'structure');                                   // Build parts are always rigid; library models are tested first
     const mat = o.material;
-    if (!mat.userData.arch) {
+    o.receiveShadow = true;
+    if ((o.userData.opacity ?? 1) > 0.6) o.castShadow = true;
+    sync(mat);       // three r170 only applies envMapIntensity to a material's own envMap
+    if (!mat.userData.arch) {                                                   // changed in place: colour, map and emissive stay exactly as they were
       mat.userData.arch = kind;
+      mat.envMapIntensity = 1.25;
       const type = { wall: 'brick', roof: 'slate', slab: 'concrete', structure: STONEY.test(o.userData.name) ? 'stone' : 'brick' }[kind] ?? 'timber';
       T.applyHardArchitecturePBR(mat, type);
     }
@@ -151,7 +178,8 @@ export function initArchitectureUltra(app) {
     d.group.traverse((c) => { c.layers.mask = o.layers.mask; });               // Hide Roofs hides the tiles too
   }
 
-  app.frameHooks.push(() => {
+  // Dress whatever is in `list` (default: everything). Runs every frame, and build.js / script.js call it directly the moment a part is made.
+  function scan(list = world.children) {
     const doors = new Map();                                                    // wall id -> its doors, so the plinth leaves them clear
     for (const o of world.children) {
       const f = o.userData.fixture;
@@ -160,7 +188,7 @@ export function initArchitectureUltra(app) {
       // a stretched door is wider than its frame: its width in the wall's own units is f.w x scale / wall scale
       doors.set(id, [...(doors.get(id) ?? []), { p: o.userData.mount.p[0], w: +(f.w * o.scale.x / (wall?.scale.x || 1)).toFixed(3) }]);
     }
-    for (const o of world.children) {
+    for (const o of list) {
       const kind = kindOf(o);
       if (kind && o.geometry && o.material?.isMeshPhysicalMaterial) upgrade(o, kind, doors.get(o.userData.id) ?? []);
     }
@@ -169,7 +197,11 @@ export function initArchitectureUltra(app) {
       d.group.traverse((c) => c.geometry?.dispose());
       dressed.delete(o);
     }
-  });
+    for (const m of Object.values(cache)) { sync(m); m.envMapIntensity = 1.25; }
+  }
+  app.frameHooks.push(() => scan());
+  api.upgrade = (o) => o && scan([o]);
+  api.refresh = () => scan();
 }
 
-window.TechSparxArchitecture = { init: initArchitectureUltra };
+const api = window.TechSparxArchitecture = { init: initArchitectureUltra, upgrade() {}, refresh() {} };

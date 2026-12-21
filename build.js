@@ -142,6 +142,7 @@ export function initBuild(app) {
       const base = piece.position.clone().addScaledVector(normal, -piece.size[1] / 2);
       app.attach(obj, support, base, normal);
     }
+    window.TechSparxArchitecture?.upgrade(obj);          // hook 1: walls, rooms, floors and panels get their hard-surface look at once (architecture-ultra.js)
     return obj;
   }
 
@@ -291,11 +292,23 @@ export function initBuild(app) {
     };
   }
 
+  // Roofs, doors and windows are made in house.js. Once the click finishes (and again after the opening is cut), dress them.
+  function dressAfter(gesture) {
+    if (!gesture?.up) return gesture;
+    const up = gesture.up;
+    gesture.up = function (...args) {
+      const result = up.apply(this, args);
+      for (const ms of [0, 700]) setTimeout(() => window.TechSparxArchitecture?.refresh(), ms);
+      return result;
+    };
+    return gesture;
+  }
+
   app.buildMode = () => mode;
   app.pointerTools.build = {
     hint: () => HINTS[mode],
     down(event) {
-      if (app.buildActions[mode]) return app.buildActions[mode](event);
+      if (app.buildActions[mode]) return dressAfter(app.buildActions[mode](event));   // hook 2: roof, door and window clicks
       if (mode === 'stick') return drawOnFace(event);
       if (mode === 'glaze') return glaze(event);
       return drawOnLevel(event);

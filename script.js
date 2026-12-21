@@ -560,6 +560,7 @@ function spawn(geometry, name, extra) {
   // Machine parts stay where you put them, so they can float and be stacked in the air.
   const floating = (extra?.part && PARTS[extra.part.kind]?.group !== 'generators') || !$('#stickyNew').checked;
   const obj = addObject(geometry, name, floating ? { ...extra, free: true } : extra);
+  window.TechSparxArchitecture?.upgrade(obj);          // hook 3: spawned houses, towers and buildings (architecture-ultra.js)
   const spot = app.spawnSpot?.(obj);
   if (gap) {
     fitPane(obj, gap.owner, gap.index);
