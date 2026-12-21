@@ -971,7 +971,7 @@ function loadModel(url) {
     return modelCache.get(url);
   }
   if (!modelCache.has(url)) {
-    const request = gltfLoader.loadAsync(url);
+    const request = gltfLoader.loadAsync(url).then((g) => { window.TechSparxArchitecture?.weather(g.scene, url); return g; });   // pastel paint weathered
     request.catch(() => modelCache.delete(url));
     modelCache.set(url, request);
   }
@@ -1074,6 +1074,8 @@ async function addModelFromUrl(url, name, credit = '') {
   $('#busyText').textContent = 'Loading model';
   $('#busy').hidden = false;
   try {
+    const city = window.TechSparxArchitecture?.libraryBuilding(url);        // city buildings A to H are rebuilt in code (architecture-ultra.js)
+    if (city) { spawn(city.geometry, name, { credit, archBuilding: city.spec }); return; }
     const gltf = await loadModel(url);
     spawn(bakeModel(gltf.scene), name, { credit, jiggle: guessJiggle(name) });
   } catch (error) {
@@ -1115,8 +1117,9 @@ async function runThumbQueue() {
     const { img, url } = thumbQueue.shift();
     if (!img.isConnected) continue;
     thumbWorkers++;
-    loadModel(url)
-      .then((gltf) => { img.src = thumbnail(gltf.scene.clone()); img.classList.add('ready'); })
+    const city = window.TechSparxArchitecture?.libraryScene(url);          // the real brick-and-glass building, not the cartoon box
+    (city ? Promise.resolve({ scene: city }) : loadModel(url))
+      .then((gltf) => { img.src = thumbnail(city ?? gltf.scene.clone()); city?.userData.dispose(); img.classList.add('ready'); })
       .catch(() => img.classList.add('failed'))
       .finally(() => { thumbWorkers--; runThumbQueue(); });
   }
@@ -1255,10 +1258,11 @@ async function loadCatalog() {
     packs.forEach((pack, index) => {
       catalog.packs.push(pack.label);
       for (const file of pack.files) {
-        const name = prettyName(file);
+        const city = window.TechSparxArchitecture?.libraryName(file, pack.label);   // real names for city buildings; A, B, C stay searchable
+        const name = city?.name ?? prettyName(file);
         catalog.models.push({
           name, pack: index, url: `${pack.base}${file}`,
-          words: `${name} ${file} ${pack.label}`.toLowerCase().replace(/[_/-]+/g, ' '),
+          words: `${name} ${city?.words ?? ''} ${file} ${pack.label}`.toLowerCase().replace(/[_/-]+/g, ' '),
         });
       }
     });
