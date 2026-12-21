@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { CARS, forgeCar } from './car-forge.js';
 
 const PI = Math.PI;
 const registry = new Map();          // id -> function that builds the model
@@ -41,8 +42,9 @@ const RENAME = [[/_winners_trophy$/, 'winners_trophy'], [/_desk_globe$/, 'desk_g
   [/_shade_(floor|table|pendant|desk)_lamp$/, '$1_lamp'], [/_robot_arm$/, 'articulated_robot_arm'], [/_servo$/, 'servo_actuator'], [/_cottage$/, 'garden_cottage'],
   [/_rotor_drone$/, 'rotor_drone'], [/_rocket$/, 'rocket'], [/_tank_tread$/, 'tank_tread'], [/_oil_barrel$|_rain_barrel$/, 'barrel']];
 // Old ids from before the clean-up still open the model that replaced them.
-const LEGACY = { coupe_car: 'sports_coupe', sedan_car: 'family_sedan', hatchback_car: 'family_sedan', wagon_car: 'family_sedan', suv_car: 'suv', van_car: 'delivery_van', pickup_car: 'pickup_truck', gear: 'spur_gear', single_bed_with_frame: 'double_bed_with_frame', queen_bed_with_frame: 'double_bed_with_frame', king_bed_with_frame: 'double_bed_with_frame' };
-const SKIPPED = /^(single|queen|king)_bed_with_frame$|^(hatchback|wagon)/;      // sizes of one bed are not new models
+const LEGACY = { coupe_car: 'sports_coupe', sedan_car: 'family_sedan', hatchback_car: 'compact_hatchback', wagon_car: 'family_sedan', suv_car: 'suv', van_car: 'delivery_van', pickup_car: 'pickup_truck', gear: 'spur_gear', single_bed_with_frame: 'double_bed_with_frame', queen_bed_with_frame: 'double_bed_with_frame', king_bed_with_frame: 'double_bed_with_frame' };
+const SKIPPED = /^(single|queen|king)_bed_with_frame$/;      // sizes of one bed are not new models
+;      // sizes of one bed are not new models
 function family(id) {
   for (const [re, name] of RENAME) { const hit = id.match(re); if (hit) return name.replace('$1', hit[1] ?? ''); }
   const pot = id.match(/_pot_(.+)$/);
@@ -335,53 +337,7 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
     part(cyl(r * 0.62, r * 0.62, w * 1.04, 18), M('chrome', 0xdde1e8), 0, 0, 0, PI / 2, 0, 0),
   ).translateX(x).translateY(y).translateZ(z);
 
-  const STYLES = {
-    coupe: { id: 'sports_coupe', hex: 0xc8283a, L: 4.2, W: 1.85, hb: 0.46, cl: 1.5, ch: 0.42, co: -0.35, wr: 0.33 },
-    sedan: { id: 'family_sedan', hex: 0x2a5fd0, L: 4.7, W: 1.8, hb: 0.6, cl: 2.3, ch: 0.55, co: -0.1, wr: 0.34 },
-    suv: { id: 'suv', hex: 0x3a4a3a, L: 4.6, W: 1.95, hb: 0.8, cl: 3.0, ch: 0.74, co: -0.2, wr: 0.42 },
-    van: { id: 'delivery_van', hex: 0xf1f2f5, L: 4.9, W: 2.0, hb: 0.9, cl: 3.7, ch: 0.95, co: 0.2, wr: 0.4 },
-    pickup: { id: 'pickup_truck', hex: 0xe8731c, L: 5.3, W: 2.0, hb: 0.8, cl: 1.7, ch: 0.7, co: 0.9, wr: 0.45, bed: true },
-  };
-  for (const [color] of PAINTS.slice(0, 1)) {
-    for (const [style, s] of Object.entries(STYLES)) {
-      reg(P, `${s.id}`, () => {
-        const paint = M('paint', s.hex), glass = M('glass', 0x1a2330), y0 = s.wr;
-        const kids = [part(rb(s.L, s.hb, s.W, 0.12, 5), paint, 0, y0 + s.hb / 2, 0),
-          part(rb(s.cl, s.ch, s.W * 0.88, 0.14, 5), glass, s.co, y0 + s.hb + s.ch / 2 - 0.02, 0),
-          part(rb(s.cl * 1.02, 0.07, s.W * 0.9, 0.03), paint, s.co, y0 + s.hb + s.ch, 0),
-          part(rb(0.14, 0.18, s.W * 0.92, 0.04), M('chrome', 0xe0e4ea), s.L / 2, y0 + 0.15, 0),
-          part(rb(0.14, 0.18, s.W * 0.92, 0.04), M('chrome', 0xe0e4ea), -s.L / 2, y0 + 0.15, 0)];
-        for (const z of [-1, 1]) {
-          kids.push(part(rb(0.06, 0.12, 0.34, 0.02), M('plastic', 0xfff3c4), s.L / 2 - 0.02, y0 + s.hb * 0.7, z * s.W * 0.33),
-            part(rb(0.06, 0.1, 0.3, 0.02), M('plastic', 0xcc1f1f), -s.L / 2 + 0.02, y0 + s.hb * 0.7, z * s.W * 0.33));
-          for (const x of [-1, 1]) kids.push(wheel(s.wr, 0.26, x * s.L * 0.31, s.wr, z * (s.W / 2 - 0.08)));
-        }
-        const dark = M('metal', 0x2a2d33), trim = M('chrome', 0xe0e4ea);
-        if (style === 'coupe') {                                       // low wedge with a wing and a long hood vent
-          for (const z of [-1, 1]) kids.push(rod(V(-s.L / 2 + 0.3, y0 + s.hb + 0.05, z * 0.5), V(-s.L / 2 + 0.3, y0 + s.hb + 0.3, z * 0.5), 0.02, dark));
-          kids.push(part(rb(0.4, 0.04, s.W * 0.9, 0.015), paint, -s.L / 2 + 0.3, y0 + s.hb + 0.32, 0), part(rb(1.0, 0.02, 0.5, 0.01), dark, s.L * 0.22, y0 + s.hb + 0.005, 0));
-        } else if (style === 'sedan') {                                // separate boot lid and a chrome grille bar
-          kids.push(part(rb(0.9, 0.05, s.W * 0.86, 0.02), paint, -s.L * 0.36, y0 + s.hb + 0.03, 0), part(rb(0.05, 0.1, 0.9, 0.02), trim, s.L / 2 + 0.01, y0 + 0.3, 0));
-        } else if (style === 'suv') {                                  // roof rails, bull bar and a spare wheel on the tailgate
-          for (const z of [-1, 1]) kids.push(rod(V(s.co - s.cl / 2 + 0.2, y0 + s.hb + s.ch + 0.1, z * s.W * 0.38), V(s.co + s.cl / 2 - 0.2, y0 + s.hb + s.ch + 0.1, z * s.W * 0.38), 0.025, dark));
-          kids.push(rod(V(s.L / 2 + 0.1, y0 + 0.2, -0.7), V(s.L / 2 + 0.1, y0 + 0.65, -0.7), 0.04, dark), rod(V(s.L / 2 + 0.1, y0 + 0.2, 0.7), V(s.L / 2 + 0.1, y0 + 0.65, 0.7), 0.04, dark),
-            part(cyl(0.04, 0.04, 1.4, 10), dark, s.L / 2 + 0.1, y0 + 0.65, 0, PI / 2, 0, 0), wheel(0.33, 0.2, -s.L / 2 - 0.2, y0 + s.hb * 0.6, 0).rotateY(PI / 2));
-        } else if (style === 'van') {                                  // tall cargo box with a roll-up door line and a roof vent
-          kids.push(part(rb(s.L * 0.58, 1.2, s.W * 0.98, 0.1, 4), M('paint', 0xf1f2f5), -s.L * 0.22, y0 + s.hb + 0.62, 0), part(rb(0.04, 0.9, s.W * 0.8, 0.01), dark, -s.L / 2 + 0.01, y0 + s.hb + 0.55, 0),
-            part(rb(0.5, 0.12, 0.5, 0.03), dark, -s.L * 0.2, y0 + s.hb + 1.25, 0));
-        } else if (style === 'pickup') {                               // cab-top light bar and a roll hoop over the bed
-          kids.push(part(rb(0.1, 0.08, s.W * 0.6, 0.02), M('plastic', 0xfff3c4), s.co + 0.4, y0 + s.hb + s.ch + 0.1, 0), part(new THREE.TorusGeometry(0.4, 0.025, 8, 20, PI), dark, -s.L * 0.3, y0 + s.hb + 0.3, 0, 0, PI / 2, 0));
-        }
-        if (s.bed) {                                                  // the open load bed behind the cab
-          const bx = -s.L * 0.2, bl = s.L * 0.42;
-          kids.push(part(rb(bl, 0.06, s.W * 0.92, 0.02), M('metal', 0x3a3d44), bx, y0 + s.hb + 0.03, 0));
-          for (const z of [-1, 1]) kids.push(part(rb(bl, 0.32, 0.07, 0.02), paint, bx, y0 + s.hb + 0.18, z * s.W * 0.45));
-          kids.push(part(rb(0.07, 0.32, s.W * 0.92, 0.02), paint, bx - bl / 2, y0 + s.hb + 0.18, 0));
-        }
-        return group(kids);
-      });
-    }
-  }
+  for (const id of Object.keys(CARS)) reg(P, id, () => forgeCar(id, { M, group, part, rb, cyl }));       // lofted-surface cars (car-forge.js)
   for (const [color, hex] of PAINTS.slice(0, 1)) {
     reg(P, `${color}_motorcycle`, () => {
       const paint = M('paint', hex), dark = M('metal', 0x2a2d33);

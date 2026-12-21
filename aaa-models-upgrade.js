@@ -17,7 +17,7 @@ const LOG = '[TechSparx Model-Studio]';
 const HERO_STORE = 'techsparx.hero';
 const BUILDING = /house|building|tower|cabin|castle|shop|structure|cottage|church|barracks|tavern|market|home|hut|barn|garage|mill|store/i;
 const CATS = [
-  [1, 'vehicle', /\b(cars?|trucks?|bus|van|taxi|jeep|bikes?|scooter|planes?|jets?|aircraft|helicopter|heli|rockets?|shuttle|ships?|boats?|rover|robots?|tank|drone|ufo|train|tractor|lander|satellite|spacecraft|vehicle|ambulance|racer|sedan|hatchback|coupe|suv|pickup|van|bus|motorcycle|bicycle|rotor|drone)\b|truck|robot/i],
+  [1, 'vehicle', /\b(cars?|trucks?|bus|van|taxi|jeep|bikes?|scooter|planes?|jets?|aircraft|helicopter|heli|rockets?|shuttle|ships?|boats?|rover|robots?|tank|drone|ufo|train|tractor|lander|satellite|spacecraft|vehicle|ambulance|racer|sedan|hatchback|supercar|coupe|suv|pickup|van|bus|motorcycle|bicycle|rotor|drone)\b|truck|robot/i],
   [4, 'nature', /tree|bush|plant|flower|cactus|leaf|grass|palm|pine|\blog\b|stump|\brocks?\b|stone|boulder|crystal|\bgem|mountain|cliff|terrain|hill|mushroom|vine|pumpkin|hay\b|fern|moss|sapling|shrub|hedge/i],
   [2, 'soft', /sofa|couch|armchair|\bbed\b|bed |pillow|cushion|mattress|ottoman|beanbag|\brug|curtain|blanket|chair|stool|bench|table|desk|shelf|shelves|cabinet|bookcase|wardrobe|dresser|lamp|sectional/i],
   [3, 'tech', /phone|laptop|computer|monitor|screen|\btv\b|television|keyboard|mouse|console|gadget|battery|circuit|chip|servo|motor|gear|bolt|\bnut\b|screw|washer|bracket|enclosure|speaker|camera|clock|radio|oven|fridge|stove|toaster|server|rack|bearing|valve|pipe|hardware|mecanum|wheel|actuator|helical|spur|bevel|planetary|nut|bracket|pulley|enclosure|circuit|flange|spring|hinge|rivet|bushing|pulley|sprocket/i],
@@ -88,7 +88,7 @@ float aqRubber = (aqMx < 0.22 && aqS < 0.45 && (aqVeh || aqTech)) ? 1.0 : 0.0;
 float aqGlass = (aqHu > 0.5 && aqHu < 0.7 && aqS > 0.2 && aqMx < 0.9 && (aqVeh || aqTech)) ? 1.0 : 0.0;
 float aqLamp = (aqVeh && aqMx > 0.8 && aqS > 0.3 && (aqHu < 0.17 || aqHu > 0.95)) ? 1.0 : 0.0;
 float aqLed = (aqTech && aqMx > 0.8 && aqS > 0.6 && ((aqHu > 0.25 && aqHu < 0.42) || aqHu < 0.03)) ? 1.0 : 0.0;
-float aqMetal = (aqS < 0.16 && aqMx >= 0.22 && (aqVeh || aqTech)) ? 1.0 : 0.0;
+float aqMetal = (aqS < 0.16 && aqMx >= 0.22 && (aqMx < 0.78 || aqTech) && (aqVeh || aqTech)) ? 1.0 : 0.0;
 float aqPaint = (aqVeh && aqRubber + aqGlass + aqLamp + aqMetal < 0.5) ? 1.0 : 0.0;
 float aqLeaf = (aqNat && aqHu > 0.17 && aqHu < 0.48 && aqS > 0.25) ? 1.0 : 0.0;
 // chalky pastel = bright and only part-saturated: push it toward rich pigment, keeping the hue

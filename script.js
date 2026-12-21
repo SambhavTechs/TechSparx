@@ -1092,6 +1092,7 @@ async function addModelFromUrl(url, name, credit = '') {
 /* ---------------------------------------------------------- thumbnails */
 
 const thumbRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+thumbRenderer.setPixelRatio(2);      // cards are sharp on high-density screens: 288 x 224 pixels for a 144 x 112 card
 thumbRenderer.setSize(144, 112);
 const thumbScene = new THREE.Scene();
 thumbScene.add(new THREE.HemisphereLight(0xffffff, 0x445070, 2));
