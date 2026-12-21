@@ -561,6 +561,7 @@ function spawn(geometry, name, extra) {
   const floating = (extra?.part && PARTS[extra.part.kind]?.group !== 'generators') || !$('#stickyNew').checked;
   const obj = addObject(geometry, name, floating ? { ...extra, free: true } : extra);
   window.TechSparxArchitecture?.upgrade(obj);          // hook 3: spawned houses, towers and buildings (architecture-ultra.js)
+  window.TechSparxModels?.upgrade(obj);               // library models: studio surfaces (aaa-models-upgrade.js)
   const spot = app.spawnSpot?.(obj);
   if (gap) {
     fitPane(obj, gap.owner, gap.index);
@@ -1077,7 +1078,9 @@ async function addModelFromUrl(url, name, credit = '') {
     const city = window.TechSparxArchitecture?.libraryBuilding(url);        // city buildings A to H are rebuilt in code (architecture-ultra.js)
     if (city) { spawn(city.geometry, name, { credit, archBuilding: city.spec }); return; }
     const gltf = await loadModel(url);
-    spawn(bakeModel(gltf.scene), name, { credit, jiggle: guessJiggle(name) });
+    let hero = null, heroSource = window.TechSparxModels?.heroUrl(name);       // real CC0 high-poly model when online
+    if (heroSource) hero = await Promise.race([loadModel(heroSource), new Promise((r) => setTimeout(r, 6000))]).catch(() => null);
+    spawn(bakeModel((hero ?? gltf).scene), name, { credit: hero ? "CC0 model (Khronos glTF Sample Assets)" : credit, jiggle: guessJiggle(name), aaa: true });
   } catch (error) {
     console.error(error);
     toast(`Sorry, "${name}" could not be loaded.`);
@@ -1096,6 +1099,7 @@ const thumbSun = new THREE.DirectionalLight(0xffffff, 1.6);
 thumbSun.position.set(3, 6, 5);
 thumbScene.add(thumbSun);
 const thumbCamera = new THREE.PerspectiveCamera(30, 144 / 112, 0.01, 2000);
+window.TechSparxModels?.studioThumbs(thumbRenderer, thumbScene);   // shared studio sky, ACES and key + rim lights (aaa-models-upgrade.js)
 
 function thumbnail(object) {
   thumbScene.add(object);
@@ -1119,7 +1123,7 @@ async function runThumbQueue() {
     thumbWorkers++;
     const city = window.TechSparxArchitecture?.libraryScene(url);          // the real brick-and-glass building, not the cartoon box
     (city ? Promise.resolve({ scene: city }) : loadModel(url))
-      .then((gltf) => { img.src = thumbnail(city ?? gltf.scene.clone()); city?.userData.dispose(); img.classList.add('ready'); })
+      .then((gltf) => { const shot = city ?? gltf.scene.clone(); if (!city) window.TechSparxModels?.prepareThumb(shot, url); img.src = thumbnail(shot); city?.userData.dispose(); img.classList.add('ready'); })
       .catch(() => img.classList.add('failed'))
       .finally(() => { thumbWorkers--; runThumbQueue(); });
   }
@@ -3389,6 +3393,7 @@ initExportPro(app);
 initGraphicsUltra(app);       // contact shadows, lighting, depth of field, materials
 window.TechSparxStudioDepth?.init(app);     // drill-down dimming and spring settle (studio-depth.js)
 window.TechSparxArchitecture?.init(app);   // hard-surface buildings (architecture-ultra.js, after shaders-aaa.js)
+window.TechSparxModels?.init(app);         // studio surfaces for library models (aaa-models-upgrade.js)
 import('./lens.js').then((m) => m.initLens(app)).catch((e) => console.warn('lens.js did not load', e));   // f-stop camera, hover focus, haze, vignette and grain, Snap Grid
 import('./drilldown.js').then((m) => m.initDrillDown(app)).catch((e) => console.warn('drilldown.js did not load', e));   // double-click a group to open it; Origin commands
 initRaytracer(app);           // Z: shading modes and Spark Trace ray tracing

@@ -357,6 +357,7 @@ export function initArchitectureUltra(app) {
   }
 
   function upgrade(o, kind, doors) {
+    o.userData.isArchUpgraded = true;
     if (!logged.has(o)) { logged.add(o); console.log(`${LOG} Upgraded ${o.userData.name}`); }
     o.userData.jiggle = null;
     harden(o.geometry, kind !== 'structure' || !!o.userData.archBuilding);                                   // Build parts are always rigid; library models are tested first
