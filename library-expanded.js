@@ -1,5 +1,5 @@
-// 1,800+ built-in models, made in code: no download, no key, no waiting.
-// Six packs, each a family of parametric builders (sizes x finishes x colours):
+// About 150 built-in models, each one a different thing, made in code: no download, no key, no waiting.
+// Six packs. A builder loops over colours and sizes only to describe a family; reg() keeps one card per family.
 //   Hardware & Gears, Vehicles & Aerospace, Architecture & Interiors,
 //   Robotics & Enclosures, Nature & Crystals, Everyday Props
 // Every part has bevelled (rounded) edges, and every material is a physical one:
@@ -26,11 +26,42 @@ const PACK = {
   props: 'Everyday Props',
 };
 
+/* Every card is one genuinely different thing. The builders below loop over colours, sizes and finishes
+   to describe a family, but only the first of each family becomes a card: no "Gear Variant 17", no
+   "Bolt M5" beside "Bolt M6". An old long id still opens its family, so saved links keep working. */
+const STRIP = new Set(('red orange yellow green teal blue navy purple pink white graphite silver cream grey charcoal sage mustard terracotta burgundy denim olive ' +
+  'oak walnut ebony cherry birch cedar steel brass bronze black chrome iron gold granite sandstone marble slate mossy brown clay sand berry ' +
+  'ruby amber citrine emerald aqua sapphire amethyst quartz smoke lime opal spring deep autumn concrete ' +
+  'pine small medium large young mature thin thick atlas micro standard nano mini tiny flat short wide warm cool mixed inch link cell point step groove tooth coil ' +
+  'fabric leather').split(' '));
+const NUMBER = /^m?\d[\d.]*(mm|m)?$/;
+const LAST_TWO = /_(tree|enclosure|circuit_board|canvas_backpack)$/;
+const RENAME = [[/_winners_trophy$/, 'winners_trophy'], [/_desk_globe$/, 'desk_globe'], [/_desk_table$/, 'desk'], [/_(dining|round|coffee|side|console)_table$/, '$1_table'],
+  [/_bookcase$/, 'bookcase'], [/_seat_sofa$/, 'sofa'], [/_stool_chair$/, 'stool'], [/_barstool_chair$/, 'bar_stool'], [/_bench_chair$/, 'bench'], [/_office_chair$/, 'office_swivel_chair'],
+  [/_shade_(floor|table|pendant|desk)_lamp$/, '$1_lamp'], [/_robot_arm$/, 'articulated_robot_arm'], [/_servo$/, 'servo_actuator'], [/_cottage$/, 'garden_cottage'],
+  [/_rotor_drone$/, 'rotor_drone'], [/_rocket$/, 'rocket'], [/_tank_tread$/, 'tank_tread'], [/_oil_barrel$|_rain_barrel$/, 'barrel']];
+// Old ids from before the clean-up still open the model that replaced them.
+const LEGACY = { coupe_car: 'sports_coupe', sedan_car: 'family_sedan', hatchback_car: 'family_sedan', wagon_car: 'family_sedan', suv_car: 'suv', van_car: 'delivery_van', pickup_car: 'pickup_truck', gear: 'spur_gear', single_bed_with_frame: 'double_bed_with_frame', queen_bed_with_frame: 'double_bed_with_frame', king_bed_with_frame: 'double_bed_with_frame' };
+const SKIPPED = /^(single|queen|king)_bed_with_frame$|^(hatchback|wagon)/;      // sizes of one bed are not new models
+function family(id) {
+  for (const [re, name] of RENAME) { const hit = id.match(re); if (hit) return name.replace('$1', hit[1] ?? ''); }
+  const pot = id.match(/_pot_(.+)$/);
+  if (pot) return `potted_${pot[1]}`;
+  let t = id.replace(/_with_[a-z]+_frame/, '_with_frame').split('_');
+  const last = id.match(LAST_TWO);
+  if (last) return t.slice(-(last[1].split('_').length + (last[1] === 'tree' || last[1] === 'enclosure' ? 1 : 0))).join('_');
+  t = t.filter((w, i) => !NUMBER.test(w) && !((STRIP.has(w) || (w === "rose" && t[i + 1] !== "flower")) && i < t.length - 1));
+  return t.join('_') || id;
+}
+const alias = new Map();            // old long id -> the family that replaced it
 function reg(pack, id, build) {
-  if (registry.has(id)) return;
-  registry.set(id, build);
+  const key = family(id);
+  alias.set(id, key);
+  if (SKIPPED.test(key)) return;
+  if (registry.has(key)) return;
+  registry.set(key, build);
   if (!byPack.has(pack)) byPack.set(pack, []);
-  byPack.get(pack).push(id);
+  byPack.get(pack).push(key);
 }
 
 /* ------------------------------------------------------------- materials */
@@ -198,16 +229,25 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
    ========================================================================= */
 {
   const P = PACK.hardware;
-  for (const [mn, mc, mk] of METALS.slice(0, 3)) {
-    for (const n of [8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40]) {
-      for (const wide of [false, true]) {
-        reg(P, `${mn}_${n}_tooth_${wide ? 'wide' : 'thin'}_gear`, () => {
-          const r = 0.25 + n * 0.012, depth = wide ? 0.26 : 0.11;
-          return group(part(toothed(n, r, r * 0.84, r * 0.2, depth), M(mk, mc), 0, r + 0.02, 0),
-            part(cyl(r * 0.34, r * 0.34, depth + 0.07, 20), M(mk, mc), 0, r + 0.02, 0, PI / 2, 0, 0));
-        });
-      }
-    }
+  {                                                       // four different gears, each with its own silhouette
+    const steel = M('metal', 0xb9bec7), dark = M('metal', 0x5b5f66), R = 0.5, y0 = R + 0.02;
+    reg(P, 'steel_spur_gear', () => group(part(toothed(20, R, R * 0.86, R * 0.2, 0.16), steel, 0, y0, 0),
+      part(cyl(R * 0.34, R * 0.34, 0.26, 20), steel, 0, y0, 0, PI / 2, 0, 0)));
+    reg(P, 'steel_helical_gear', () => {                  // teeth slanted: thin slices twisted one after another
+      const kids = [];
+      for (let i = 0; i < 6; i++) kids.push(part(toothed(22, R, R * 0.86, R * 0.2, 0.06), steel, 0, y0, (i - 2.5) * 0.058, 0, 0, i * 0.075));
+      kids.push(part(cyl(R * 0.3, R * 0.3, 0.46, 20), dark, 0, y0, 0, PI / 2, 0, 0));
+      return group(kids);
+    });
+    reg(P, 'steel_bevel_gear', () => group(part(cyl(R * 0.4, R, 0.3, 28), steel, 0, y0, 0, PI / 2, 0, 0),
+      part(toothed(26, R * 1.05, R * 0.9, R * 0.15, 0.1), steel, 0, y0, 0.18), part(cyl(R * 0.2, R * 0.2, 0.52, 16), dark, 0, y0, -0.1, PI / 2, 0, 0)));
+    reg(P, 'steel_planetary_gearbox', () => {             // ring gear housing, sun gear, three planets and an output shaft
+      const kids = [part(polyRing(40, R * 1.12, R * 0.92, 0.34), dark, 0, y0, 0), part(toothed(12, R * 0.3, R * 0.24, R * 0.07, 0.22), steel, 0, y0, 0),
+        part(cyl(R * 0.07, R * 0.07, 0.8, 12), steel, 0, y0, -0.2, PI / 2, 0, 0), part(cyl(R * 1.12, R * 1.12, 0.05, 40), dark, 0, y0, 0.2, PI / 2, 0, 0)];
+      for (let i = 0; i < 3; i++) { const t = (i / 3) * PI * 2; kids.push(part(toothed(14, R * 0.26, R * 0.2, R * 0.05, 0.2), steel, Math.cos(t) * R * 0.56, y0 + Math.sin(t) * R * 0.56, 0, 0, 0, t)); }
+      for (let i = 0; i < 4; i++) { const t = (i / 4) * PI * 2 + 0.4; kids.push(part(cyl(0.025, 0.025, 0.1, 8), steel, Math.cos(t) * R * 1.02, y0 + Math.sin(t) * R * 1.02, 0.2, PI / 2, 0, 0)); }
+      return group(kids);
+    });
   }
   for (const [fn, fc, fk] of METALS.slice(0, 4)) {
     for (const head of ['hex', 'round', 'flat']) {
@@ -296,18 +336,16 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
   ).translateX(x).translateY(y).translateZ(z);
 
   const STYLES = {
-    coupe: { L: 4.2, W: 1.8, hb: 0.55, cl: 1.7, ch: 0.5, co: -0.3, wr: 0.34 },
-    sedan: { L: 4.7, W: 1.8, hb: 0.6, cl: 2.3, ch: 0.55, co: -0.1, wr: 0.34 },
-    hatchback: { L: 3.9, W: 1.7, hb: 0.6, cl: 2.2, ch: 0.62, co: -0.15, wr: 0.32 },
-    wagon: { L: 4.8, W: 1.8, hb: 0.6, cl: 3.0, ch: 0.64, co: -0.3, wr: 0.34 },
-    suv: { L: 4.6, W: 1.95, hb: 0.8, cl: 3.0, ch: 0.74, co: -0.2, wr: 0.42 },
-    van: { L: 4.9, W: 2.0, hb: 0.9, cl: 3.7, ch: 0.95, co: 0.2, wr: 0.4 },
-    pickup: { L: 5.3, W: 2.0, hb: 0.8, cl: 1.7, ch: 0.7, co: 0.9, wr: 0.45, bed: true },
+    coupe: { id: 'sports_coupe', hex: 0xc8283a, L: 4.2, W: 1.85, hb: 0.46, cl: 1.5, ch: 0.42, co: -0.35, wr: 0.33 },
+    sedan: { id: 'family_sedan', hex: 0x2a5fd0, L: 4.7, W: 1.8, hb: 0.6, cl: 2.3, ch: 0.55, co: -0.1, wr: 0.34 },
+    suv: { id: 'suv', hex: 0x3a4a3a, L: 4.6, W: 1.95, hb: 0.8, cl: 3.0, ch: 0.74, co: -0.2, wr: 0.42 },
+    van: { id: 'delivery_van', hex: 0xf1f2f5, L: 4.9, W: 2.0, hb: 0.9, cl: 3.7, ch: 0.95, co: 0.2, wr: 0.4 },
+    pickup: { id: 'pickup_truck', hex: 0xe8731c, L: 5.3, W: 2.0, hb: 0.8, cl: 1.7, ch: 0.7, co: 0.9, wr: 0.45, bed: true },
   };
-  for (const [color, hex] of PAINTS) {
+  for (const [color] of PAINTS.slice(0, 1)) {
     for (const [style, s] of Object.entries(STYLES)) {
-      reg(P, `${color}_${style}_car`, () => {
-        const paint = M('paint', hex), glass = M('glass', 0x1a2330), y0 = s.wr;
+      reg(P, `${s.id}`, () => {
+        const paint = M('paint', s.hex), glass = M('glass', 0x1a2330), y0 = s.wr;
         const kids = [part(rb(s.L, s.hb, s.W, 0.12, 5), paint, 0, y0 + s.hb / 2, 0),
           part(rb(s.cl, s.ch, s.W * 0.88, 0.14, 5), glass, s.co, y0 + s.hb + s.ch / 2 - 0.02, 0),
           part(rb(s.cl * 1.02, 0.07, s.W * 0.9, 0.03), paint, s.co, y0 + s.hb + s.ch, 0),
@@ -317,6 +355,22 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
           kids.push(part(rb(0.06, 0.12, 0.34, 0.02), M('plastic', 0xfff3c4), s.L / 2 - 0.02, y0 + s.hb * 0.7, z * s.W * 0.33),
             part(rb(0.06, 0.1, 0.3, 0.02), M('plastic', 0xcc1f1f), -s.L / 2 + 0.02, y0 + s.hb * 0.7, z * s.W * 0.33));
           for (const x of [-1, 1]) kids.push(wheel(s.wr, 0.26, x * s.L * 0.31, s.wr, z * (s.W / 2 - 0.08)));
+        }
+        const dark = M('metal', 0x2a2d33), trim = M('chrome', 0xe0e4ea);
+        if (style === 'coupe') {                                       // low wedge with a wing and a long hood vent
+          for (const z of [-1, 1]) kids.push(rod(V(-s.L / 2 + 0.3, y0 + s.hb + 0.05, z * 0.5), V(-s.L / 2 + 0.3, y0 + s.hb + 0.3, z * 0.5), 0.02, dark));
+          kids.push(part(rb(0.4, 0.04, s.W * 0.9, 0.015), paint, -s.L / 2 + 0.3, y0 + s.hb + 0.32, 0), part(rb(1.0, 0.02, 0.5, 0.01), dark, s.L * 0.22, y0 + s.hb + 0.005, 0));
+        } else if (style === 'sedan') {                                // separate boot lid and a chrome grille bar
+          kids.push(part(rb(0.9, 0.05, s.W * 0.86, 0.02), paint, -s.L * 0.36, y0 + s.hb + 0.03, 0), part(rb(0.05, 0.1, 0.9, 0.02), trim, s.L / 2 + 0.01, y0 + 0.3, 0));
+        } else if (style === 'suv') {                                  // roof rails, bull bar and a spare wheel on the tailgate
+          for (const z of [-1, 1]) kids.push(rod(V(s.co - s.cl / 2 + 0.2, y0 + s.hb + s.ch + 0.1, z * s.W * 0.38), V(s.co + s.cl / 2 - 0.2, y0 + s.hb + s.ch + 0.1, z * s.W * 0.38), 0.025, dark));
+          kids.push(rod(V(s.L / 2 + 0.1, y0 + 0.2, -0.7), V(s.L / 2 + 0.1, y0 + 0.65, -0.7), 0.04, dark), rod(V(s.L / 2 + 0.1, y0 + 0.2, 0.7), V(s.L / 2 + 0.1, y0 + 0.65, 0.7), 0.04, dark),
+            part(cyl(0.04, 0.04, 1.4, 10), dark, s.L / 2 + 0.1, y0 + 0.65, 0, PI / 2, 0, 0), wheel(0.33, 0.2, -s.L / 2 - 0.2, y0 + s.hb * 0.6, 0).rotateY(PI / 2));
+        } else if (style === 'van') {                                  // tall cargo box with a roll-up door line and a roof vent
+          kids.push(part(rb(s.L * 0.58, 1.2, s.W * 0.98, 0.1, 4), M('paint', 0xf1f2f5), -s.L * 0.22, y0 + s.hb + 0.62, 0), part(rb(0.04, 0.9, s.W * 0.8, 0.01), dark, -s.L / 2 + 0.01, y0 + s.hb + 0.55, 0),
+            part(rb(0.5, 0.12, 0.5, 0.03), dark, -s.L * 0.2, y0 + s.hb + 1.25, 0));
+        } else if (style === 'pickup') {                               // cab-top light bar and a roll hoop over the bed
+          kids.push(part(rb(0.1, 0.08, s.W * 0.6, 0.02), M('plastic', 0xfff3c4), s.co + 0.4, y0 + s.hb + s.ch + 0.1, 0), part(new THREE.TorusGeometry(0.4, 0.025, 8, 20, PI), dark, -s.L * 0.3, y0 + s.hb + 0.3, 0, 0, PI / 2, 0));
         }
         if (s.bed) {                                                  // the open load bed behind the cab
           const bx = -s.L * 0.2, bl = s.L * 0.42;
@@ -328,7 +382,7 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
       });
     }
   }
-  for (const [color, hex] of PAINTS) {
+  for (const [color, hex] of PAINTS.slice(0, 1)) {
     reg(P, `${color}_motorcycle`, () => {
       const paint = M('paint', hex), dark = M('metal', 0x2a2d33);
       return group(wheel(0.4, 0.14, 0.85, 0.4, 0), wheel(0.4, 0.14, -0.85, 0.4, 0),
@@ -339,7 +393,7 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
         part(cyl(0.2, 0.2, 0.3, 14), dark, 0, 0.6, 0, PI / 2, 0, 0), rod(V(-0.85, 0.4, 0), V(-0.1, 0.65, 0), 0.04, dark));
     });
     reg(P, `${color}_bicycle`, () => {
-      const f = M('paint', hex), d = M('metal', 0x2a2d33), kids = [wheel(0.36, 0.05, 0.72, 0.36, 0), wheel(0.36, 0.05, -0.72, 0.36, 0)];
+      const f = M('paint', 0x2f9e5a), d = M('metal', 0x2a2d33), kids = [wheel(0.36, 0.05, 0.72, 0.36, 0), wheel(0.36, 0.05, -0.72, 0.36, 0)];
       const A = V(-0.72, 0.36, 0), B = V(0.72, 0.36, 0), S = V(-0.2, 0.36, 0), T = V(-0.28, 0.98, 0), H = V(0.45, 0.98, 0);
       kids.push(rod(A, S, 0.018, f), rod(S, T, 0.02, f), rod(A, T, 0.016, f), rod(T, H, 0.022, f), rod(S, H, 0.022, f), rod(H, B, 0.02, f),
         rod(V(0.45, 0.98, 0), V(0.5, 1.1, 0), 0.018, d), part(cyl(0.015, 0.015, 0.5, 8), d, 0.5, 1.1, 0, PI / 2, 0, 0),
@@ -347,7 +401,7 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
       return group(kids);
     });
     reg(P, `${color}_city_bus`, () => {
-      const paint = M('paint', hex), glass = M('glass', 0x1a2330), kids = [part(rb(10, 2.4, 2.5, 0.18, 4), paint, 0, 1.55, 0)];
+      const paint = M('paint', 0xf0c419), glass = M('glass', 0x1a2330), kids = [part(rb(10, 2.4, 2.5, 0.18, 4), paint, 0, 1.55, 0)];
       for (let i = 0; i < 6; i++) for (const z of [-1, 1]) kids.push(part(rb(1.1, 0.8, 0.05, 0.02), glass, -3.7 + i * 1.5, 1.95, z * 1.27));
       kids.push(part(rb(0.06, 0.9, 2.2, 0.02), glass, 5.02, 1.9, 0));
       for (const x of [-3, 3.2]) for (const z of [-1, 1]) kids.push(wheel(0.5, 0.35, x, 0.5, z * 1.1));
@@ -361,7 +415,7 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
     airliner: { r: 0.95, len: 15, span: 15, chord: 2.8, sweep: 0.32, fin: 2.4, engines: true },
     bizjet: { r: 0.6, len: 9, span: 8, chord: 1.5, sweep: 0.28, fin: 1.6, rear: true },
   };
-  for (const [color, hex] of PAINTS) {
+  for (const [color, hex] of PAINTS.slice(0, 1)) {
     for (const [kind, p] of Object.entries(PLANES)) {
       reg(P, `${color}_${kind}_plane`, () => {
         const body = M('paint', 0xf1f2f5), trim = M('paint', hex), y = 1.4, kids = [];
@@ -395,7 +449,7 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
     });
   }
   const ROCKETS = { small: { r: 0.45, h: 3.5, fins: 3 }, medium: { r: 0.6, h: 6, fins: 4 }, tall: { r: 0.5, h: 9, fins: 4 }, heavy: { r: 0.9, h: 8, fins: 4, boosters: true } };
-  for (const [color, hex] of PAINTS.slice(0, 6)) {
+  for (const [color, hex] of PAINTS.slice(5, 6)) {
     for (const [kind, p] of Object.entries(ROCKETS)) {
       reg(P, `${color}_${kind}_rocket`, () => {
         const body = M('paint', 0xf1f2f5), trim = M('paint', hex), kids = [];
@@ -417,7 +471,7 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
       });
     }
   }
-  for (const [color, hex] of PAINTS.slice(0, 8)) {
+  for (const [color, hex] of PAINTS.slice(3, 4)) {
     reg(P, `${color}_sail_boat`, () => group(part(rb(3.6, 0.5, 1.2, 0.2, 4), M('paint', hex), 0, 0.3, 0), part(cyl(0.05, 0.05, 4, 10), M('wood', 0xb98a52), 0, 2.3, 0),
       part(rb(0.04, 3, 1.5, 0.015), M('fabric', 0xf5f1e8), 0.2, 2.1, 0.0)));
     reg(P, `${color}_speed_boat`, () => group(part(rb(4, 0.55, 1.4, 0.22, 4), M('paint', hex), 0, 0.3, 0), part(rb(1.3, 0.5, 1.1, 0.15), M('glass', 0x16202c), -0.2, 0.8, 0),
@@ -678,6 +732,16 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
       });
     }
   }
+  reg(P, 'black_mecanum_wheel', () => {                       // hub plus ten rollers set at 45 degrees around the rim
+    const R = 0.5, y0 = R + 0.02, steel = M('metal', 0x8f949c), rubber = M('rubber', 0x1b1c1f), kids = [];
+    kids.push(part(cyl(R * 0.62, R * 0.62, 0.34, 28), steel, 0, y0, 0, PI / 2, 0, 0), part(cyl(R * 0.2, R * 0.2, 0.46, 16), M('metal', 0x2a2d33), 0, y0, 0, PI / 2, 0, 0));
+    for (let i = 0; i < 10; i++) {
+      const t = (i / 10) * PI * 2, roller = part(new THREE.CapsuleGeometry(0.075, 0.2, 6, 12), rubber, Math.cos(t) * R * 0.9, y0 + Math.sin(t) * R * 0.9, 0);
+      roller.quaternion.setFromUnitVectors(V(0, 1, 0), V(-Math.sin(t) * 0.7071, Math.cos(t) * 0.7071, 0.7071).normalize());
+      kids.push(roller);
+    }
+    return group(kids);
+  });
   for (const [tn, tr] of [['4', 0.4], ['5', 0.5], ['6', 0.6], ['8', 0.8], ['10', 1]]) {
     for (const tread of ['smooth', 'knobby']) {
       for (const [cn, ch] of [['black', 0x24262b], ['orange', 0xe8731c], ['grey', 0x8b8f98]]) {
@@ -727,7 +791,7 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
 {
   const P = PACK.nature;
   const LEAVES = [['spring', 0x57b84a], ['deep', 0x2f7d3a], ['autumn', 0xd9792b]];
-  for (const kind of ['pine', 'oak', 'birch', 'palm', 'willow', 'blossom']) {
+  for (const kind of ['pine', 'oak', 'palm', 'willow']) {
     for (const [sn, scale] of [['young', 0.7], ['mature', 1], ['tall', 1.35]]) {
       for (const [ln, lc] of LEAVES) {
         reg(P, `${ln}_${sn}_${kind}_tree`, () => {
@@ -930,7 +994,7 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
     }
   }
   for (const [color, hex] of PAINTS.slice(0, 6)) {
-    for (const kind of ['oil', 'rain']) {
+    for (const kind of ['oil']) {
       reg(P, `${color}_${kind}_barrel`, () => group(part(cyl(0.3, 0.3, 0.9, 28), kind === 'oil' ? M('metal', hex) : M('wood', 0x8a4a33), 0, 0.45, 0), ...[0.15, 0.45, 0.75].map((y) => part(new THREE.TorusGeometry(0.305, 0.015, 6, 28), M('metal', 0x5b5f66), 0, y, 0, PI / 2, 0, 0))));
     }
   }
@@ -939,7 +1003,7 @@ const GEMS = [['ruby', 0xd1203c], ['amber', 0xf0a21c], ['citrine', 0xf2d338], ['
 /* ------------------------------------------------------------- the API */
 
 export function buildProcedural(id) {
-  const build = registry.get(id);
+  const build = registry.get(id) ?? registry.get(alias.get(id) ?? family(id)) ?? registry.get(LEGACY[family(id)] ?? LEGACY[id.replace(/^[a-z]+_/, '')]);       // found by name, never by position in a list
   if (!build) throw new Error(`No built-in model called ${id}.`);
   const model = build();
   model.updateMatrixWorld(true);

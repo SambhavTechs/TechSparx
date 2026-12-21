@@ -968,7 +968,7 @@ const modelCache = new Map();
 
 function loadModel(url) {
   if (url.startsWith('proc:')) {      // library-expanded.js builds these in code, no download
-    if (!modelCache.has(url)) modelCache.set(url, import('./library-expanded.js').then((m) => ({ scene: m.buildProcedural(url.slice(5)) })));
+    if (!modelCache.has(url)) modelCache.set(url, import('./library-expanded.js?v=thumbs3').then((m) => ({ scene: m.buildProcedural(url.slice(5)) })));
     return modelCache.get(url);
   }
   if (!modelCache.has(url)) {
@@ -1113,6 +1113,16 @@ function thumbnail(object) {
   return thumbRenderer.domElement.toDataURL();
 }
 
+// Library previews are drawn fresh each visit from the live model, never stored. The version key below is the one place to
+// bump when the models change: any older stored preview (techsparx_thumb_*) is cleared so no card shows a stale picture.
+const THUMB_VERSION = "techsparx_thumb_v3";
+try {
+  for (const store of [localStorage, sessionStorage]) for (const key of Object.keys(store)) if (key.startsWith("techsparx_thumb") && key !== THUMB_VERSION) store.removeItem(key);
+  localStorage.setItem(THUMB_VERSION, "1");
+  indexedDB?.deleteDatabase("techsparx_thumbs");
+  caches?.keys().then((names) => names.filter((n) => n.startsWith("techsparx_thumb") && n !== THUMB_VERSION).forEach((n) => caches.delete(n)));
+} catch { /* private browsing: nothing stored anyway */ }
+
 const thumbQueue = [];
 let thumbWorkers = 0;
 
@@ -1256,9 +1266,9 @@ async function loadCatalog() {
   try {
     // A fresh address on retry, because browsers remember a failed file.
     const { default: data } = await import(catalogTries++ ? `./library.js?try=${catalogTries}` : './library.js');
-    // 1,500+ built-in procedural models (library-expanded.js), added after the downloadable packs
+    // about 150 distinct built-in procedural models (library-expanded.js), added after the downloadable packs
     let packs = data.packs;
-    try { packs = [...packs, ...(await import('./library-expanded.js')).packs]; } catch (error) { console.warn('Could not load library-expanded.js', error); }
+    try { packs = [...packs, ...(await import('./library-expanded.js?v=thumbs3')).packs]; } catch (error) { console.warn('Could not load library-expanded.js', error); }
     packs.forEach((pack, index) => {
       catalog.packs.push(pack.label);
       for (const file of pack.files) {

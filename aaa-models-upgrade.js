@@ -17,10 +17,10 @@ const LOG = '[TechSparx Model-Studio]';
 const HERO_STORE = 'techsparx.hero';
 const BUILDING = /house|building|tower|cabin|castle|shop|structure|cottage|church|barracks|tavern|market|home|hut|barn|garage|mill|store/i;
 const CATS = [
-  [1, 'vehicle', /\b(cars?|trucks?|bus|van|taxi|jeep|bikes?|scooter|planes?|jets?|aircraft|helicopter|heli|rockets?|shuttle|ships?|boats?|rover|robots?|tank|drone|ufo|train|tractor|lander|satellite|spacecraft|vehicle|ambulance|racer|sedan|hatchback)\b|truck|robot/i],
+  [1, 'vehicle', /\b(cars?|trucks?|bus|van|taxi|jeep|bikes?|scooter|planes?|jets?|aircraft|helicopter|heli|rockets?|shuttle|ships?|boats?|rover|robots?|tank|drone|ufo|train|tractor|lander|satellite|spacecraft|vehicle|ambulance|racer|sedan|hatchback|coupe|suv|pickup|van|bus|motorcycle|bicycle|rotor|drone)\b|truck|robot/i],
   [4, 'nature', /tree|bush|plant|flower|cactus|leaf|grass|palm|pine|\blog\b|stump|\brocks?\b|stone|boulder|crystal|\bgem|mountain|cliff|terrain|hill|mushroom|vine|pumpkin|hay\b|fern|moss|sapling|shrub|hedge/i],
   [2, 'soft', /sofa|couch|armchair|\bbed\b|bed |pillow|cushion|mattress|ottoman|beanbag|\brug|curtain|blanket|chair|stool|bench|table|desk|shelf|shelves|cabinet|bookcase|wardrobe|dresser|lamp|sectional/i],
-  [3, 'tech', /phone|laptop|computer|monitor|screen|\btv\b|television|keyboard|mouse|console|gadget|battery|circuit|chip|servo|motor|gear|bolt|\bnut\b|screw|washer|bracket|enclosure|speaker|camera|clock|radio|oven|fridge|stove|toaster|server|rack|bearing|valve|pipe|hardware|flange|spring|hinge|rivet|bushing|pulley|sprocket/i],
+  [3, 'tech', /phone|laptop|computer|monitor|screen|\btv\b|television|keyboard|mouse|console|gadget|battery|circuit|chip|servo|motor|gear|bolt|\bnut\b|screw|washer|bracket|enclosure|speaker|camera|clock|radio|oven|fridge|stove|toaster|server|rack|bearing|valve|pipe|hardware|mecanum|wheel|actuator|helical|spur|bevel|planetary|nut|bracket|pulley|enclosure|circuit|flange|spring|hinge|rivet|bushing|pulley|sprocket/i],
 ];
 const catOf = (text) => CATS.find(([, , re]) => re.test(text)) ?? [0, 'prop'];
 const PUFF = /pillow|cushion|couch|sofa|armchair|mattress|ottoman|beanbag|\bbed\b/i;
