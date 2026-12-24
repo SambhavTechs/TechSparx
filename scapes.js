@@ -11,6 +11,7 @@
 // picked (route scapecode), signed in or not.
 
 import * as THREE from 'three';
+import { initOpenWorld } from './open-world.js';
 
 const TAU = Math.PI * 2;
 const FOG = 0.4;             // all fog is kept light: the far edge fades, the build stays crisp
@@ -20,6 +21,10 @@ const FOG = 0.4;             // all fog is kept light: the far edge fades, the b
 // thumb: [sky top, sky bottom, ground, ground shade, silhouette, accent]
 export const SCAPES = [
   { id: 'studio', name: 'Studio Default', group: 'Studio', tags: 'studio clean reset default plain cyclorama', thumb: ['#3d4a66', '#1b2233', '#2f3a52', '#3ee6ff', 'studio', null] },
+  { id: 'bay', name: 'Sparx Bay', group: 'Open world', map: 'bay', mood: 'day', tags: 'open world map city coast beach drive traffic explore streets people', build: true, thumb: ['#2f6fc4', '#c4dcec', '#e2cda2', '#2a7f8a', 'sea', '#fff1dc'] },
+  { id: 'bay-sunset', name: 'Sparx Bay, Sunset', group: 'Open world', map: 'bay', mood: 'sunset', tags: 'open world map city coast beach drive traffic explore evening golden hour', build: true, thumb: ['#33508f', '#ffb070', '#6d5648', '#4a3b4c', 'roof', '#ffa963'] },
+  { id: 'bay-night', name: 'Sparx Bay, Night', group: 'Open world', map: 'bay', mood: 'night', tags: 'open world map city coast drive traffic explore night lights', build: true, thumb: ['#050a1c', '#25335c', '#15171f', '#ffb866', 'city', '#9db7ff'] },
+  { id: 'highland', name: 'Highland Lake', group: 'Open world', map: 'lake', mood: 'day', tags: 'open world map mountains lake forest nature explore hills snow', build: true, thumb: ['#2f6fc4', '#c4dcec', '#5f8138', '#5b6a66', 'peaks', '#fff1dc'] },
   { id: 'desert', name: 'Desert Dunes', group: 'Natural', tags: 'desert dunes sand sahara dry hot', build: true, thumb: ['#6a8fc4', '#f6c48a', '#e0b07a', '#b8834f', 'dunes', '#ffd28a'] },
   { id: 'arctic', name: 'Arctic Snow', group: 'Natural', tags: 'snow winter arctic glacier ice cold', build: true, thumb: ['#7aa2d6', '#e3eefa', '#f2f6fb', '#bcd2ea', 'peaks', '#fff7ea'] },
   { id: 'grassland', name: 'Lush Grassland', group: 'Natural', tags: 'grassland meadow field valley grass flowers green', build: true, thumb: ['#5a92d8', '#cfe4f2', '#5d8a33', '#3b6524', 'hills', '#fff0c8'] },
@@ -77,6 +82,8 @@ export function initScapes(app) {
   let wanted = 'studio';    // the latest pick
   let current = null;       // { id, group, config, env }
 
+  initOpenWorld(app);
+
   // Throw a scape away completely: geometry, textures, instance buffers and lights.
   function dispose(s) {
     scene.remove(s.group);
@@ -98,6 +105,7 @@ export function initScapes(app) {
     });
     s.env?.dispose();
     s.rig?.dispose();
+    s.release?.();
   }
 
   // Fetches the scape code.
@@ -113,6 +121,7 @@ export function initScapes(app) {
   // sky (config.rig): a volumetric sky that redraws itself and its reflections. Older ones
   // build at once and get the painted dome below.
   async function build(spec) {
+    if (spec.map) return (await import('./open-world.js')).buildMap(app, spec, { time, renderer });      // large maps are made here, not sent by the server
     const group = new THREE.Group();
     group.name = `scape:${spec.id}`;
     let ground = null;
@@ -164,7 +173,7 @@ export function initScapes(app) {
     if ((current?.id ?? 'studio') === id) return;
     const spec = SCAPES.find((s) => s.id === id);
     if (!spec) return;
-    if (spec.build && !pack) {
+    if (spec.build && !spec.map && !pack) {
       app.toast(`Getting ${spec.name}...`);
       try {
         await loadPack();
@@ -208,6 +217,7 @@ export function initScapes(app) {
     const on = !!s && !plan;
     if (s) s.group.visible = !plan;
     app.scape = { active: on, id: s?.id ?? 'studio' };
+    app.mapShow((on && s.openMap) || null);
     floor.visible = !on;
     grid.material.transparent = true;
     grid.material.opacity = on ? 0.13 : 1;
@@ -244,13 +254,14 @@ export function initScapes(app) {
     time.value += Math.min(dt ?? 0.016, 0.1);
     if (!current && !app.sunDir) return;
     apply();
+    if (current?.update && current.group.visible) current.update(Math.min(dt ?? 0.016, 0.1));
     // the volumetric sky: its low-resolution pass and, now and then, its reflections
     if (current?.rig && current.group.visible && !document.hidden) current.rig.update(Math.min(dt ?? 0.016, 0.1), camera);
     // particles keep the same size on screen whatever the window size
     const scale = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
     current?.group.traverse((o) => {
       if (o.userData.isParticles) o.material.uniforms.uScale.value = scale;
-      if (o.userData.trees) pack.clearView(o, camera.position, app.controls.target);
+      if (o.userData.trees && pack) pack.clearView(o, camera.position, app.controls.target);
     });
   });
   // Saved pictures keep their see-through background: no scape, no fog.
@@ -299,5 +310,8 @@ export function initScapes(app) {
   }
   markChosen();
 
-  app.scapes = { choose, list: SCAPES, get current() { return current?.id ?? 'studio'; } };
+  // build the map that is showing once more, after its detail was changed
+  async function again() { const id = current?.id; if (!id) return; dispose(current); current = null; apply(true); await choose(id, true); }
+
+  app.scapes = { choose, again, list: SCAPES, get current() { return current?.id ?? 'studio'; } };
 }

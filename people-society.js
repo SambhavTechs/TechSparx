@@ -155,6 +155,8 @@ export function initSociety(app) {
     if (good && kind === 'sorry') temper.delete(npc);
     return { ask: some(a.say[who(me).up]), reply: some((good ? a.good : a.bad)[up]), good };
   }
+  // A stranger on an open world map: no shared history, so it comes down to the words and their upbringing.
+  function passer(me, npc, kind) { const a = ACTS[kind], up = who(npc).up, good = Math.random() < 0.72; return { ask: some(a.say[who(me).up]), reply: kind === 'work' ? some(WORK[who(npc).status][up]) : some((good ? a.good : a.bad)[up]), good }; }
   // Others nearby turn their heads when something happens.
   function witness(o, at) {
     for (const x of world.children) if (isPerson(x) && x !== o && x !== app.possessed && x.position.distanceTo(o.position) < 5) { app.humans?.setLook?.(x, at); setTimeout(() => { if (x.parent === world) app.humans?.setLook?.(x, null); }, 1600 + Math.random() * 1200); }
@@ -176,5 +178,5 @@ export function initSociety(app) {
   app.refreshHooks.push(draw);
   app.frameHooks.push(() => { if (++shown % 45 === 0 && isPerson(state.selected)) draw(); });
 
-  app.society = { STATUS, VOICES, line, act, met, mate, pace, live, steer, witness, feels, nature, change };
+  app.society = { STATUS, VOICES, line, act, passer, met, mate, pace, live, steer, witness, feels, nature, change };
 }

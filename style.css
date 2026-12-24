@@ -1212,3 +1212,18 @@ body.cad-editing .action-pill { display: none; }
 .bond em.bad { background: var(--red); }
 .bond small { color: var(--muted); }
 #lifeBox #socialStatus, #lifeBox #voiceStyle { max-width: 138px; }
+
+/* open world maps */
+#mapBar { position: absolute; z-index: 5; left: 14px; bottom: 94px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel, rgba(10, 14, 22, .86)); backdrop-filter: blur(10px); font-size: 12px; }
+#mapBar[hidden], #driveHud[hidden] { display: none; }
+#mapBar b { font: 600 13px var(--head); }
+#mapBar .btn { padding: 6px 11px; font-size: 12px; }
+#mapBar label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+#mapBar select { padding: 5px 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); color: var(--text); font: inherit; }
+#mapBar small { color: var(--muted); white-space: nowrap; }
+#driveHud { position: absolute; z-index: 6; right: 18px; bottom: 22px; display: flex; align-items: baseline; gap: 8px; padding: 10px 16px; border-radius: 14px; background: rgba(4, 6, 10, .55); backdrop-filter: blur(10px); color: #fff; }
+#driveHud b { min-width: 58px; font: 600 34px var(--head); text-align: right; font-variant-numeric: tabular-nums; }
+#driveHud .btn { margin-left: 10px; }
+.driving #stage > :not(#viewport):not(#driveHud):not(#toast):not(#busy) { visibility: hidden; }
+.on-map.possessing #mapBar { display: none; }
+@media (max-width: 760px) { #mapBar { right: 14px; flex-wrap: wrap; } #mapBar small { display: none; } }

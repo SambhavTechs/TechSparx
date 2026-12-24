@@ -12,6 +12,7 @@
 // The saved shape stays the simple solid figure in people.js, so cutting, exporting and printing are unchanged.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BODY, HAIR_PIVOT, PEOPLE, BUILDS, SKINS, SHOE, SOLE, TIE, VEST, BACKPACK, defaultPerson } from './people.js';
 import { giveFinish } from './look.js';
 import { STATUS, VOICES, ACT_KEYS, ACT_NAMES, initSociety } from './people-society.js';
@@ -890,6 +891,7 @@ function init(app) {
   }
   async function converse(kind = null) {
     const npc = partner();
+    if (!npc && !talk) { const passer = app.openMap?.partner(you.obj.position, you.yaw); if (passer) await greetPasser(passer, kind); return; }
     if (!npc || talk) return;
     const social = kind && app.society.act(you.obj, npc, kind);
     const mine = talk = { npc }, me = you.obj, topic = pick(SAY.ask.filter((x) => x !== converse.last));
@@ -902,9 +904,21 @@ function init(app) {
     if (talk === mine) talk = null;
   }
 
+  // Someone walking by on an open world map: they stop, turn to you and answer, then carry on.
+  async function greetPasser(p, kind) {
+    const npc = app.openMap.town.stand(p), me = you.obj, mine = talk = { npc }, topic = pick(SAY.ask.filter((x) => x !== converse.last)), up = p.persona.up, talked = kind && app.society.passer(me, npc, kind);
+    if (!kind) converse.last = topic;
+    p.talk = 30;
+    const asked = await say(me, talked ? talked.ask : topic[personaOf(me).up], { urgent: true });
+    if (asked && talk === mine && you) await say(npc, talked ? talked.reply : topic.reply[up], { urgent: true });
+    p.talk = 0.5;
+    if (talk === mine) talk = null;
+  }
+
   const aimAt = V3(), wish = V3(), ray = new THREE.Raycaster(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
   function ground(x, z, y) {
     let g = app.living?.groundAt(x, z, y, 0.42) ?? 0;
+    if (app.openMap && g < 0.001) g = app.openMap.groundAt(x, z, y + 0.42);      // hills, kerbs and piers of an open world map
     ray.set(aimAt.set(x, y + 0.42, z), DOWN);
     ray.far = 1.4;
     for (const o of world.children) {                        // slabs, ramps and steps built from ordinary shapes
@@ -933,14 +947,14 @@ function init(app) {
         at.x += (you.v.x * dt) / parts; at.z += (you.v.z * dt) / parts;
         const hit = app.living?.collide(at, you.feet, you.r, you.tall * 0.95, obj);
         if (hit && !hit.userData.living?.home && going > 0.8 && !app.physics?.moving(hit) && small(hit)) { if (app.physics?.kick(hit, you.v.x * 1.5, 1.2 + going * 0.25, you.v.z * 1.5, app.living.staticsNear(hit))) you.kicked = true; }
+        app.openMap?.collide(at, you.feet, you.r, you.tall);
         for (const o of world.children) {                     // people are solid too
           if (!isPerson(o) || o === obj || o.userData.hole || !o.visible || Math.abs(o.position.y - at.y) > 1.2) continue;
           const dx = at.x - o.position.x, dz = at.z - o.position.z, d = Math.hypot(dx, dz), min = you.r + 0.25;
           if (d < min && d > 1e-4) { at.x = o.position.x + (dx / d) * min; at.z = o.position.z + (dz / d) * min; }
         }
       }
-      const edge = app.FLOOR_SIZE * 1.5;
-      at.x = clamp(at.x, -edge, edge); at.z = clamp(at.z, -edge, edge);
+      if (app.openMap) app.openMap.keep(at, from); else { const edge = app.FLOOR_SIZE * 1.5; at.x = clamp(at.x, -edge, edge); at.z = clamp(at.z, -edge, edge); }
       // walking into a wall costs you your speed, sliding along it does not
       t1.copy(at).sub(from).setY(0).divideScalar(dt);
       if (t1.length() < going * 0.9) you.v.lerp(t1, 0.5);
@@ -964,7 +978,7 @@ function init(app) {
     camera.quaternion.setFromEuler(eul.set(you.pitch, you.yaw, sway * -0.12, 'YXZ'));
     controls.target.set(-Math.sin(you.yaw), 0, -Math.cos(you.yaw)).multiplyScalar(3).add(camera.position);
     notice(t1.set(at.x, you.feet, at.z).clone(), you.r);
-    const near = talk || line ? null : partner();
+    const passer = !talk && !line && !partner() ? app.openMap?.partner({ x: at.x, z: at.z }, you.yaw) : null, near = talk || line ? null : partner() ?? (passer && app.openMap.town.stand(passer));
     prompt.hidden = !near;
     if (near && prompt.dataset.who !== String(near.userData.id)) { prompt.dataset.who = String(near.userData.id); prompt.replaceChildren(Object.assign(document.createElement('kbd'), { textContent: 'E' }), ` Talk to ${personaOf(near).name}`, ...Object.entries(ACT_KEYS).flatMap(([k, a]) => [Object.assign(document.createElement('kbd'), { textContent: k }), ` ${ACT_NAMES[a]}`])); }
   }
@@ -1038,6 +1052,49 @@ function init(app) {
   initSociety(app);
 }
 
+// One mesh of a whole person, and a walk recorded frame by frame, so a map can draw a crowd of them on the
+// graphics card (open-world-city.js). Same sculpted bodies as everyone else.
+function crowdFigure(person) {
+  const o = { ...defaultPerson(person.kind ?? 'adult'), ...person }, r = HEAD.r, { head, tail } = buildHead(o, person.persona?.face ?? [0.5, 0.5, 0.5, 0.5]), body = buildBody(o), rest = [head, tail].filter(Boolean);
+  const dot = (x, y, z, sx, sy, sz, color) => { const s = new Sculpt(false); s.add(new THREE.SphereGeometry(1, 12, 8).scale(sx * r, sy * r, sz * r).translate(x * r, HEAD.y + y * r, z * r), color); rest.push(s.done()); };
+  for (const s of [-1, 1]) { dot(s * 0.3, 0.055, 0.735, 0.12, 0.075, 0.1, '#f4efe8'); dot(s * 0.3, 0.055, 0.81, 0.05, 0.055, 0.035, '#2a1a12'); dot(s * 0.32, 0.26, 0.83, 0.14, 0.022, 0.03, o.hairColor); }
+  dot(0, -0.4, 0.885, 0.17, 0.04, 0.05, '#a8544e');
+  const list = [body, ...rest].map((g, k) => {
+    const flat = g.index ? g.toNonIndexed() : g.clone(), n = flat.attributes.position.count, out = new THREE.BufferGeometry();
+    if (k) flat.translate(0, BODY.neck.y, 0);
+    out.setAttribute('position', flat.attributes.position); out.setAttribute('normal', flat.attributes.normal); out.setAttribute('color', flat.attributes.color);
+    const bone = new Float32Array(n * 4), weight = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { if (k) { bone[i * 4] = B.chest; weight[i * 4] = 1; } else for (let c = 0; c < 4; c++) { bone[i * 4 + c] = flat.attributes.skinIndex.array[i * 4 + c]; weight[i * 4 + c] = flat.attributes.skinWeight.array[i * 4 + c]; } }
+    out.setAttribute('aBone', new THREE.BufferAttribute(bone, 4)); out.setAttribute('aWeight', new THREE.BufferAttribute(weight, 4));
+    return out;
+  });
+  body.dispose(); rest.forEach((g) => g.dispose());
+  const done = mergeGeometries(list);
+  list.forEach((g) => g.dispose());
+  return done;
+}
+// Rows 0 to frames - 1 are one full stride at an easy pace; the last row is standing still. Three texels a bone.
+function crowdClip(frames) {
+  const width = REST.length * 3, data = new Float32Array(width * (frames + 1) * 4), stride = 1.34, bones = REST.map(() => new THREE.Bone()), hold = new THREE.Group(), m = new THREE.Matrix4(), e = new THREE.Euler(0, 0, 0, 'YXZ');
+  const parent = [null, null, B.chest, B.uaR, B.faR, B.chest, B.uaL, B.faL, B.pelvis, B.thR, B.shR, B.pelvis, B.thL, B.shL];
+  bones.forEach((x, i) => { const p = parent[i]; x.position.fromArray(REST[i]); if (p == null) hold.add(x); else { x.position.sub(new THREE.Vector3().fromArray(REST[p])); bones[p].add(x); } });
+  const near = (p, c, w) => { let d = Math.abs(p - c); if (d > PI) d = TAU - d; return Math.exp(-(d * d) / (w * w)); };
+  const leg = (ph) => { const p = ((ph % TAU) + TAU) % TAU, A = Math.asin(stride / 4 / 0.8); return { hip: A * Math.cos(p) + 0.05, knee: 0.07 + 0.13 * near(p, 0.32 * PI, 0.55) + 1.0 * near(p, 1.43 * PI, 0.95), foot: 0.3 * near(p, 0, 0.42) - 0.62 * near(p, 1.12 * PI, 0.6) + 0.1 * near(p, 1.75 * PI, 0.6) }; };
+  const drop = (g) => { let d = -1; for (const [y, z] of [[-0.092, -0.052], [-0.092, 0.1], [-0.082, 0.16]]) d = Math.max(d, -(y * Math.cos(g.foot) + z * Math.sin(g.foot))); return TH * Math.cos(g.hip) + SH * Math.cos(g.hip - g.knee) + d; };
+  const world = (bone, q) => { const up = new THREE.Quaternion(); if (bone.parent !== hold) bone.parent.getWorldQuaternion(up); bone.quaternion.copy(up.invert().multiply(q)); bone.updateMatrixWorld(true); };
+  const about = (x, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(e.set(x, y, z, 'YXZ'));
+  for (let f = 0; f <= frames; f++) {
+    const still = f === frames, ph = (f / frames) * TAU, c = still ? 0 : Math.cos(ph), s = still ? 0 : Math.sin(ph), gR = leg(ph), gL = leg(ph + PI), lift = still ? 0 : Math.max(drop(gR), drop(gL)) - (TH + SH + 0.092);
+    for (const k of [B.pelvis, B.chest]) bones[k].position.set(still ? 0 : 0.024 * s, HIP + lift, 0);
+    world(bones[B.pelvis], about(still ? 0 : 0.03, -0.1 * c, -0.045 * s)); world(bones[B.chest], about(still ? 0 : 0.045, 0.13 * c, 0.03 * s));
+    for (const [side, th, sh, ft, g] of [[1, B.thR, B.shR, B.ftR, gR], [-1, B.thL, B.shL, B.ftL, gL]]) { world(bones[th], still ? about(0, 0, side * 0.03) : about(-g.hip, side * 0.05)); world(bones[sh], still ? about(0.02) : about(-(g.hip - g.knee), side * 0.05)); world(bones[ft], still ? about(0, side * 0.15) : about(-g.foot, side * 0.1)); }
+    for (const [side, ua, fa, ha, off] of [[1, B.uaR, B.faR, B.haR, PI], [-1, B.uaL, B.faL, B.haL, 0]]) { const swing = still ? 0 : Math.cos(ph + off - 0.12), a = still ? 0.02 : 0.42 * swing + 0.03, bend = still ? 0.18 : 0.3 + 0.2 * Math.max(0, swing); world(bones[ua], about(-a, 0, side * 0.1)); world(bones[fa], about(-(a + bend), side * -0.25, side * -0.02)); world(bones[ha], about(-(a + bend) * 0.9, side * -0.25, side * -0.02)); }
+    hold.updateMatrixWorld(true);
+    bones.forEach((bone, k) => { const [x, y, z] = REST[k], q = m.makeTranslation(-x, -y, -z).premultiply(bone.matrixWorld).elements; for (let row = 0; row < 3; row++) data.set([q[row], q[row + 4], q[row + 8], q[row + 12]], (f * width + k * 3 + row) * 4); });
+  }
+  return { data, width, height: frames + 1, frames, stride };
+}
+
 // A still figure for the library card.
 function portrait(kind, material) {
   const o = { ...defaultPerson(kind) }, g = new THREE.Group(), r = HEAD.r, { head, tail } = buildHead(o, [0.5, 0.5, 0.5, 0.5]), up = new THREE.Group();
@@ -1051,4 +1108,4 @@ function portrait(kind, material) {
   return g;
 }
 
-window.TechSparxHumans = { init, portrait, newcomer, personaOf, UPBRINGINGS, ACCENTS };
+window.TechSparxHumans = { init, portrait, newcomer, personaOf, UPBRINGINGS, ACCENTS, crowdFigure, crowdClip, sizeOf: (person) => (PEOPLE[person.kind ?? 'adult'].size ?? 1) * (BUILDS[person.build]?.size ?? 1) };
