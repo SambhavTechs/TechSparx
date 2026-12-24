@@ -61,6 +61,9 @@ While drawing, **right-drag** turns the view.
 - **People with a mind of their own:** each person has Energy, Curiosity, Social and Tinker drives. They walk around walls and furniture, open closed doors and close them behind them, sit down when tired, inspect models and electronics, and chat with each other. Pick one to see their **Mind & Mood** card and choose Free Roam, Tinker, Socialize, Guard or Follow Me; Pause, 1x and 3x set the speed. People you posed or seated stay put, and everyone pauses while a project is shared live.
 - **Quick-Action Pill:** pick a shape and a small bar appears under it: Gizmo (move arrows, rotation arcs, scale handles), Solid/Hole, Group, Material, Edit Shape, Duplicate and Delete. Dragged shapes glide into place and settle with a tiny bounce.
 - **Scapes:** open **Scapes** to put your build in a desert, forest, city or on the Moon. They are open to everyone. **Scan** and **Hands** (computer vision) are in **beta**, so only beta testers can use those for now.
+- **Open world maps:** in **Scapes**, pick **Sparx Bay** (day, sunset or night) or **Highland Lake**. **Walk Here** explores as one of your people, **E** talks to passers-by, and **Drive** takes a car around Sparx Bay. **Detail** goes from Balanced to Maximum; Maximum needs a strong graphics card.
+- **Part Workshop:** in **Parts**, add an editable part or machine, click a face and drag it. Opens STEP, STL, 3MF, OBJ and GLB files, and exports 3MF.
+- **AI Maker:** in **People**, **Make a person with AI** uses Meshy with your own account and credits. The key stays in your browser. You can also open any character saved as a `.glb` file, with no account.
 
 ## Show and share
 

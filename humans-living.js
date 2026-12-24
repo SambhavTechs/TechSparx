@@ -799,7 +799,7 @@ function init(app) {
     $('#crosshair').hidden = false;
     hud.hidden = false;
     const me = personaOf(obj);
-    $('#playName').replaceChildren(Object.assign(document.createElement('b'), { textContent: me.name }), Object.assign(document.createElement('span'), { textContent: `${STATUS[me.status].name} · ${UPBRINGINGS[me.up].name} · ${ACCENTS[me.accent]} accent` }));
+    $('#playName').replaceChildren(Object.assign(document.createElement('b'), { textContent: me.name }), Object.assign(document.createElement('span'), { textContent: `${me.role ? `${me.role} · ` : ''}${STATUS[me.status].name} · ${UPBRINGINGS[me.up].name} · ${ACCENTS[me.accent]} accent` }));
     grab();
     app.toast('W A S D to walk, Shift to run, mouse to look, E to talk. Esc to stop.');
   }

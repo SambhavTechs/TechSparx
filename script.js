@@ -3431,6 +3431,7 @@ initSurfaceGlide(app);        // dragged shapes ease into place
 window.TechSparxHumans?.init(app);        // smooth bodies, upbringings, voices, subtitles and first-person play (humans-living.js)
 initActionPill(app);          // the quick actions under a picked shape
 initCadStudio(app);           // the Part Workshop: editable parts, machines, STEP / STL / 3MF files
+import('./meshy.js').then((m) => m.initMeshy(app)).catch((e) => console.warn('meshy.js did not load', e));   // AI Maker: characters and objects from a description, with your own Meshy account
 initMotion(app);
 initWalk(app);
 initCircuit(app);
