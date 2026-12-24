@@ -91,9 +91,12 @@ export const fuse = (list) => { const flat = list.map((g) => (g.index ? g.toNonI
 // A light copy of a dense shape: points that share a small cell, facing and finish become one. Attributes of the first point win.
 // group(i) may return a whole number below 10000 that keeps different finishes apart.
 export function lighten(g, cell, group = null) {
-  const src = g.index ? g.toNonIndexed() : g, P = src.attributes.position.array, N = src.attributes.normal.array, names = Object.keys(src.attributes), n = P.length / 3, seen = new Map(), first = [], sum = new Float32Array(n * 7), of = new Uint32Array(n), near = (v) => Math.round(v / cell) + 300;
+  const src = g.index ? g.toNonIndexed() : g, P = src.attributes.position.array, N = src.attributes.normal.array, names = Object.keys(src.attributes), n = P.length / 3, seen = new Map(), first = [], sum = new Float32Array(n * 7), of = new Uint32Array(n), cellAt = typeof cell === 'function' ? cell : null;
+  let step = cellAt ? 1 : cell;
+  const near = (v) => Math.round(v / step) + 300;
   for (let i = 0; i < n; i++) {
-    const j = i * 3, x = P[j], y = P[j + 1], z = P[j + 2], a = N[j], b = N[j + 1], c = N[j + 2], key = (((near(x) * 600 + near(y)) * 600 + near(z)) * 27 + (Math.round(a * 1.2) + 1) * 9 + (Math.round(b * 1.2) + 1) * 3 + Math.round(c * 1.2) + 1) * 10000 + (group ? group(i) : 0);    let k = seen.get(key);
+    if (cellAt) step = cellAt(i);
+    const j = i * 3, x = P[j], y = P[j + 1], z = P[j + 2], a = N[j], b = N[j + 1], c = N[j + 2], key = (((near(x) * 600 + near(y)) * 600 + near(z)) * 27 + (Math.round(a * 0.8) + 1) * 9 + (Math.round(b * 0.8) + 1) * 3 + Math.round(c * 0.8) + 1) * 10000 + (group ? group(i) : 0);    let k = seen.get(key);
     if (k === undefined) { k = first.length; seen.set(key, k); first.push(i); }
     const s = k * 7; sum[s] += x; sum[s + 1] += y; sum[s + 2] += z; sum[s + 3] += a; sum[s + 4] += b; sum[s + 5] += c; sum[s + 6]++; of[i] = k;
   }
@@ -241,7 +244,8 @@ let picked = !!LEVELS[localStorage.getItem('techsparxMapDetail')], quality = LEV
 export const mapDetail = { get value() { return quality; }, set(v) { if (LEVELS[v]) { quality = v; picked = true; localStorage.setItem('techsparxMapDetail', v); } } };
 
 export async function buildMap(app, spec, { time, renderer }) {
-  if (!picked && (app.graphics?.level ?? 3) < 3) quality = 'balanced';      // a computer that already asked for lighter graphics
+  const gl = renderer.getContext(), chip = gl.getExtension('WEBGL_debug_renderer_info'), small = /intel|mali|adreno|powervr|swiftshader/i.test(chip ? gl.getParameter(chip.UNMASKED_RENDERER_WEBGL) : '');
+  if (!picked && (small || (app.graphics?.level ?? 3) < 3)) quality = 'balanced';      // built-in graphics start light; the Detail menu goes all the way up
   const place = PLACES[spec.map], mood = MOODS[spec.mood], L = { ...LEVELS[quality], id: quality }, group = new THREE.Group(), sunDir = new THREE.Vector3(...mood.sun).normalize(), sea = place.level ?? SEA;
   group.name = `scape:${spec.id}`;
   const shared = { uTime: time, uNight: { value: mood.night }, uNoise: { value: noiseTexture() } }, updates = [], lods = [];

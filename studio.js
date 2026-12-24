@@ -120,8 +120,13 @@ export function initStudio(app) {
   const dir = new THREE.Vector3(7, 13, 6).normalize();
   let fitted = -1, wait = 0, litFrom = null;
   // On an open world map the shadow follows whoever is looking, in whole shadow pixels so edges never crawl.
+  let shadowBeat = 0;
   const eye = new THREE.Vector3(), turnTo = new THREE.Matrix4(), turnBack = new THREE.Matrix4(), ORIGIN = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   function followShadow(from) {
+    // drawing a whole city into the shadow is costly: once every few frames is enough, and never again for the later screen passes
+    sun.shadow.autoUpdate = false;
+    if (shadowBeat++ % (level > 1 ? 2 : 3)) return;
+    sun.shadow.needsUpdate = true;
     const on = app.openMap, close = app.walking || on.driving, r = close ? (on.driving ? 60 : 38) : THREE.MathUtils.clamp(camera.position.distanceTo(app.controls.target) * 0.95, 30, 170), cam = sun.shadow.camera, pixel = (r * 2) / sun.shadow.mapSize.x;
     eye.copy(on.focus);
     if (close) { camera.getWorldDirection(box.min); eye.addScaledVector(box.min.setY(0).normalize(), r * 0.55); }
@@ -135,6 +140,7 @@ export function initStudio(app) {
   function fitShadow() {
     const from = app.sunDir ?? dir;      // a scape (scapes.js) can move the sun
     if (app.openMap) { followShadow(from); return; }
+    if (!sun.shadow.autoUpdate) { sun.shadow.autoUpdate = true; shadowBeat = 0; }
     if (fitted === app.revision && from === litFrom && wait++ < 60) return;
     wait = 0;
     fitted = app.revision;

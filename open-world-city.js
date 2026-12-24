@@ -284,8 +284,8 @@ export async function buildCity(kit) {
   }
   const post = fuse([cyl(0.08, 0.11, 5.6, 12, 0, 2.8, 0, '#3a3f42'), box(3.6, 0.09, 0.09, -1.75, 5.45, 0, '#3a3f42'), box(0.36, 1.05, 0.26, -3.4, 5.1, 0, '#1d1f21'), ...[0, 1, 2].map((k) => tinted(new THREE.CylinderGeometry(0.13, 0.13, 0.18, 14, 1, true, 0, PI).rotateX(PI / 2).rotateZ(PI / 2).translate(-3.4, 5.42 - k * 0.32, 0.2), '#141516')), box(0.24, 0.5, 0.2, 0, 2.5, 0.12, '#1d1f21')]);
   scatter(posts, post, null, metal, { patch: 152, only: 360 });
-  const lenses = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 12, 8).scale(1, 1, 0.45), new THREE.MeshBasicMaterial({ toneMapped: true }), heads.length * 3), ON = [new THREE.Color(5, 0.25, 0.12), new THREE.Color(5, 2.2, 0.2), new THREE.Color(0.2, 4, 1.4)], OFF = [new THREE.Color(0.09, 0.012, 0.01), new THREE.Color(0.09, 0.05, 0.01), new THREE.Color(0.01, 0.06, 0.025)];
-  heads.forEach((h, i) => { for (let k = 0; k < 3; k++) lenses.setMatrixAt(i * 3 + k, m4.compose(p4.set(h.x + h.fx * 0.13, 5.42 - k * 0.32, h.z + h.fz * 0.13), q4.setFromAxisAngle(Y, Math.atan2(h.fx, h.fz)), one)); });
+  const lenses = new THREE.InstancedMesh(new THREE.CircleGeometry(0.1, 14), new THREE.MeshBasicMaterial({ toneMapped: true }), heads.length * 3), ON = [new THREE.Color(5, 0.25, 0.12), new THREE.Color(5, 2.2, 0.2), new THREE.Color(0.2, 4, 1.4)], OFF = [new THREE.Color(0.09, 0.012, 0.01), new THREE.Color(0.09, 0.05, 0.01), new THREE.Color(0.01, 0.06, 0.025)];
+  heads.forEach((h, i) => { for (let k = 0; k < 3; k++) lenses.setMatrixAt(i * 3 + k, m4.compose(p4.set(h.x + h.fx * 0.24, 5.42 - k * 0.32, h.z + h.fz * 0.24), q4.setFromAxisAngle(Y, Math.atan2(h.fx, h.fz)), one)); });
   const paintLights = () => { let changed = false; heads.forEach((h, i) => { const s = light(h.a, h.b, h.axis); if (h.s === s) return; h.s = s; changed = true; for (let k = 0; k < 3; k++) lenses.setColorAt(i * 3 + k, (k === 0 ? s === 0 : k === 1 ? s === 1 : s === 2) ? ON[k] : OFF[k]); }); if (changed) lenses.instanceColor.needsUpdate = true; };
   paintLights(); lenses.computeBoundingSphere(); add(lenses, { receive: false }); updates.push(paintLights);
 
@@ -330,11 +330,15 @@ export async function buildCity(kit) {
     g.setAttribute('aCoat', new THREE.InstancedBufferAttribute(coat, 3)); g.setAttribute('aSpin', new THREE.InstancedBufferAttribute(new Float32Array(n), 1));
     return new THREE.InstancedMesh(g, carMat, n);
   };
-  const finish = (g) => { const S = g.attributes.aSurf.array, W = g.attributes.aWheel.array, C = g.attributes.color.array; return (i) => S[i * 4 + 2] * 1000 + (W[i * 2 + 1] ? (W[i * 2] > 0 ? 200 : 100) : 0) + Math.round(S[i * 4] * 9) * 10 + Math.round(C[i * 3] * 9); };
-  for (const id of kinds) { const full = carShape(id); carGeo.set(id, [full, lighten(full, 0.1, finish(full))]); for (const g of carGeo.get(id)) g.computeBoundingSphere(); await pause(); }
+  const finish = (g) => { const S = g.attributes.aSurf.array, W = g.attributes.aWheel.array, C = g.attributes.color.array; return (i) => S[i * 4 + 2] * 1000 + (W[i * 2 + 1] ? (W[i * 2] > 0 ? 200 : 100) : 0) + Math.round(S[i * 4] * 3) * 10 + Math.round(C[i * 3] * 3); };
+  const coarse = (g) => { const W = g.attributes.aWheel.array; return (i) => (W[i * 2 + 1] ? 0.12 : 0.17); };       // wheels keep more of their shape
+  for (const id of kinds) { const full = carShape(id); carGeo.set(id, [full, lighten(full, coarse(full), finish(full))]); for (const g of carGeo.get(id)) g.computeBoundingSphere(); await pause(); }
   const coat = (id) => tone.set(id === 'delivery_van' && r() < 0.6 ? '#eceef0' : COATS[Math.floor(r() * COATS.length)]).toArray();
   // moving things keep two meshes, full and light; each frame everyone is drawn in the one that suits their distance
-  const pair = (full, lite) => { const both = [full, lite]; for (const m of both) { m.frustumCulled = false; add(m, { cast: true }); } return { both, clear() { full.count = lite.count = 0; }, next(x, z) { const m = both[Math.hypot(x - focus.x, z - focus.z) < L.fine ? 0 : 1]; return [m, m.count++]; }, done(...names) { for (const m of both) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; for (const k of names) m.geometry.attributes[k].needsUpdate = true; } } }; };
+  // what is behind you, or too far to make out, is not drawn at all
+  const eye = app.camera.position, ahead = new THREE.Vector3();
+  updates.push(() => { app.camera.getWorldDirection(ahead); if (Math.abs(ahead.y) > 0.8) ahead.set(0, 0, 0); else ahead.setY(0).normalize(); });
+  const pair = (full, lite, far) => { const both = [full, lite]; for (const m of both) { m.frustumCulled = false; add(m, { cast: true }); } return { both, clear() { full.count = lite.count = 0; }, next(x, z) { const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz); if (d > far || dx * ahead.x + dz * ahead.z < -9) return null; const m = both[d < L.fine ? 0 : 1]; return [m, m.count++]; }, done(...names) { for (const m of both) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; for (const k of names) m.geometry.attributes[k].needsUpdate = true; } } }; };
   const stands = new Map();                                    // parked cars, in patches
   for (const p of parked) { const id = kinds[Math.floor(r() * kinds.length)], key = `${id}|${Math.floor((p[0] + 38) / 76)}|${Math.floor((p[2] + 32) / 32)}`; if (!stands.has(key)) stands.set(key, []); stands.get(key).push(p); const s = CARS[id], along = Math.abs(Math.cos(p[4])) > 0.5, hx = (along ? s.L : s.W) / 2, hz = (along ? s.W : s.L) / 2; solid({ x0: p[0] - hx, x1: p[0] + hx, z0: p[2] - hz, z1: p[2] + hz, top: 1.4 }); }
   for (const [key, list] of stands) { const id = key.split('|')[0], [near, far] = [false, true].map((lite) => { const m = fleet(id, list.length, lite); list.forEach(([x, y, z, , t], i) => m.setMatrixAt(i, m4.compose(p4.set(x, y, z), q4.setFromAxisAngle(Y, t), one))); m.computeBoundingSphere(); return add(m, { cast: true }); }); far.geometry.setAttribute('aCoat', near.geometry.attributes.aCoat); lods.push({ x: near.boundingSphere.center.x, z: near.boundingSphere.center.z, r: near.boundingSphere.radius, near, far, reach: L.fine, limit: 90 + L.near * 2 }); }
@@ -349,7 +353,7 @@ export async function buildCity(kit) {
     c.slot = runs[k].list.length; runs[k].list.push(c); cars.push(c);
   }
   function place(c) { c.x = nodeX(c.a) - c.dx * c.d - c.dz * LANE; c.z = nodeZ(c.b) - c.dz * c.d + c.dx * LANE; c.hx = c.dx; c.hz = c.dz; }
-  for (const run of runs) { if (!run.list.length) continue; run.pair = pair(fleet(run.id, run.list.length), fleet(run.id, run.list.length, true)); }
+  for (const run of runs) { if (!run.list.length) continue; run.pair = pair(fleet(run.id, run.list.length), fleet(run.id, run.list.length, true), 140 + L.near * 3); }
   const people = [];
   function blocked(c) {                                        // clear road ahead, in metres
     let gap = 60;
@@ -384,7 +388,7 @@ export async function buildCity(kit) {
         } else place(c);
       }
     }
-    for (const run of runs) if (run.pair) { run.pair.clear(); for (const c of run.list) { const [m, k] = run.pair.next(c.x, c.z), A = m.geometry.attributes; m.setMatrixAt(k, m4.compose(p4.set(c.x, LOW, c.z), q4.setFromAxisAngle(Y, Math.atan2(-c.hz, c.hx)), one)); A.aSpin.setX(k, c.spin); A.aCoat.setXYZ(k, ...c.coat); } run.pair.done('aSpin', 'aCoat'); }
+    for (const run of runs) if (run.pair) { run.pair.clear(); for (const c of run.list) { const spot = run.pair.next(c.x, c.z); if (!spot) continue; const [m, k] = spot, A = m.geometry.attributes; m.setMatrixAt(k, m4.compose(p4.set(c.x, LOW, c.z), q4.setFromAxisAngle(Y, Math.atan2(-c.hz, c.hx)), one)); A.aSpin.setX(k, c.spin); A.aCoat.setXYZ(k, ...c.coat); } run.pair.done('aSpin', 'aCoat'); }
   });
 
   /* ---- people */
@@ -401,9 +405,9 @@ export async function buildCity(kit) {
     skinMat.userData.extraTextures = [tex];
     const per = Math.ceil(L.people / L.looks), looks = [];
     for (let k = 0; k < L.looks; k++) {
-      const person = H.newcomer(k % 6 === 5 ? 'child' : 'adult'), full = H.crowdFigure(person), C = full.attributes.color.array, lite = lighten(full, 0.03, (i) => Math.round(C[i * 3] * 9) * 10 + Math.round(C[i * 3 + 2] * 9));
+      const person = H.newcomer(k % 6 === 5 ? 'child' : 'adult'), full = H.crowdFigure(person), C = full.attributes.color.array, lite = lighten(full, 0.045, (i) => Math.round(C[i * 3] * 5) * 10 + Math.round(C[i * 3 + 2] * 5));
       const [a, b] = [full, lite].map((g) => { g.setAttribute('aGait', new THREE.InstancedBufferAttribute(new Float32Array(per * 2), 2)); const m = new THREE.InstancedMesh(g, skinMat, per); m.customDepthMaterial = depthMat; return m; });
-      looks.push({ pair: pair(a, b), person, size: H.sizeOf(person) });
+      looks.push({ pair: pair(a, b, 70 + L.near), person, size: H.sizeOf(person) });
       await pause();
     }
     const corner = (p) => [p.i * PX + p.cx * (BX - 2) + p.side * 0.8 * p.cx, p.j * PZ + p.cz * (BZ - 2) + p.side * 0.8 * p.cz];
@@ -449,8 +453,10 @@ export async function buildCity(kit) {
         const mx = p.x - px, mz = p.z - pz, moved = Math.hypot(mx, mz), v = moved / Math.max(dt, 1e-4), unit = p.look.size;
         p.phase += moved / (clip.stride * unit); p.w = lerp(p.w, v > 0.15 ? 1 : 0, 1 - Math.exp(-7 * dt));
         const want = p.talk > 0 && you ? Math.atan2(you.x - p.x, you.z - p.z) : v > 0.15 ? Math.atan2(mx, mz) : p.yaw; p.yaw += Math.atan2(Math.sin(want - p.yaw), Math.cos(want - p.yaw)) * (1 - Math.exp(-6 * dt));
-        const [mesh, slot] = p.look.pair.next(p.x, p.z), y = groundAt(p.x, p.z);
+        const y = groundAt(p.x, p.z), spot = p.look.pair.next(p.x, p.z);
         p.y = lerp(p.y ?? y, y, 1 - Math.exp(-14 * dt));
+        if (!spot) continue;
+        const [mesh, slot] = spot;
         mesh.setMatrixAt(slot, m4.compose(p4.set(p.x, p.y, p.z), q4.setFromAxisAngle(eul, p.yaw), sc.setScalar(unit))); mesh.geometry.attributes.aGait.setXY(slot, p.phase, p.w);
       }
       for (const l of looks) l.pair.done('aGait');
