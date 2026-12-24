@@ -340,7 +340,7 @@ function makeMaterial() {
       float microRough = microX.z * microBlend.x + microY.z * microBlend.y + microZ.z * microBlend.z;
       roughnessFactor = clamp(roughnessFactor + (microRough - 0.5) * uMicroSet.z, 0.04, 1.0);
       if (dLayer > -0.5) {
-        float base = dLayer < 0.5 ? 0.88 : dLayer < 1.5 ? 0.58 : dLayer < 2.5 ? 0.45 : dLayer < 3.5 ? 0.42 : 0.55;
+        float base = dLayer < 0.5 ? 0.88 : dLayer < 1.5 ? 0.54 : dLayer < 2.5 ? 0.45 : dLayer < 3.5 ? 0.42 : 0.55;
         roughnessFactor = clamp(base + (dTex.b - 0.5) * 0.3 + dDust * 0.35, 0.3, 1.0);
       }
       if (dEye > 0.5) roughnessFactor = 0.1;`)
@@ -362,7 +362,7 @@ function makeMaterial() {
       #ifdef USE_SHEEN
       // Soft light skimming over cloth fibres, a warm glow on skin, a sheen along hair.
       if (dLayer > -0.5 && dLayer < 0.5) { material.sheenColor = mix(diffuseColor.rgb, vec3(1.0), 0.45) * 0.85; material.sheenRoughness = 0.65; }
-      else if (dLayer > 0.5 && dLayer < 1.5) { material.sheenColor = vec3(1.0, 0.34, 0.22) * 0.32; material.sheenRoughness = 0.5; }
+      else if (dLayer > 0.5 && dLayer < 1.5) { material.sheenColor = mix(diffuseColor.rgb, vec3(1.0, 0.72, 0.6), 0.35) * 0.4; material.sheenRoughness = 0.5; }
       else if (dLayer > 2.5 && dLayer < 3.5) { material.sheenColor = diffuseColor.rgb * 0.8 + 0.04; material.sheenRoughness = 0.35; }
       else material.sheenColor = vec3(0.0);
       #endif
@@ -383,11 +383,11 @@ function makeMaterial() {
           float wrap = max(0.0, (ndl + 0.5) / 1.5) - max(0.0, ndl);
           float rim = pow(1.0 - max(dot(normal, geometryViewDir), 0.0), 3.0);
           float behind = pow(clamp(dot(geometryViewDir, -L), 0.0, 1.0), 5.0) * rim;
-          scatter += directionalLights[i].color * (wrap * vec3(0.9, 0.3, 0.18) + behind * vec3(1.0, 0.22, 0.1) * 0.6);
+          scatter += directionalLights[i].color * (wrap * vec3(0.62, 0.36, 0.28) + behind * vec3(1.0, 0.36, 0.22) * 0.45);
         }
         reflectedLight.directDiffuse += scatter * diffuseColor.rgb * 0.85;
         // a touch of blood-warm light in the shade, so skin never looks grey
-        reflectedLight.indirectDiffuse *= vec3(1.06, 0.97, 0.94);
+        reflectedLight.indirectDiffuse *= vec3(1.03, 0.99, 0.97);
       }
       #endif`);
     shader.vertexShader = `
@@ -396,8 +396,13 @@ function makeMaterial() {
       varying vec3 vMicroPos; varying vec3 vMicroNormal; varying vec3 vMicroX; varying vec3 vMicroY; varying vec3 vMicroZ;
     ${shader.vertexShader}`.replace('#include <project_vertex>', `#include <project_vertex>
       vec3 microScale = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
+      #ifdef USE_SKINNING
+      vMicroPos = position * microScale;                 // cloth and skin detail stays put on a bending limb
+      vMicroNormal = normal;
+      #else
       vMicroPos = transformed * microScale;
       vMicroNormal = objectNormal;
+      #endif
       vMicroX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0));
       vMicroY = normalize(normalMatrix * vec3(0.0, 1.0, 0.0));
       vMicroZ = normalize(normalMatrix * vec3(0.0, 0.0, 1.0));`).replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -1075,6 +1080,7 @@ async function addModelFromUrl(url, name, credit = '') {
   $('#busyText').textContent = 'Loading model';
   $('#busy').hidden = false;
   try {
+    if (window.TechSparxLiving?.match(url)) { app.living.spawn(url, name); return; }        // houses, cabins, shops and towers you can walk into (world-living-studio.js)
     const city = window.TechSparxArchitecture?.libraryBuilding(url);        // city buildings A to H are rebuilt in code (architecture-ultra.js)
     if (city) { spawn(city.geometry, name, { credit, archBuilding: city.spec }); return; }
     const gltf = await loadModel(url);
@@ -1116,7 +1122,7 @@ function thumbnail(object) {
 
 // Library previews are drawn fresh each visit from the live model, never stored. The version key below is the one place to
 // bump when the models change: any older stored preview (techsparx_thumb_*) is cleared so no card shows a stale picture.
-const THUMB_VERSION = "techsparx_thumb_v3";
+const THUMB_VERSION = "techsparx_thumb_v15";
 try {
   for (const store of [localStorage, sessionStorage]) for (const key of Object.keys(store)) if (key.startsWith("techsparx_thumb") && key !== THUMB_VERSION) store.removeItem(key);
   localStorage.setItem(THUMB_VERSION, "1");
@@ -1132,7 +1138,7 @@ async function runThumbQueue() {
     const { img, url } = thumbQueue.shift();
     if (!img.isConnected) continue;
     thumbWorkers++;
-    const city = window.TechSparxArchitecture?.libraryScene(url);          // the real brick-and-glass building, not the cartoon box
+    const city = window.TechSparxLiving?.libraryScene(url) ?? window.TechSparxArchitecture?.libraryScene(url);          // the real brick-and-glass building, not the cartoon box
     (city ? Promise.resolve({ scene: city }) : loadModel(url))
       .then((gltf) => { const shot = city ?? gltf.scene.clone(); if (!city) window.TechSparxModels?.prepareThumb(shot, url); img.src = thumbnail(shot); city?.userData.dispose(); img.classList.add('ready'); })
       .catch(() => img.classList.add('failed'))
@@ -1219,13 +1225,13 @@ function buildLibrary() {
   $('#electronicsSection').hidden = true;
   const peopleGrid = section('people', 'People');
   for (const [kind, spec] of Object.entries(PEOPLE)) {
-    const geometry = makePerson({ kind }, true);
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
-    const image = thumbnail(new THREE.Mesh(geometry, material));
-    geometry.dispose();
+    const figure = window.TechSparxHumans?.portrait(kind, material) ?? new THREE.Mesh(makePerson({ kind }, true), material);
+    const image = thumbnail(figure);
+    figure.traverse((o) => o.geometry?.dispose());
     material.dispose();
     peopleGrid.append(libraryButton({ name: spec.name, image, tip: spec.tip },
-      () => working('Adding', () => spawn(makePerson({ kind }), spec.name, { person: defaultPerson(kind) }))));
+      () => working('Adding', () => { const person = window.TechSparxHumans?.newcomer(kind) ?? defaultPerson(kind); spawn(makePerson(person), spec.name, { person }); })));
   }
   $('#peopleSection').hidden = true;
   section('local', 'Class Models');
@@ -1270,6 +1276,7 @@ async function loadCatalog() {
     // about 150 distinct built-in procedural models (library-expanded.js), added after the downloadable packs
     let packs = data.packs;
     try { packs = [...packs, ...(await import('./library-expanded.js?v=thumbs3')).packs]; } catch (error) { console.warn('Could not load library-expanded.js', error); }
+    packs = [...(window.TechSparxLiving?.packs ?? []), ...packs];             // walk-in buildings first
     packs.forEach((pack, index) => {
       catalog.packs.push(pack.label);
       for (const file of pack.files) {
@@ -3351,7 +3358,7 @@ Object.assign(app, {
   place, dropDown, attach, followSupport, keepAboveFloor, worldBox, setRotation, reshape, replaceGeometry, setDimension,
   currentSize, surfaceNormal, axisPair, aim, pick, working, toast, updateToolUI, refreshInspector,
   startWindow, finishWindow, fitPane, freeGaps, gapInWorld, newestFreeGap, saveFile, sceneThumbnail, press, moveAt,
-  cut, applyCut, sizedGeometry, thicknessAt, undo, redo, rollback, lastPointer,
+  makeMaterial, cut, applyCut, sizedGeometry, thicknessAt, undo, redo, rollback, lastPointer,
   dropUndo: () => { history.pop(); updateHistoryButtons(); },
   // Live sharing: start a fresh Undo trail, and keep old steps in line with other people's edits.
   resetHistory: () => { forget(history.splice(0)); forget(future.splice(0)); updateHistoryButtons(); },
@@ -3397,6 +3404,7 @@ initBuild(app);
 initHouse(app);
 initLook(app);
 initStudio(app);
+window.TechSparxEngine?.init(app);          // crevice shade, reflections, sun shafts, lens and the physics thread (engine-peak-glsl.js)
 initSit(app);                 // after the studio: it wraps how a frame is drawn
 app.filterLibrary = filterLibrary;
 initScapes(app);
@@ -3404,6 +3412,7 @@ initExportPro(app);
 initGraphicsUltra(app);       // contact shadows, lighting, depth of field, materials
 window.TechSparxStudioDepth?.init(app);     // drill-down dimming and spring settle (studio-depth.js)
 window.TechSparxArchitecture?.init(app);   // hard-surface buildings (architecture-ultra.js, after shaders-aaa.js)
+window.TechSparxLiving?.init(app);         // walk-in buildings and the material drawer (world-living-studio.js)
 window.TechSparxModels?.init(app);         // studio surfaces for library models (aaa-models-upgrade.js)
 import('./lens.js').then((m) => m.initLens(app)).catch((e) => console.warn('lens.js did not load', e));   // f-stop camera, hover focus, haze, vignette and grain, Snap Grid
 import('./drilldown.js').then((m) => m.initDrillDown(app)).catch((e) => console.warn('drilldown.js did not load', e));   // double-click a group to open it; Origin commands
@@ -3414,6 +3423,7 @@ initMeshEdit(app);
 initHumansPro(app);           // after sit.js: faces, moods, gaze and hair on the live figures
 initNpcAI(app);               // people who roam, sit, tinker and chat on their own
 initSurfaceGlide(app);        // dragged shapes ease into place
+window.TechSparxHumans?.init(app);        // smooth bodies, upbringings, voices, subtitles and first-person play (humans-living.js)
 initActionPill(app);          // the quick actions under a picked shape
 initMotion(app);
 initWalk(app);

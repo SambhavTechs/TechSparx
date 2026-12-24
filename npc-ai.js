@@ -47,7 +47,8 @@ const GESTURES = {
 export function initNpcAI(app) {
   const { $, state, world, camera, controls } = app;
   const isPerson = (o) => !!o?.userData.person;
-  let speed = [0, 1, 3].includes(+localStorage.getItem('techsparxSimSpeed')) ? +localStorage.getItem('techsparxSimSpeed') : 1;
+  const savedSpeed = localStorage.getItem('techsparxSimSpeed');
+  let speed = savedSpeed !== null && [0, 1, 3].includes(+savedSpeed) ? +savedSpeed : 1;
   const brains = new Map();
 
   /* ------------------------------------------------------------ the nav grid */
@@ -85,6 +86,16 @@ export function initNpcAI(app) {
       if (obj.userData.fixture?.type === 'door') { doors.push([obj, wb]); continue; }
       if (wb.max.y < level + 0.15 || wb.min.y > level + 1.6) continue;      // under foot, or overhead
       const s = obj.scale;
+      const solids = app.living?.solidsOf(obj);
+      if (solids) {                                                       // a building: only its walls and furniture block, not its whole outline
+        for (const b of solids) {
+          const sb = new THREE.Box3(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Vector3(b[3], b[4], b[5])).applyMatrix4(obj.matrixWorld);
+          if (sb.max.y < level + 0.15 || sb.min.y > level + 1.6) continue;
+          const ax = 0.22 / Math.abs(s.x || 1), az = 0.22 / Math.abs(s.z || 1);
+          rasterize(obj, sb, (i, j, l) => { if (l.x > b[0] - ax && l.x < b[3] + ax && l.z > b[2] - az && l.z < b[5] + az) blocked[i * N + j] = 1; });
+        }
+        continue;
+      }
       const mx = 0.22 / Math.abs(s.x || 1), my = 0.22 / Math.abs(s.y || 1), mz = 0.22 / Math.abs(s.z || 1);
       rasterize(obj, wb, (i, j, l, box) => {
         if (l.x > box.min.x - mx && l.x < box.max.x + mx && l.y > box.min.y - my && l.y < box.max.y + my && l.z > box.min.z - mz && l.z < box.max.z + mz) blocked[i * N + j] = 1;
@@ -230,6 +241,7 @@ export function initNpcAI(app) {
   // Who can act on their own right now, and why not if they cannot.
   function blockedReason(obj) {
     const p = obj.userData.person;
+    if (app.possessed === obj) return 'You are playing as them.';
     if (obj.userData.hole) return 'A hole shape does not move.';
     if (p.rig && !p.seat) return 'Posed by hand, so they hold still.';
     if ((p.pose ?? 'stand') !== 'stand' && !p.seat) return 'Holding the pose you gave them. Choose Standing to set them free.';
@@ -332,7 +344,7 @@ export function initNpcAI(app) {
         }
       }
     }
-    const things = others(obj).filter((o) => !o.userData.fixture && o.userData.kind !== 'wall' && o.userData.kind !== 'panel' && app.currentSize(o).y < 2.5 * h);
+    const things = others(obj).filter((o) => !o.userData.fixture && !(o.userData.living && o.userData.living.role !== 'furniture') && !o.userData.archBuilding && o.userData.kind !== 'wall' && o.userData.kind !== 'panel' && app.currentSize(o).y < 2.5 * h);
     const gadgets = things.filter((o) => o.userData.part || GADGETS.test(o.userData.name ?? ''));
     const pickNear = (list) => list.sort(() => Math.random() - 0.5).slice(0, 4).sort((x, y) => x.position.distanceTo(obj.position) - y.position.distanceTo(obj.position))[0];
     for (const [want, list, mood, label] of [
@@ -373,7 +385,7 @@ export function initNpcAI(app) {
     const want = Math.atan2(dx, dz);
     let yaw = yawOf(obj), diff = want - yaw;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    yaw += clamp(diff, -rate * dt, rate * dt);
+    yaw += clamp(diff * (1 - Math.exp(-7 * dt)), -rate * dt, rate * dt);      // quick at first, then settling
     app.setRotation(obj, new THREE.Quaternion().setFromAxisAngle(UP, yaw));
     return Math.abs(diff) < 0.08;
   }
@@ -411,7 +423,11 @@ export function initNpcAI(app) {
       const target = t.path[0];
       const flat = target.clone().setY(obj.position.y);
       const dist = flat.distanceTo(obj.position);
-      const pace = (t.then === 'follow' ? 1.05 : 0.72) * h;
+      // slow down to turn, and to stop
+      const off = Math.atan2(flat.x - obj.position.x, flat.z - obj.position.z) - yawOf(obj), away2 = Math.abs(Math.atan2(Math.sin(off), Math.cos(off)));
+      const full = (t.then === 'follow' ? 1.05 : 0.72) * h * clamp(1.15 - away2 / 1.5, 0.12, 1) * (t.path.length === 1 ? clamp(dist / (0.35 * h), 0.3, 1) : 1);
+      t.pace = (t.pace ?? 0) + (full - (t.pace ?? 0)) * (1 - Math.exp(-5 * dt));
+      const pace = t.pace;
       if (dist < 0.08 * h) {
         t.path.shift();
         if (!t.path.length) return arrive(obj, b, t.then);
@@ -432,6 +448,9 @@ export function initNpcAI(app) {
       if (free(g, ...cellOf(stepTo.x, stepTo.z)) || !free(g, ...cellOf(obj.position.x, obj.position.z))) {
         obj.position.x = stepTo.x;
         obj.position.z = stepTo.z;
+        const at = levelOf(obj), under = app.living?.groundAt(stepTo.x, stepTo.z, at + 0.02, 0.3) ?? 0;     // up a front step, along a house floor
+        if (under > 0 || b.indoors) obj.position.y += clamp(under - at, -0.5, 0.3) * (1 - Math.exp(-14 * dt));
+        b.indoors = under > 0 || (b.indoors && Math.abs(under - at) > 0.004);
         obj.updateMatrixWorld();
         t.stuck = 0;
       } else if ((t.stuck += dt) > 1.2) {
@@ -463,7 +482,7 @@ export function initNpcAI(app) {
       face(p, obj.position, dt);
       t.time -= dt;
       t.turn -= dt;
-      if (t.turn <= 0) { t.speaker = t.speaker === obj ? p : obj; t.turn = rand(1.8, 3.2); }
+      if (t.turn <= 0) { t.speaker = t.speaker === obj ? p : obj; t.turn = rand(2.6, 4.2); app.livingHumans?.chat(t.speaker); }
       for (const [who, other] of [[obj, p], [p, obj]]) {
         const talking = t.speaker === who;
         app.humans?.setTalking(who, talking);
@@ -540,7 +559,8 @@ export function initNpcAI(app) {
       const p = then.partner;
       const pb = brains.get(p);
       if (!world.children.includes(p) || pb?.task?.type !== 'await' || pb.task.partner !== obj) { b.wait = 1; return; }
-      b.task = { type: 'talk', partner: p, time: rand(8, 13), turn: rand(1.5, 2.5), speaker: obj };
+      b.task = { type: 'talk', partner: p, time: rand(10, 16), turn: rand(2.6, 4), speaker: obj };
+      app.livingHumans?.chat(obj);
       pb.task = { type: 'talking', partner: obj };
       b.thought = `Chatting with ${p.userData.name}`;
       pb.thought = `Chatting with ${obj.userData.name}`;
@@ -636,5 +656,17 @@ export function initNpcAI(app) {
     { name: 'People: simulation at normal speed (1x)', run: () => setSpeed(1) },
     { name: 'People: simulation at triple speed (3x)', run: () => setSpeed(3) },
   );
-  app.npc = { brains, setSpeed, speed: () => speed, MODES };
+  app.npc = {
+    brains, setSpeed, speed: () => speed, MODES, gridAt, findPath,
+    // Someone has their attention for a moment: stop, turn to them and listen.
+    hold(obj, { seconds, face: point, look }) {
+      if (blockedReason(obj)) { app.humans?.setLook(obj, look); setTimeout(() => app.humans?.setLook(obj, null), seconds * 1000); return; }
+      const b = brainOf(obj);
+      if (b.task) endTask(obj, b);
+      b.task = { type: 'pose', key: 'listen', time: seconds, face: point.clone(), look: look.clone() };
+      b.thought = 'Talking with you';
+    },
+    stop(obj) { const b = brainOf(obj); if (b.task) endTask(obj, b); b.satByAI = false; if (obj.userData.mind) obj.userData.mind = { ...obj.userData.mind, resting: false }; },
+    settle(obj) { const b = brains.get(obj); if (b) { b.home.copy(obj.position); b.wait = 3; b.indoors = (app.living?.groundAt(obj.position.x, obj.position.z, levelOf(obj) + 0.05) ?? 0) > 0; } },
+  };
 }

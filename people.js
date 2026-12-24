@@ -47,10 +47,11 @@ export const POSES = {
   },
 };
 
-export const HAIR = { short: 'Short', buzz: 'Buzz cut', long: 'Long', bun: 'Bun', ponytail: 'Ponytail', curly: 'Curly', afro: 'Big curls', none: 'None' };
-export const OUTFITS = { tee: 'T-shirt', hoodie: 'Hoodie', jacket: 'Jacket', labcoat: 'Lab coat' };
+export const HAIR = { locs: 'Locs', bob: 'Bob', short: 'Short', buzz: 'Buzz cut', long: 'Long', bun: 'Bun', ponytail: 'Ponytail', curly: 'Curly', afro: 'Big curls', none: 'None' };
+export const OUTFITS = { tee: 'T-shirt', hoodie: 'Hoodie', jacket: 'Jacket', suit: 'Suit and tie', labcoat: 'Lab coat' };
 export const LEGS = { jeans: 'Jeans', cargo: 'Cargo pants', shorts: 'Shorts' };
-export const SKINS = ['#ffe0cc', '#ffdbc4', '#f1c27d', '#d9a066', '#c68642', '#b07442', '#8d5524', '#5c3a21'];
+export const SKIN_NAMES = { '#3b2219': 'Deep ebony', '#5f3424': 'Warm mahogany', '#8a5533': 'Rich bronze', '#b98a5a': 'Golden olive', '#cf9f74': 'Medium tan', '#f0c8aa': 'Fair peach' };
+export const SKINS = Object.keys(SKIN_NAMES);
 
 // Body types change the girth of each part and the overall height. The joints stay where
 // they are, so poses, sitting and joint handles work the same on every body.
@@ -199,7 +200,7 @@ export function personParts(options, straight = false) {
   const lower = [], upper = [], headParts = [], hair = [], loose = [];
   const hip = BODY.hip;
   const { center: head, hs } = faceLayout(o);
-  const outer = outfit === 'jacket' || outfit === 'labcoat';
+  const outer = ['jacket', 'labcoat', 'suit'].includes(outfit);
   const sleeve = outer ? o.outer : o.shirt;
   const depth = 0.62 * B.depth;
 
@@ -213,7 +214,7 @@ export function personParts(options, straight = false) {
   if (outer) {
     upper.push(shell(rows, depth, o.outer, 1.07));
     // the open front, showing what is underneath (a tie on a lab coat)
-    upper.push(standardize(box(0.075 * B.chest, 0.4, 0.024, 0, 1.17, front(1.17, 1.07) + 0.004), outfit === 'labcoat' && o.shirt === o.outer ? TIE : o.shirt));
+    upper.push(standardize(box(0.075 * B.chest, 0.4, 0.024, 0, 1.17, front(1.17, 1.07) + 0.004), outfit === 'suit' || (outfit === 'labcoat' && o.shirt === o.outer) ? TIE : o.shirt));
     upper.push(standardize(new THREE.TorusGeometry(0.068, 0.02, 8, 20).rotateX(Math.PI / 2).scale(1, 1, 0.8).translate(0, 1.415, -0.005), o.outer));
   }
   if (outfit === 'hoodie') {
@@ -308,7 +309,7 @@ export function personParts(options, straight = false) {
   }
   if (outfit === 'labcoat' && !sitting) loose.push(tube(0.185 * B.hip, 0.25 * B.hip, 0.34, V(0, 0.76, 0), o.outer, 0.68 * B.depth));
   // an open jacket flares a little at the hem, and swings when they move
-  if (outfit === 'jacket') loose.push(tube(widthAt(rows, 0.97) * 1.1, 0.148 * B.waist * 1.17, 0.09, V(0, 0.93, 0), o.outer, depth * 1.1));
+  if (outfit === 'jacket' || outfit === 'suit') loose.push(tube(widthAt(rows, 0.97) * 1.1, 0.148 * B.waist * 1.17, 0.09, V(0, 0.93, 0), o.outer, depth * 1.1));
 
   if (!straight) {
     const hq = headTurn(rig), sq = spineTurn(rig);
@@ -387,8 +388,8 @@ export function initPeople(app) {
     swatch.className = 'swatch';
     swatch.style.background = hex;
     swatch.dataset.skin = hex;
-    swatch.dataset.tip = 'Changes the skin tone.';
-    swatch.setAttribute('aria-label', `Skin tone ${hex}`);
+    swatch.dataset.tip = `${SKIN_NAMES[hex]}: changes the skin tone.`;
+    swatch.setAttribute('aria-label', `Skin tone: ${SKIN_NAMES[hex]}`);
     swatch.addEventListener('click', () => change('skin', hex));
     $('#skins').append(swatch);
   }
@@ -413,7 +414,7 @@ export function initPeople(app) {
     $('#shirtColor').value = person.shirt;
     $('#pantsColor').value = person.pants;
     $('#outerColor').value = person.outer ?? '#2b2d42';
-    $('#outerRow').hidden = !['jacket', 'labcoat'].includes(person.outfit);
+    $('#outerRow').hidden = !['jacket', 'labcoat', 'suit'].includes(person.outfit);
     for (const s of $('#skins').children) s.classList.toggle('chosen', s.dataset.skin === person.skin);
   });
 }

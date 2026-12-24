@@ -81,6 +81,7 @@ export function initLens(app) {
 
   const sky = new THREE.Color(0x3a4666);
   const fog = new THREE.FogExp2(sky.clone(), 0.011);
+  const thickness = fog.density;
   const dirOfSun = () => app.sunDir ?? new THREE.Vector3().subVectors(sun.position, sun.target.position).normalize();
 
   // low ground mist: a wide ring that is thick at the floor and gone a little higher
@@ -90,7 +91,7 @@ export function initLens(app) {
       side: THREE.BackSide, transparent: true, depthWrite: false, fog: false,
       uniforms: { uColor: { value: sky.clone() }, uAmount: { value: 0.5 } },
       vertexShader: 'varying float vY; void main() { vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform vec3 uColor; uniform float uAmount; varying float vY; void main() { gl_FragColor = vec4(uColor, uAmount * pow(1.0 - vY, 2.2)); }',
+      fragmentShader: 'uniform vec3 uColor; uniform float uAmount; varying float vY; void main() { gl_FragColor = vec4(uColor, uAmount * pow(clamp(1.0 - vY, 0.0, 1.0), 2.2)); }',
     }),
   );
   mist.position.y = 3.5;
@@ -134,7 +135,10 @@ export function initLens(app) {
 
   function atmosphere(time) {
     const on = prefs.atmosphere && !flat() && !app.scape?.active;
-    scene.fog = on && !app.scape?.active ? fog : (scene.fog === fog ? null : scene.fog);
+    // Walking inside: clear air, but the fog itself stays. Taking it away would rebuild every material and freeze the view for seconds.
+    const clearAir = prefs.atmosphere && app.walking && !app.blueprint?.on && !app.scape?.active;
+    fog.density = clearAir ? 0 : thickness;
+    scene.fog = on || clearAir ? fog : (scene.fog === fog ? null : scene.fog);
     mist.visible = on;
     shafts.visible = on && level() >= 2;
     if (!on) return;

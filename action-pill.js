@@ -18,6 +18,8 @@ const ICON = {
   material: '<circle cx="12" cy="12" r="8"/><path d="M8 9a5 5 0 0 1 5-3"/>',
   edit: '<path d="M5 19l4-1 9-9-3-3-9 9-1 4zM14 6l3 3"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  play: '<circle cx="12" cy="7" r="3.2"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0M10 13.5v5l4-2.5z"/>',
+  change: '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="17" r="2"/>',
   remove: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
 };
 
@@ -31,6 +33,8 @@ export function initActionPill(app) {
   pill.hidden = true;
   const button = (id, label, tip) => `<button type="button" data-act="${id}" data-tip="${tip}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[id]}</svg><span>${label}</span></button>`;
   pill.innerHTML = [
+    button('play', 'Play as Character', 'Step into their shoes: first person, W A S D to walk, E to talk, Esc to stop. Key: P'),
+    button('change', 'Change', 'Opens the Change / Material drawer: brick, plaster, oak, marble, bouclé, titanium, paint and glass.'),
     button('gizmo', 'Gizmo', 'On-object handles: move arrows, then rotation arcs, then scale handles, then off.'),
     button('hole', 'Hole', 'Switches between Solid and Hole. Key: H'),
     button('group', 'Group', 'Joins the picked shapes into one. Pick more with Shift+click. Keys: Ctrl+G'),
@@ -42,6 +46,8 @@ export function initActionPill(app) {
   ($('#stage') ?? document.body).append(pill);
 
   const act = {
+    play() { app.possess?.(state.selected); },
+    change() { if (state.selected) app.living?.openDrawer(state.selected); },
     gizmo() {
       const next = GIZMO[(GIZMO.indexOf(app.gizmoMode()) + 1) % GIZMO.length];
       app.setGizmoMode(next);
@@ -93,6 +99,8 @@ export function initActionPill(app) {
     pill.querySelector('[data-act="group"]').classList.toggle('dim', !state.extra.size);
     pill.querySelector('[data-act="material"]').hidden = !!obj.userData.person;
     pill.querySelector('[data-act="edit"]').hidden = !!obj.userData.person;
+    pill.querySelector('[data-act="play"]').hidden = !obj.userData.person || !app.possess || !!obj.userData.hole || state.extra.size > 0;
+    pill.querySelector('[data-act="change"]').hidden = !!obj.userData.person || !app.living || !!obj.userData.hole || !!obj.userData.part;
   }
   app.refreshHooks.push(refresh);
 

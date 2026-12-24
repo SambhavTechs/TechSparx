@@ -36,6 +36,8 @@ export function initHumansPro(app) {
   const physical = (o) => new THREE.MeshPhysicalMaterial({ metalness: 0, ...o });
   const shared = {
     sclera: physical({ color: SCLERA, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.05 }),
+    white: physical({ color: 0xcfc6bc, roughness: 0.5, envMapIntensity: 0.7 }),
+    wet: physical({ color: 0x000000, roughness: 0.02, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, envMapIntensity: 0.9 }),   // only its reflections show
     pupil: new THREE.MeshBasicMaterial({ color: 0x050507 }),
     cornea: physical({ color: 0xffffff, roughness: 0, clearcoat: 1, clearcoatRoughness: 0, transparent: true, opacity: 0.16, depthWrite: false }),
     catch: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
@@ -51,10 +53,39 @@ export function initHumansPro(app) {
         mood: null, look: null, talking: false, idleMood: 'happy', idleUntil: 0,
         cur: { ...MOODS.happy }, blink: 0, nextBlink: 1 + Math.random() * 3, gaze: new THREE.Quaternion(), gazeW: 0,
         hair: { ax: 0, az: 0, vx: 0, vz: 0 }, loose: { ax: 0, az: 0, vx: 0, vz: 0 }, lastPos: null, lastVel: new THREE.Vector3(), lastYaw: null,
-        react: null, sacc: { x: 0, y: 0, next: 0 }, bubble: null, wasTalking: false,
+        react: null, sacc: { x: 0, y: 0, next: 0 },
       });
     }
     return minds.get(obj);
+  }
+
+  // Lips as one soft loop that opens, smiles and rounds: 0 to 1 along the mouth, upper lip then lower.
+  function makeLips(hs) {
+    const N = 18, M = 8, geo = new THREE.BufferGeometry(), at = new Float32Array((N + 1) * M * 2 * 3), idx = [];
+    geo.setAttribute('position', new THREE.BufferAttribute(at, 3).setUsage(THREE.DynamicDrawUsage));
+    for (let l = 0; l < 2; l++) for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
+      const o = l * (N + 1) * M, a = o + i * M + j, b = o + i * M + (j + 1) % M;
+      idx.push(a, a + M, b, b, a + M, b + M);
+    }
+    geo.setIndex(idx);
+    let last = '';
+    return { geo, set(smile, open, round) {
+      const key = `${smile.toFixed(2)}|${open.toFixed(2)}|${round.toFixed(2)}`;
+      if (key === last) return;
+      last = key;
+      const w = 0.2 * (1 + 0.14 * Math.max(smile, 0) - 0.34 * round);
+      for (let l = 0; l < 2; l++) for (let i = 0; i <= N; i++) {
+        const u = (i / N) * 2 - 1, arch = Math.sqrt(Math.max(0, 1 - u * u)), x = u * w, up = l ? -1 : 1;
+        const thick = (l ? 0.036 : 0.029) * (0.16 + 0.84 * arch ** 0.8) * (l ? 1 : 1 - 0.22 * Math.exp(-u * u * 40));
+        const y = -0.4 + smile * 0.05 * (u * u - 0.35) + up * (open * 0.085 * arch + thick * 0.82), z = 0.914 - x * x * 1.2 + (l ? -0.004 : 0.004);
+        for (let j = 0; j < M; j++) {
+          const a = (j / M) * Math.PI * 2, k = (l * (N + 1) * M + i * M + j) * 3;
+          at[k] = x * hs; at[k + 1] = (y + Math.sin(a) * thick) * hs; at[k + 2] = (z + Math.cos(a) * thick * 0.75) * hs;
+        }
+      }
+      geo.attributes.position.needsUpdate = true;
+      geo.computeVertexNormals();
+    } };
   }
 
   function buildFace(actor, person, obj) {
@@ -62,8 +93,10 @@ export function initHumansPro(app) {
     if (old) {
       actor.head.remove(old.group);
       old.own.forEach((m) => m.dispose());
+      old.lips?.geo.dispose();
     }
-    const { center, hs } = faceLayout(person);
+    const live = app.livingBody?.face;                 // a sculpted face (humans-living.js) has its own eye sockets and lips
+    const { center, hs } = live ?? faceLayout(person), eyeAt = live ? [live.eyeX, live.eyeY, live.eyeZ] : [0.34, 0.06, 0.8], es = live ? live.eye / 0.13 : 1;
     const group = new THREE.Group();
     group.position.copy(center).sub(BODY.neck);       // the head group's origin is the neck
     actor.head.add(group);
@@ -84,27 +117,34 @@ export function initHumansPro(app) {
     const eyes = [], lids = [], brows = [];
     for (const side of [-1, 1]) {
       const socket = new THREE.Group();
-      socket.position.set(side * hs * 0.34, hs * 0.06, hs * 0.8);
+      socket.position.set(side * hs * eyeAt[0], hs * eyeAt[1], hs * eyeAt[2]);
+      socket.scale.setScalar(es);
       group.add(socket);
       const eye = new THREE.Group();          // turns to look
       socket.add(eye);
-      mesh(SPHERE, paint ? skin : shared.sclera, eye, V(0, 0, 0), hs * 0.13);
-      mesh(SPHERE, iris, eye, V(0, 0, hs * 0.1), V(hs * 0.072, hs * 0.072, hs * 0.04));
+      mesh(SPHERE, paint ? skin : live ? shared.white : shared.sclera, eye, V(0, 0, 0), hs * 0.13);
+      mesh(SPHERE, iris, eye, V(0, 0, hs * (live ? 0.097 : 0.1)), V(hs * (live ? 0.066 : 0.072), hs * (live ? 0.066 : 0.072), hs * 0.04));
       mesh(SPHERE, shared.pupil, eye, V(0, 0, hs * 0.128), V(hs * 0.034, hs * 0.034, hs * 0.012));
-      mesh(SPHERE, shared.cornea, eye, V(0, 0, 0.004 * hs), hs * 0.136);
+      mesh(SPHERE, live ? shared.wet : shared.cornea, eye, V(0, 0, 0.004 * hs), hs * 0.136);
       mesh(SPHERE, shared.catch, eye, V(hs * 0.035, hs * 0.045, hs * 0.125), hs * 0.016);
       eyes.push(eye);
-      lids.push(mesh(LID, skin, socket, V(0, 0, 0), hs * 0.145));
-      brows.push(mesh(BROW, brow, group, V(side * hs * 0.34, hs * 0.27, hs * 0.86), hs * 0.016));
+      lids.push(mesh(LID, skin, socket, V(0, 0, 0), hs * (live ? 0.139 : 0.145)));
+      if (live) mesh(LID, skin, socket, V(0, 0, 0), hs * 0.137).rotation.x = Math.PI + 0.36;            // the lower lid
+      brows.push(mesh(BROW, brow, group, V(side * hs * 0.34, hs * 0.27, hs * (live ? live.browZ : 0.86)), live ? V(hs * 0.024, hs * 0.024, hs * 0.017) : hs * 0.016));
       brows[brows.length - 1].userData.side = side;
+      if (live) brows[brows.length - 1].rotation.y = side * 0.36;                                       // follows the curve of the forehead
     }
+    const lips = live ? makeLips(hs) : null;
+    if (lips) { lips.set(0.5, 0, 0); lip.color.set(paint ?? new THREE.Color(person.skin).lerp(new THREE.Color('#8e2f33'), 0.42)); mesh(lips.geo, lip, group, V(0, 0, 0), 1); }
     const mouth = mesh(ARC, lip, group, V(0, -hs * 0.4, hs * 0.845), V(hs * 0.15, hs * 0.1, hs * 0.15));
     const open = mesh(SPHERE, shared.inside, group, V(0, -hs * 0.45, hs * 0.8), V(hs * 0.1, hs * 0.02, hs * 0.05));
-    const face = { group, eyes, lids, brows, mouth, open, hs, own: [skin, brow, lip, iris], key: faceKey(person) };
+    mouth.visible = !live;
+    if (live) open.position.set(0, -hs * 0.4, hs * 0.872);
+    const face = { group, eyes, lids, brows, mouth, open, hs, lips, live: !!live, own: [skin, brow, lip, iris], key: faceKey(person) };
     faces.set(actor, face);
     return face;
   }
-  const faceKey = (p) => `${p.kind}|${p.skin}|${p.hairColor}|${p.paint ?? ''}`;
+  const faceKey = (p) => `${p.kind}|${p.skin}|${p.hairColor}|${p.paint ?? ''}|${!!app.livingBody}`;
 
   /* ---------------------------------------------------------------- moods */
 
@@ -153,7 +193,7 @@ export function initHumansPro(app) {
       if (mind.nextBlink <= 0 && !still) { mind.blink = 0.13; mind.nextBlink = Math.random() < 0.15 ? 0.24 : 2.2 + Math.random() * 3.6; }
       const shut = mind.blink > 0 ? Math.sin((1 - mind.blink / 0.13) * Math.PI) : 0;
       mind.blink = Math.max(0, mind.blink - dt);
-      const lid = THREE.MathUtils.lerp(mind.cur.lid, 1.55, shut);
+      const lid = THREE.MathUtils.lerp(face.live ? mind.cur.lid * 0.3 - 0.16 : mind.cur.lid, face.live ? 0.52 : 1.55, shut);
       face.lids.forEach((l) => { l.rotation.x = lid; });
 
       const hs = face.hs;
@@ -163,8 +203,10 @@ export function initHumansPro(app) {
       }
       face.mouth.scale.y = hs * 0.1 * (Math.abs(mind.cur.smile) < 0.12 ? Math.sign(mind.cur.smile || 1) * 0.12 : mind.cur.smile);
       face.mouth.scale.x = hs * 0.15 * (goal.round ? 0.7 : 1);
+      face.lips?.set(mind.cur.smile, open, goal.round ? 1 : 0);
       face.open.visible = open > 0.04;
       face.open.scale.set(hs * 0.1 * (goal.round ? 0.7 : 1), hs * (0.02 + open * 0.12), hs * 0.05);
+      if (face.live) { face.open.visible = open > 0.06; face.open.scale.set(hs * 0.165 * (goal.round ? 0.68 : 1), hs * (0.012 + open * 0.088), hs * 0.045); }
 
       // where they look: what the mind is looking at, or you when you come close and in front
       actor.root.updateMatrixWorld(true);
@@ -200,7 +242,7 @@ export function initHumansPro(app) {
 
       // weight shift from foot to foot, standing still only
       const idle = live && !driven && !posing && !person.seat && !still;
-      actor.frame.rotation.z = idle ? Math.sin(time * 0.42 + actor.phase * 3) * 0.012 : 0;
+      actor.frame.rotation.z = idle && !app.livingBody ? Math.sin(time * 0.42 + actor.phase * 3) * 0.012 : 0;
 
       // hair on a spring: it swings against the head's movement and turning
       const h = mind.hair;
@@ -237,9 +279,7 @@ export function initHumansPro(app) {
       }
       actor.loosePivot.rotation.set(c.ax, 0, c.az);
 
-      speech(obj, actor, mind, height);
     }
-    for (const [obj, mind] of bubbles) if (!app.sit.actors.get(obj)?.root.visible) dropBubble(obj, mind);
   });
 
   /* ------------------------------------------------------ noticing things */
@@ -282,52 +322,13 @@ export function initHumansPro(app) {
   });
   app.dropHooks.push((o) => { if (o?.userData.person) react(o, 'surprised', null, 0.9); });
 
-  /* -------------------------------------------------------- speech bubbles */
-
-  const LINES = [
-    'Did you build this?', 'Look at that!', 'Nice colors.', 'How does it move?', 'Let\u2019s add a roof.',
-    'Totally.', 'Ha, true!', 'What does this one do?', 'I like it.', 'Wait, really?', 'Let\u2019s print it.',
-    'The circuit works!', 'Cool idea.', 'Hmm\u2026', 'Same!', 'Can we make it bigger?',
-  ];
-  const bubbles = new Map();
-  const where = new THREE.Vector3();
-  function dropBubble(obj, mind) {
-    mind.bubble?.remove();
-    mind.bubble = null;
-    bubbles.delete(obj);
-  }
-  function speech(obj, actor, mind, height) {
-    const talking = mind.talking && !reduced.matches;
-    if (talking && !mind.wasTalking) {
-      // a new turn to speak: a short line in a bubble over their head
-      mind.bubble?.remove();
-      const el = document.createElement('div');
-      el.className = 'speech-bubble';
-      el.textContent = LINES[Math.floor(Math.random() * LINES.length)];
-      document.body.append(el);
-      mind.bubble = el;
-      mind.bubbleUntil = time + 2.4;
-      bubbles.set(obj, mind);
-    }
-    mind.wasTalking = talking;
-    if (!mind.bubble) return;
-    if (time > mind.bubbleUntil || app.state.presenting) { dropBubble(obj, mind); return; }
-    actor.head.getWorldPosition(where);
-    where.y += height * 0.2;
-    where.project(camera);
-    const r = app.renderer.domElement.getBoundingClientRect();
-    const off = where.z > 1 || Math.abs(where.x) > 1.1 || Math.abs(where.y) > 1.1;
-    mind.bubble.hidden = off;
-    mind.bubble.style.left = `${r.left + (where.x + 1) / 2 * r.width}px`;
-    mind.bubble.style.top = `${r.top + (1 - where.y) / 2 * r.height}px`;
-    mind.bubble.classList.toggle('fading', mind.bubbleUntil - time < 0.35);
-  }
-
   app.humans = {
     MOODS,
     setMood(obj, mood) { mindOf(obj).mood = MOODS[mood] ? mood : null; },
     mood(obj) { const m = mindOf(obj); return m.talking ? 'talking' : (m.mood ?? m.idleMood); },
     setLook(obj, point) { mindOf(obj).look = point ? point.clone() : null; },
     setTalking(obj, on) { mindOf(obj).talking = !!on; },
+    isTalking: (obj) => mindOf(obj).talking,
+    react,
   };
 }

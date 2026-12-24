@@ -10,6 +10,7 @@ const PI = Math.PI, LOG = '[TechSparx Architecture-Ultra]';
 const BUILDING = /house|building|tower|cabin|castle|shop|structure|cottage|church|barracks|tavern|market|home|hut|barn|garage|mill|store/i;
 const STONEY = /tower|castle|church|barracks/i;
 const T = window.TechSparxShaders;
+const ENV = window.TechSparxEngine?.ENV_INTENSITY ?? 1.25;
 
 /* ================= materials, shared by the world and the library thumbnails ================= */
 
@@ -19,6 +20,8 @@ const metal = (hex, rough) => new THREE.MeshPhysicalMaterial({ color: hex, metal
 const plain = (hex) => new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.85 });
 const MAKE = {
   stone: () => PBR(0xb4aea2, 'stone'), concrete: () => PBR(0x9d9d98, 'concrete'), curb: () => PBR(0x8a877f, 'stone'), slab: () => PBR(0xa5a39d, 'concrete'),
+  marble: () => new THREE.MeshPhysicalMaterial({ color: 0xa79f92, roughness: 0.2, clearcoat: 0.8, clearcoatRoughness: 0.06 }), plaster: () => plain(0xe9e1d2), clear: () => Object.assign(T.createClearGlass(), { opacity: 0.24, roughness: 0.03 }),
+  bulb: () => new THREE.MeshPhysicalMaterial({ color: 0xffd9a0, emissive: 0xffb866, emissiveIntensity: 5 }),
   timber: () => PBR(0x6b4a2f, 'timber'), steel: () => metal(0x30343a, 0.35), iron: () => metal(0x23262a, 0.6), tact: () => plain(0xa8943a), seam: () => plain(0x55534f),
 };
 const getMat = (store, key) => (store[key] ??= key.startsWith('body-')
@@ -42,7 +45,9 @@ const CITY = {
 const WALL = { brick: 0x8b4b3c, concrete: 0x9d9d98, stone: 0xb4a78c };
 const T3 = 0.3;                                          // facade thickness: windows sit 0.25 deep in it
 
-function buildCity({ letter, base }) {
+// v 2: the street level is hollow, with a 1.9 m doorway, see-through shop glass, a marble floor and lamps.
+function buildCity({ letter, base, v }) {
+  const hollow = v === 2, solids = [];
   const S = CITY[letter], { floors, w: W, d: D, type } = S;
   const wallC = S.dark ? 0x6a3a30 : WALL[type], trim = type === 'concrete' ? 'concrete' : 'stone';
   let seed = letter.charCodeAt(0) * 7919;
@@ -62,26 +67,40 @@ function buildCity({ letter, base }) {
   };
   const B = (w, h, d, x, y, z, k, c, rz = 0) => add(new THREE.BoxGeometry(w, h, d).rotateZ(rz).translate(x, y, z), k, c);
   const Y = (rt, rb, h, x, y, z, k, seg = 14) => add(new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z), k);
-  const pane = (w, h, x, y) => panes.push({ w, h, m: M.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, -0.25)) });
+  const block = (u0, u1, y1) => { const b = new THREE.Box3(new THREE.Vector3(u0, 0, -T3), new THREE.Vector3(u1, y1, 0)).applyMatrix4(M); solids.push([b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]); };
+  const pane = (w, h, x, y, street = false) => panes.push({ w, h, street, m: M.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, -0.25)) });
   const gh = S.shop ? 3.8 : 3.4, FH = 3.2, H = gh + (floors - 1) * FH;
   const level = (fl) => ({ y0: fl ? gh + (fl - 1) * FH : 0, h: fl ? FH : gh });
 
   for (let f = 0; f < 4; f++) {                                                   // the four facades, each built facing +z then turned
     const Wf = f % 2 ? D : W, half = f % 2 ? W / 2 : D / 2;
     M = new THREE.Matrix4().makeRotationY(f * PI / 2).multiply(new THREE.Matrix4().makeTranslation(0, 0, half));
-    const n = Math.max(1, Math.round(Wf / (S.ribbon ? 3.4 : S.narrow ? 1.6 : 2.2))), bay = Wf / n;
+    const n0 = Math.max(1, Math.round(Wf / (S.ribbon ? 3.4 : S.narrow ? 1.6 : 2.2))), nFront = Math.max(1, Math.floor(Wf / 2.6));
+    let n = n0, bay = Wf / n;
     const wide = (shop) => (shop || S.ribbon ? bay - 0.5 : S.narrow ? 0.9 : Math.min(1.6, bay - 0.9));
     for (let fl = 0; fl < floors; fl++) {
-      const { y0, h } = level(fl), shop = fl === 0 && S.shop, sp = shop ? 0.5 : 0.9, wh = h - sp - (shop ? 0.5 : 0.7), hd = h - sp - wh, ww = wide(shop);
+      const street = hollow && fl === 0;
+      n = street && f === 0 ? nFront : n0; bay = Wf / n;                                                  // room for a wide doorway at the front
+      const { y0, h } = level(fl), shop = fl === 0 && S.shop, sp = shop ? 0.5 : 0.9, wh = h - sp - (shop ? 0.5 : 0.7), hd = h - sp - wh, ww0 = wide(shop);
       let edge = -Wf / 2;
       for (let i = 0; i <= n; i++) {
+        const door = f === 0 && fl === 0 && i === 0, ww = street && door ? 1.9 : ww0;
         const xc = -Wf / 2 + bay * (i + 0.5), right = i < n ? xc - ww / 2 : Wf / 2;
         if (right - edge > 0.01) {
           B(right - edge, h, T3, (edge + right) / 2, y0 + h / 2, -T3 / 2, 'body', wallC);               // pier
+          if (street) block(edge, right, h);
           if (type === 'concrete' && i > 0 && i < n) B(0.03, h, 0.03, (edge + right) / 2, y0 + h / 2, 0, 'seam');   // formwork seam
         }
         if (i === n) break;
-        const door = f === 0 && fl === 0 && i === 0, top = y0 + sp + wh;
+        const top = y0 + sp + wh;
+        if (street && door) {                                                                            // an open doorway, 2.5 m tall
+          B(ww, h - 2.5, T3, xc, 2.5 + (h - 2.5) / 2, -T3 / 2, 'body', wallC);
+          for (const s of [-1, 1]) B(0.05, 2.5, T3 + 0.04, xc + s * (ww / 2 - 0.025), 1.25, -T3 / 2, 'steel');
+          B(ww, 0.05, T3 + 0.04, xc, 2.475, -T3 / 2, 'steel');
+          edge = xc + ww / 2;
+          continue;
+        }
+        if (street) block(xc - ww / 2, xc + ww / 2, h);
         if (!door) B(ww, sp, T3, xc, y0 + sp / 2, -T3 / 2, 'body', wallC);                              // below the window
         B(ww, hd, T3, xc, top + hd / 2, -T3 / 2, 'body', wallC);                                        // above it
         const steel = (w, h2, x, y) => B(w, h2, 0.1, x, y, -0.2, 'steel');                              // frame bars, inside the reveal
@@ -89,7 +108,7 @@ function buildCity({ letter, base }) {
           B(ww - 0.1, 2.4, 0.06, xc, 1.2, -0.2, 'steel');
           if (top - 2.4 > 0.15) pane(ww, top - 2.4, xc, 2.4 + (top - 2.4) / 2);
         } else {
-          pane(ww, wh, xc, y0 + sp + wh / 2);
+          pane(ww, wh, xc, y0 + sp + wh / 2, street);
           const my = y0 + sp + wh / 2;
           steel(0.06, wh, xc - ww / 2 + 0.03, my); steel(0.06, wh, xc + ww / 2 - 0.03, my);
           steel(ww, 0.06, xc, my + wh / 2 - 0.03); steel(ww, 0.06, xc, my - wh / 2 + 0.03);
@@ -108,12 +127,23 @@ function buildCity({ letter, base }) {
         for (let r = 0.3; r < drop; r += 0.35) B(0.44, 0.03, 0.03, px + wp / 2 - 0.4, y0 - r, 0.9, 'iron');
       }
     }
-    const w0 = wide(S.shop), gap = f === 0 ? [-Wf / 2 + bay / 2 - w0 / 2, -Wf / 2 + bay / 2 + w0 / 2] : [0, 0];   // plinth, open at the front door
+    n = hollow && f === 0 ? nFront : n0; bay = Wf / n;
+    const w0 = hollow && f === 0 ? 1.9 : wide(S.shop), gap = f === 0 ? [-Wf / 2 + bay / 2 - w0 / 2, -Wf / 2 + bay / 2 + w0 / 2] : [0, 0];   // plinth, open at the front door
     for (const [a, b] of [[-Wf / 2, gap[0]], [gap[1], Wf / 2]]) if (b - a > 0.05) B(b - a, 0.5, T3 + 0.1, (a + b) / 2, 0.25, -(T3 - 0.1) / 2, 'stone');
   }
 
   M = new THREE.Matrix4();
-  B(W - 2 * T3 + 0.06, H, D - 2 * T3 + 0.06, 0, H / 2, 0, 'body', 0x2b2623);                           // solid core behind the facades
+  if (!hollow) B(W - 2 * T3 + 0.06, H, D - 2 * T3 + 0.06, 0, H / 2, 0, 'body', 0x2b2623);               // solid core behind the facades
+  else {
+    B(W - 2 * T3 + 0.06, H - gh, D - 2 * T3 + 0.06, 0, gh + (H - gh) / 2, 0, 'body', 0x2b2623);          // the core starts above the street level
+    B(W - 0.1, 0.04, D - 0.1, 0, 0.02, 0, 'marble');
+    B(W - 2 * T3, 0.05, D - 2 * T3, 0, gh - 0.03, 0, 'plaster');
+    const cz = -D / 2 + 1.6;                                                                             // a counter, shelves and lamps
+    B(2.6, 0.95, 0.6, W / 2 - 2.3, 0.5, cz, 'timber'); B(2.7, 0.05, 0.7, W / 2 - 2.3, 1, cz, 'marble');
+    solids.push([W / 2 - 3.65, 0, cz - 0.35, W / 2 - 0.95, 1.05, cz + 0.35]);
+    for (let r = 0; r < 4; r++) B(2.4, 0.04, 0.32, W / 2 - 2.3, 0.5 + r * 0.5, -D / 2 + T3 + 0.18, 'timber');
+    for (const x of [-W / 5, W / 5]) { Y(0.05, 0.22, 0.18, x, gh - 1, 0.4, 'iron', 24); Y(0.008, 0.008, 0.9, x, gh - 0.48, 0.4, 'iron', 6); add(new THREE.SphereGeometry(0.075, 16, 12).translate(x, gh - 1.07, 0.4), 'bulb'); }
+  }
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(0.5, H, 0.5, sx * W / 2, H / 2, sz * D / 2, trim);   // corner pilasters
   B(W + 0.5, 0.25, D + 0.5, 0, H - 0.12, 0, trim);                                                      // cornice
   for (const s of [-1, 1]) { B(W + 0.1, 0.9, T3, 0, H + 0.45, s * (D / 2 - 0.1), trim); B(T3, 0.9, D - 0.5, s * (W / 2 - 0.1), H + 0.45, 0, trim); }   // parapet
@@ -147,17 +177,27 @@ function buildCity({ letter, base }) {
   const merged = {};
   for (const [k, list] of Object.entries(byKey)) { merged[k] = mergeGeometries(list).applyMatrix4(lift); list.forEach((g) => g.dispose()); }
   panes.forEach((p) => p.m.premultiply(lift));
-  return { merged, panes };
+  const y = base ? 0.18 : 0, up = (b) => [b[0], b[1] + y, b[2], b[3], b[4] + y, b[5]];
+  const walk = { solids: solids.map(up), floors: [[-W / 2, -D / 2, W / 2, D / 2, 0.04 + y]], light: [W / 5, gh - 1.05 + y, 0.4] };
+  if (base) walk.floors.push([-(W + 4.8) / 2, -(D + 4.8) / 2, (W + 4.8) / 2, (D + 4.8) / 2, y]);
+  return { merged, panes, walk };
 }
 
 const planes = new Map();
+const walks = new Map(), walkKey = (s) => `${s.letter}|${!!s.base}|${s.v ?? 1}`;                            // where you can stand and what stops you, in the body's own space
+const walkOf = (o) => (o.userData.archBuilding ? walks.get(walkKey(o.userData.archBuilding)) : null);
 // body: the baked facade (brick, concrete or stone); dress: everything else, as its own meshes with their own materials.
 function assemble(spec, { fresh = false, bodyOnly = false } = {}) {
-  const { merged, panes } = buildCity(spec), store = fresh ? {} : cache, dress = new THREE.Group();
+  const { merged, panes, walk } = buildCity(spec), store = fresh ? {} : cache, dress = new THREE.Group();
   const body = merged.body;
   delete merged.body;
   body.computeBoundingBox();
   const center = body.boundingBox.getCenter(new THREE.Vector3());
+  walks.set(walkKey(spec), spec.v === 2 ? {
+    solids: walk.solids.map((b) => [b[0] - center.x, b[1] - center.y, b[2] - center.z, b[3] - center.x, b[4] - center.y, b[5] - center.z]),
+    floors: walk.floors.map((f) => [f[0] - center.x, f[1] - center.z, f[2] - center.x, f[3] - center.z, f[4] - center.y]),
+    light: [walk.light[0] - center.x, walk.light[1] - center.y, walk.light[2] - center.z],
+  } : null);
   for (const [k, g] of Object.entries(merged)) {
     if (bodyOnly) { g.dispose(); continue; }
     const m = new THREE.Mesh(g, getMat(store, k));
@@ -167,7 +207,7 @@ function assemble(spec, { fresh = false, bodyOnly = false } = {}) {
   if (!bodyOnly) for (const p of panes) {
     const key = `${p.w.toFixed(2)}x${p.h.toFixed(2)}`;
     if (!planes.has(key)) planes.set(key, new THREE.PlaneGeometry(p.w, p.h));
-    const m = new THREE.Mesh(planes.get(key), glassFor(store, p.w, p.h));
+    const m = new THREE.Mesh(planes.get(key), p.street ? getMat(store, 'clear') : glassFor(store, p.w, p.h));
     m.matrixAutoUpdate = false;
     m.matrix.copy(p.m);
     dress.add(m);
@@ -178,7 +218,7 @@ function assemble(spec, { fresh = false, bodyOnly = false } = {}) {
 const CITY_URL = /kaykit_city_builder_bits\/.*?building_([A-H])(_withoutBase)?\.gltf$/i;
 function citySpec(url) {
   const m = T && CITY_URL.exec(url);
-  return m ? { letter: m[1].toUpperCase(), base: !m[2], type: CITY[m[1].toUpperCase()].type } : null;
+  return m ? { letter: m[1].toUpperCase(), base: !m[2], v: 2, type: CITY[m[1].toUpperCase()].type } : null;
 }
 
 // The library asks these three things (script.js): a name, a thumbnail scene, and a body to spawn.
@@ -347,7 +387,7 @@ export function initArchitectureUltra(app) {
 
   function kindOf(o) {
     const u = o.userData;
-    if (u.hole || u.person || u.part || u.param?.kind === 'person') return null;
+    if (u.hole || u.person || u.part || u.living || u.param?.kind === 'person') return null;
     if (u.archBuilding) return 'structure';
     if (u.fixture) return u.fixture.type;
     if (u.roof) return 'roof';
@@ -367,7 +407,7 @@ export function initArchitectureUltra(app) {
     sync(mat);       // three r170 only applies envMapIntensity to a material's own envMap
     if (!mat.userData.arch) {                                                   // changed in place: colour, map and emissive stay exactly as they were
       mat.userData.arch = kind;
-      mat.envMapIntensity = 1.25;
+      mat.envMapIntensity = ENV;
       const type = { wall: 'brick', roof: 'slate', slab: 'concrete', structure: o.userData.archBuilding?.type ?? (STONEY.test(o.userData.name) ? 'stone' : 'brick') }[kind] ?? 'timber';
       T.applyHardArchitecturePBR(mat, type);
     }
@@ -412,11 +452,12 @@ export function initArchitectureUltra(app) {
       d.group.traverse((c) => c.geometry?.dispose());
       dressed.delete(o);
     }
-    for (const m of Object.values(cache)) { sync(m); m.envMapIntensity = 1.25; }
+    for (const m of Object.values(cache)) { sync(m); m.envMapIntensity = ENV; }
   }
   app.frameHooks.push(() => scan());
   api.upgrade = (o) => o && scan([o]);
   api.refresh = () => scan();
 }
 
-const api = window.TechSparxArchitecture = { init: initArchitectureUltra, upgrade() {}, refresh() {}, libraryName, libraryScene, libraryBuilding, weather };
+const api = window.TechSparxArchitecture = { init: initArchitectureUltra, upgrade() {}, refresh() {}, libraryName, libraryScene, libraryBuilding, weather,
+  solidsOf: (o) => walkOf(o)?.solids ?? null, floorsOf: (o) => walkOf(o)?.floors ?? null, lightOf: (o) => walkOf(o)?.light ?? null };

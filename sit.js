@@ -22,7 +22,7 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 // Arms and spine for each way of sitting. The legs are worked out from the seat height.
 const POSTURES = {
-  lounge: { name: 'Lean back, arms wide', spine: [-0.32, 0, 0], head: [0.12, 0], arm: [[1, 0.06, -0.22], [1, -0.08, 0.06]] },
+  lounge: { name: 'Lean back, arms loose', spine: [-0.26, 0, 0], head: [0.12, 0], arm: [[0.26, -0.88, 0.4], [-0.53, -0.69, 0.5]] },
   armrest: { name: 'Arms on the armrests', spine: [-0.2, 0, 0], head: [0.08, 0], arm: [[0.5, -0.85, 0.12], [0.02, 0.02, 1]] },
   focused: { name: 'Concentrated', spine: [0.28, 0, 0], head: [0.12, 0], arm: [[0.1, -0.9, 0.5], [-0.12, -0.42, 0.9]] },
   upright: { name: 'Upright', spine: [0, 0, 0], head: [0, 0], arm: [[0.14, -1, 0.25], [-0.05, -0.35, 1]] },
@@ -234,7 +234,7 @@ export function initSit(app) {
     root.add(frame);
     scene.add(root);
     root.visible = false;
-    (app.hiddenInPictures ?? []).push(() => [root]);
+    (app.hiddenInPictures ?? []).push(() => (app.livingBody ? [] : [root]));      // living bodies are in the picture, the solid stand-ins are not
     return { root, frame, chest, head, hairPivot, loosePivot, meshes, key: null, rig: null, anim: null, shared: false, phase: (obj.userData.id * 2.399) % 6.283 };
   }
 
@@ -243,6 +243,7 @@ export function initSit(app) {
   const shapeCache = new Map();
   const inUse = (geos) => [...actors.values()].some((a) => a.meshes[0].geometry === geos[0]);
   function shapeActor(actor, person, rig, cacheKey = null) {
+    if (app.livingBody) return;                   // humans-living.js bends one smooth body instead
     let geos = cacheKey ? shapeCache.get(cacheKey) : null;
     if (!geos) {
       const parts = personParts({ ...person, rig }, true);
@@ -266,6 +267,7 @@ export function initSit(app) {
   }
 
   function dropActor(obj, actor) {
+    app.livingBody?.strip(actor);
     scene.remove(actor.root);
     if (!actor.shared) actor.meshes.forEach((m) => m.geometry.dispose());
     actors.delete(obj);
@@ -325,7 +327,7 @@ export function initSit(app) {
         rig = drive.rig;
         const key = `${JSON.stringify(person)}|${drive.key}`;
         if (actor.key !== key) { shapeActor(actor, person, rig, key); actor.key = key; }
-        if (drive.bob) hip.y += drive.bob;
+        if (drive.bob && !app.livingBody) hip.y += drive.bob;
       } else {
         rig = rigOf(person);
         const key = `${obj.geometry.uuid}|${JSON.stringify(person)}`;
@@ -353,6 +355,7 @@ export function initSit(app) {
         e.set(from[0] + (to[0] - from[0]) * f, from[1] + (to[1] - from[1]) * f, Math.sin(t * 0.5 + p) * 0.03, 'YXZ');
         actor.head.quaternion.multiply(new THREE.Quaternion().setFromEuler(e));
       }
+      app.livingBody?.pose(obj, actor, person, rig, { dt, live, posing: posing || editing?.obj === obj, animating: !!actor.anim, seated: !!person.seat });
       actor.root.matrixWorldNeedsUpdate = true;
     }
     drawHandles();
@@ -364,7 +367,7 @@ export function initSit(app) {
     const hidden = [];
     for (const [obj, actor] of actors) {
       if (!actor.root.visible) continue;
-      if (picture) { actor.root.visible = false; continue; }
+      if (picture && !app.livingBody) { actor.root.visible = false; continue; }
       obj.visible = false;
       hidden.push(obj);
     }

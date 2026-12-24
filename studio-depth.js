@@ -6,10 +6,12 @@
 //   Spring       furniture, props, plants and characters settle with a 140 ms elastic squash when you
 //                drop, stretch or snap them. Walls, roofs, doors, windows and houses stay rock-solid.
 
+// The settle is worked out by physics-worker.js when it is running, and here when it is not.
+
 import * as THREE from 'three';
 
 const ARCHITECTURE = /house|building|tower|cabin|castle|shop|structure|cottage|church|barracks|tavern|market|home|hut|barn|garage|mill|store|wall|roof|door|window|floor|fence|pillar|column|stair/i;
-const OMEGA = 34, ZETA = 0.7;           // 1 / s, and a little under critical damping: it settles in about 140 ms with one soft rebound
+const OMEGA = 34;                       // 1 / s, critically damped: it settles in about 140 ms with no wobble
 const GHOST = 0.28;
 
 export function initStudioDepth(app) {
@@ -62,7 +64,7 @@ export function initStudioDepth(app) {
 
   const springy = (o) => {
     const u = o.userData;
-    return !(u.hole || u.fixture || u.mount || u.roof || u.kind === 'wall' || u.kind === 'panel' || u.part || ARCHITECTURE.test(u.name ?? ''));
+    return !((u.living && u.living.role !== 'furniture') || u.hole || u.fixture || u.mount || u.roof || u.kind === 'wall' || u.kind === 'panel' || u.part || ARCHITECTURE.test(u.name ?? ''));
   };
   const watch = new WeakMap();                                                  // per shape: what it looked like last frame
   const ink = new THREE.Vector3();
@@ -71,16 +73,20 @@ export function initStudioDepth(app) {
     o.geometry.boundingBox ?? o.geometry.computeBoundingBox();
     const tall = o.geometry.boundingBox.getSize(ink).y * o.scale.y;
     t.spring = { x: -THREE.MathUtils.clamp(0.06 / Math.max(1, tall), 0.015, 0.05), v: 0, base: o.scale.clone(), wrote: o.scale.clone() };
+    t.spring.far = app.physics?.spring(t.spring.x, OMEGA) ?? null;            // solved on the physics thread
   }
 
   function step(o, t, dt) {
     const s = t.spring;
-    for (let i = 0; i < 2; i++) {                                               // two sub-steps keep it stable on slow frames
-      const h = Math.min(dt, 1 / 30) / 2;
-      s.v += (-OMEGA * OMEGA * s.x - 2 * ZETA * OMEGA * s.v) * h;
-      s.x += s.v * h;
+    if (s.far) {
+      s.x = s.far.read();
+      if (s.far.done()) { s.far.free(); t.spring = null; return; }
+    } else {
+      const c = s.v + OMEGA * s.x, e = Math.exp(-OMEGA * dt);                   // the exact critically damped step
+      s.x = (s.x + c * dt) * e;
+      s.v = (s.v - OMEGA * c * dt) * e;
+      if (Math.abs(s.x) < 4e-4 && Math.abs(s.v) < 0.02) { t.spring = null; return; }
     }
-    if (Math.abs(s.x) < 4e-4 && Math.abs(s.v) < 0.02) { t.spring = null; return; }
     o.scale.set(s.base.x * (1 - s.x * 0.5), s.base.y * (1 + s.x), s.base.z * (1 - s.x * 0.5));   // squash, with the volume roughly kept
     s.wrote.copy(o.scale);
   }
@@ -93,14 +99,14 @@ export function initStudioDepth(app) {
       if (!t) watch.set(o, t = { sig: null, moving: false, still: 0, spring: null });
       if (t.spring) {                                                           // take back last frame's squash first
         if (o.scale.distanceToSquared(t.spring.wrote) < 1e-10) o.scale.copy(t.spring.base);
-        else t.spring = null;                                                   // someone resized it meanwhile: let them have it
+        else { t.spring.far?.free(); t.spring = null; }                         // someone resized it meanwhile: let them have it
       }
       const sig = [o.position.x, o.position.y, o.position.z, o.quaternion.x, o.quaternion.y, o.quaternion.z, o.scale.x, o.scale.y, o.scale.z];
       const changed = !t.sig || sig.some((n, i) => Math.abs(n - t.sig[i]) > 1e-5);
       t.sig = sig;
       if (changed || holding) {
         t.still = 0;
-        if (changed && pickedNow(o)) { t.moving = true; t.spring = null; }      // being dragged, stretched or snapped by the person
+        if (changed && pickedNow(o)) { t.moving = true; t.spring?.far?.free(); t.spring = null; }      // being dragged, stretched or snapped by the person
       } else if (t.moving && ++t.still >= 3) {
         t.moving = false;
         if (springy(o)) settle(o, t);

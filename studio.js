@@ -6,18 +6,18 @@
 // building always stays smooth. Settings → Graphics can pin it to Studio or Fast.
 
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { UnrealBloomPass as GlowPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildDetail } from './detail.js';
+
+// The screen effects are extras: if one cannot be downloaded, the app still opens and draws plainly.
+const [EffectComposer, RenderPass, GTAOPass, GlowPass, OutputPass] = await Promise.all(
+  ['EffectComposer', 'RenderPass', 'GTAOPass', 'UnrealBloomPass', 'OutputPass'].map((n) => import(`three/addons/postprocessing/${n}.js`).then((m) => m[n]).catch(() => null)));
 
 const KEY = 'techsparxQuality';     // 'auto' | 'high' | 'fast'
 
 export function initStudio(app) {
   const { renderer, scene, camera, world, sun } = app;
   buildDetail(renderer);                 // close-up cloth, skin and wood detail, made in the background
+  if (!EffectComposer || !RenderPass || !GTAOPass || !GlowPass || !OutputPass) { console.warn('studio.js: a screen effect did not load, so the view is drawn without them'); return; }
 
   /* --------------------------------------------------------- passes */
 

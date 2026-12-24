@@ -73,7 +73,7 @@ export function initWalk(app) {
   }
 
   function leave() {
-    if (!app.walking) return;
+    if (!app.walking || app.possessed) return;
     app.walking = false;
     document.body.classList.remove('walking');
     down.clear();
@@ -92,7 +92,7 @@ export function initWalk(app) {
     $('#diveBtn').classList.remove('active');
   }
 
-  $('#diveBtn').addEventListener('click', () => (app.walking ? leave() : enter()));
+  $('#diveBtn').addEventListener('click', () => (app.possessed ? app.unpossess() : app.walking ? leave() : enter()));
   $('#walkExit').addEventListener('click', leave);
   app.closers.push(leave);
 
@@ -101,7 +101,7 @@ export function initWalk(app) {
   const viewport = $('#viewport');
   viewport.addEventListener('contextmenu', (e) => { if (app.walking) e.preventDefault(); });
   window.addEventListener('pointerdown', (e) => {
-    if (!app.walking || e.target !== app.renderer.domElement) return;
+    if (!app.walking || app.possessed || e.target !== app.renderer.domElement) return;
     looking = { id: e.pointerId, x: e.clientX, y: e.clientY, right: e.button === 2 };
   }, true);
   window.addEventListener('pointermove', (e) => {
@@ -121,7 +121,7 @@ export function initWalk(app) {
   /* ------------------------------------------------------------ walking */
 
   window.addEventListener('keydown', (e) => {
-    if (!app.walking || e.target.matches?.('input, select, textarea') || e.ctrlKey || e.metaKey) return;
+    if (!app.walking || app.possessed || e.target.matches?.('input, select, textarea') || e.ctrlKey || e.metaKey) return;
     const key = e.key.toLowerCase();
     if (!KEYS[key]) return;
     if (key.startsWith('arrow') && state.selected) return;          // arrows nudge a picked part instead
@@ -147,7 +147,7 @@ export function initWalk(app) {
   }
 
   app.frameHooks.push((dt) => {
-    if (!app.walking) return;
+    if (!app.walking || app.possessed) return;
     const turn = (down.has('turnRight') ? -1 : 0) + (down.has('turnLeft') ? 1 : 0);
     if (turn) { yaw += turn * dt * 1.8; pose(); }
     const forward = (down.has('forward') ? 1 : 0) - (down.has('back') ? 1 : 0);

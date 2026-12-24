@@ -120,6 +120,7 @@ export function initRaytracer(app) {
     app.overlays.forEach(hide);
     app.hiddenInPictures.forEach((list) => list().forEach(hide));
     world.children.forEach((o) => { if (o.userData.hole) hide(o); });
+    app.sit?.actors.forEach((a) => hide(a.root));           // the tracer draws people's solid shapes
     hide(app.look?.contactPlane);
     hide(app.grid);
     return () => out.forEach((o) => { o.visible = true; });

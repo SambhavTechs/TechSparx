@@ -27,7 +27,7 @@ export const SCAPES = [
   { id: 'forest', name: 'Pine Forest', group: 'Natural', tags: 'forest woods jungle nature trees pine mist', build: true, thumb: ['#8aa39c', '#b9c7bd', '#3a3a22', '#1f3a22', 'trees', null] },
   { id: 'zen', name: 'Japanese Zen Garden', group: 'Natural', tags: 'zen japanese garden rock garden cherry blossom gravel', build: true, thumb: ['#8db2dc', '#e8eef2', '#e6e4dc', '#6b6a64', 'garden', '#f7b8cf'] },
   { id: 'village', name: 'Rustic Village', group: 'Urban', tags: 'village town cottage cobblestone houses medieval', build: true, thumb: ['#26305e', '#f0a070', '#6b5a48', '#3b2f2a', 'village', '#ffb15e'] },
-  { id: 'city', name: 'Rainy Night City', group: 'Urban', tags: 'night city urban cyberpunk street rain neon', build: true, thumb: ['#04060d', '#262a4a', '#15171f', '#ff2e93', 'city', '#22e0ff'] },
+  { id: 'city', name: 'Rainy Night City', group: 'Urban', tags: 'night city urban street rain neon', build: true, thumb: ['#04060d', '#262a4a', '#15171f', '#ff2e93', 'city', '#22e0ff'] },
   { id: 'lab', name: 'Industrial Robotics Lab', group: 'Urban', tags: 'lab factory warehouse workshop garage robotics industrial', build: true, thumb: ['#2a2e35', '#3a3f47', '#8c8c8a', '#f2a516', 'lab', '#f4f7ff'] },
   { id: 'rooftop', name: 'Modern Glass Rooftop', group: 'Urban', tags: 'rooftop penthouse terrace skyline sunset roof', build: true, thumb: ['#2b3a6e', '#ff9a5c', '#d8c8b0', '#262a33', 'roof', '#ffa060'] },
   { id: 'mars', name: 'Mars Canyon', group: 'Space', tags: 'mars red planet canyon alien desert space', build: true, thumb: ['#c4886a', '#e9b48a', '#b5562e', '#6a2e18', 'peaks', '#fff0d8'] },

@@ -67,6 +67,15 @@ const GROUPS = [
     ['Drag', 'Look around'],
     ['Esc', 'Leave walk mode'],
   ]],
+  ['Play as Character', [
+    ['P', 'Play as the picked person, or the nearest one'],
+    ['W A S D / Arrows', 'Walk'],
+    ['Shift', 'Hold to run'],
+    ['Mouse', 'Look around'],
+    ['E', 'Talk to the person in front of you'],
+    ['M', 'Voices and city sound on or off'],
+    ['Esc', 'Stop playing'],
+  ]],
   ['Chat and voice', [
     ['C', 'Open or close the chat'],
     ['F', 'Open or close your friend list'],

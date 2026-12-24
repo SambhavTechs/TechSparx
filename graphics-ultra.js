@@ -9,7 +9,7 @@
 // Tone mapping (ACES) and ambient occlusion were already on: see look.js and studio.js.
 
 import * as THREE from 'three';
-import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+const BokehPass = await import('three/addons/postprocessing/BokehPass.js').then((m) => m.BokehPass).catch(() => null);   // no lens blur without it
 import { HorizontalBlurShader } from 'three/addons/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from 'three/addons/shaders/VerticalBlurShader.js';
 import { microTexture, finishName } from './look.js';
@@ -227,15 +227,16 @@ export function initGraphicsUltra(app) {
   /* ---------------------------------------------------------- depth of field */
 
   const graphics = app.graphics;
-  const bokeh = new BokehPass(scene, camera, { focus: 10, aperture: 0.002, maxblur: 0.012 });
-  bokeh.enabled = false;
-  if (graphics?.composer) {
+  const bokeh = BokehPass && new BokehPass(scene, camera, { focus: 10, aperture: 0.002, maxblur: 0.012 });
+  if (bokeh) bokeh.enabled = false;
+  if (graphics?.composer && bokeh) {
     const passes = graphics.composer.passes;
     graphics.composer.insertPass(bokeh, Math.max(1, passes.length - 1));   // just before the final output
   }
   let focus = 10;
   const focusRay = new THREE.Raycaster();
   function autofocus(dt) {
+    if (!bokeh) return;
     // Fast mode has no post-processing at all; with Automatic, the blur is the first thing to go
     bokeh.enabled = prefs.dof && !!graphics?.composer && (graphics.level ?? 3) >= 2 && !app.walking && !app.blueprint?.on;
     if (!bokeh.enabled) return;
@@ -249,7 +250,7 @@ export function initGraphicsUltra(app) {
       point = focusRay.intersectObjects(world.children.filter((o) => o.visible), false)[0]?.point ?? app.controls.target.clone();
     }
     const want = Math.max(0.5, -point.clone().applyMatrix4(camera.matrixWorldInverse).z);
-    focus += (want - focus) * Math.min(1, dt * 6);
+    focus = 1 / (1 / focus + (1 / want - 1 / focus) * Math.min(1, dt * 7));      // eased the way a lens turns, so near things come sharp as fast as far ones
     bokeh.uniforms.focus.value = focus;
     // f-stop: the opening grows as the number falls, so the blur goes with 1 / f squared
     const f = app.lens?.fstop ?? 2.2;

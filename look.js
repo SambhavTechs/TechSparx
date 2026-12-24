@@ -14,7 +14,7 @@ export const FINISH = {
   paint: { metalness: 0.08, roughness: 0.4, clearcoat: 0.7, clearcoatRoughness: 0.18, sheen: 0, micro: [12, 0.05, 0.16] },
   // People: skin, hair, clothes and shoes each get their own detail in the shader;
   // the eyes get a wet clear coat, so a little clear coat has to be switched on.
-  person: { metalness: 0, roughness: 0.58, clearcoat: 0.3, clearcoatRoughness: 0.3, sheen: 1, sheenRoughness: 0.6, micro: [9, 0.015, 0.06] },
+  person: { metalness: 0, roughness: 0.54, clearcoat: 0.3, clearcoatRoughness: 0.3, sheen: 0.55, sheenRoughness: 0.6, micro: [9, 0.015, 0.06] },
   // Sofas, beds, pillows and rugs: woven cloth, with any wooden parts left as wood.
   textile: { metalness: 0, roughness: 0.88, clearcoat: 0.3, clearcoatRoughness: 0.35, sheen: 0.85, sheenRoughness: 0.65, micro: [9, 0.015, 0.06] },
   // Tables, chairs, shelves and cabinets: wood grain where brown.
@@ -37,7 +37,7 @@ function giveSurface(obj, finish) {
     mode = 1;
     // A figure painted all one color is like a statue: no skin or cloth.
     // (the eye whites get the same wet coat as the irises; a jacket or lab coat is cloth)
-    const outer = ['jacket', 'labcoat'].includes(p.outfit) && p.outer ? p.outer : BACKPACK;
+    const outer = ['jacket', 'labcoat', 'suit'].includes(p.outfit) && p.outer ? p.outer : BACKPACK;
     if (!p.paint) palette = [[p.skin, 1], [p.hairColor, 3], [p.shirt, 0], [p.pants, 0], [SHOE, 4], [EYE, 5], [SCLERA, 5], [outer, 0]];
   } else if (finish === 'textile') mode = 2;
   else if (finish === 'woodwork') mode = WOODEN.includes(obj.userData.name) ? 4 : 3;
@@ -185,12 +185,15 @@ export function initLook(app) {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const studio = studioScene();
-  scene.environment = pmrem.fromScene(studio, 0.035).texture;
   scene.environmentIntensity = 0.85;
-  studio.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
-  pmrem.dispose();
+  scene.environment = window.TechSparxEngine?.light(app) ?? null;      // sky, sun and soft boxes (engine-peak-glsl.js)
+  if (!scene.environment) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const studio = studioScene();
+    scene.environment = pmrem.fromScene(studio, 0.035).texture;
+    studio.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+    pmrem.dispose();
+  }
 
   /* ------------------------------------------------------- blueprint */
 

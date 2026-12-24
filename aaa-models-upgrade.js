@@ -178,7 +178,7 @@ function puff(g) {
 const logged = new WeakSet();
 function upgrade(o) {
   const u = o.userData, m = o.material;
-  if (!u.aaa || u.isArchUpgraded || u.archBuilding || u.person || u.hole || u.part || !m?.isMeshPhysicalMaterial || m.userData.arch || m.userData.aq !== undefined) return;
+  if (!u.aaa || u.living || u.isArchUpgraded || u.archBuilding || u.person || u.hole || u.part || !m?.isMeshPhysicalMaterial || m.userData.arch || m.userData.aq !== undefined) return;
   if (BUILDING.test(u.name ?? '')) return;
   const [cat, label] = catOf(u.name ?? '');
   const g = o.geometry;
