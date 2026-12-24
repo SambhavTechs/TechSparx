@@ -12,7 +12,7 @@ export const STYLES = [
   { id: 'organic-fluid', name: 'Organic Fluid', note: 'Soft round pills', font: 'Nunito' },
 ];
 export const THEMES = [
-  { id: 'obsidian-forge', name: 'Obsidian Forge', colors: ['#080c14', '#161e30', '#3ee6ff'] },
+  { id: 'obsidian-forge', name: 'Obsidian Forge', colors: ['#07080a', '#1a1d22', '#3ee6ff'] },
   { id: 'studio-alabaster', name: 'Studio Alabaster', colors: ['#e9edf3', '#ffffff', '#0a7fc0'] },
   { id: 'mecha-amber', name: 'Mecha Amber', colors: ['#0d0a06', '#221a10', '#ffb000'] },
   { id: 'bio-luminescent', name: 'Bio-Luminescent', colors: ['#04100e', '#0e2426', '#39ffb0'] },

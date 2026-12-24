@@ -35,6 +35,7 @@ import { initVision } from './vision.js';
 import { initHouse } from './house.js';
 import { initMotion } from './motion.js';
 import { initCadStudio } from './cad-studio.js';
+import { initGlide } from './glide.js';
 import { initWalk } from './walk.js';
 import { initCircuit } from './circuit.js';
 import { initLook, giveFinish, microTexture } from './look.js';
@@ -3430,6 +3431,7 @@ initNpcAI(app);               // people who roam, sit, tinker and chat on their 
 initSurfaceGlide(app);        // dragged shapes ease into place
 window.TechSparxHumans?.init(app);        // smooth bodies, upbringings, voices, subtitles and first-person play (humans-living.js)
 initActionPill(app);          // the quick actions under a picked shape
+initGlide(app);               // panels that pick up, glide and dock
 initCadStudio(app);           // the Part Workshop: editable parts, machines, STEP / STL / 3MF files
 import('./meshy.js').then((m) => m.initMeshy(app)).catch((e) => console.warn('meshy.js did not load', e));   // AI Maker: characters and objects from a description, with your own Meshy account
 initMotion(app);

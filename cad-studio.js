@@ -136,7 +136,7 @@ export function initCadStudio(app) {
   function frameBeside(obj) {
     const box = app.worldBox(obj), size = Math.max(0.5, box.getSize(V3()).length()), look = camera.position.clone().sub(app.controls.target), wide = renderer.domElement.clientWidth || 1;
     const far = clamp(look.length(), size * 1.3, size * 2.4), tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
-    const share = wide > 640 ? 300 / wide : 0, side = V3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(-far * tan * share);
+    const r = panel.getBoundingClientRect(), view = renderer.domElement.getBoundingClientRect(), right = r.left + r.width / 2 > view.left + wide / 2, share = wide > 640 ? (right ? -300 : 300) / wide : 0, side = V3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(-far * tan * share);
     app.controls.target.copy(box.getCenter(V3())).add(side);
     camera.position.copy(app.controls.target).add(look.setLength(far));
     app.controls.update();
@@ -280,12 +280,23 @@ export function initCadStudio(app) {
     app.updateToolUI();
     document.body.classList.add('cad-editing');
     panel.hidden = false;
-    frameBeside(obj);
     draw();
+    frameBeside(obj);
+    app.glide?.tether(panel, spot);
     app.toast('Part Workshop: click a face, then drag it or add to it. Esc when done.');
+  }
+  // where the line from the panel ends: the picked face, or the part
+  const tip = V3();
+  function spot() {
+    if (!ed) return null;
+    if (ed.sel) tip.copy(V3(...ed.sel.point).divideScalar(MM).sub(centre(ed.obj))).applyMatrix4(ed.obj.matrixWorld); else ed.obj.geometry.boundingBox.getCenter(tip).applyMatrix4(ed.obj.matrixWorld);
+    tip.project(camera);
+    const c = renderer.domElement;
+    return tip.z > 1 ? null : { x: (tip.x + 1) / 2 * c.clientWidth, y: (1 - tip.y) / 2 * c.clientHeight };
   }
   function leave() {
     if (!ed) return;
+    app.glide?.tether(null);
     const back = ed.tool;
     ed = null; seq++;
     [hoverMesh, pickMesh, stepMesh, arrow].forEach((m) => { m.visible = false; });
@@ -466,6 +477,7 @@ export function initCadStudio(app) {
     const cm3 = (info.volume / 1000) * Math.abs(obj.scale.x * obj.scale.y * obj.scale.z);
     title.append(el('h3', '', 'Part Workshop'), el('b', '', obj.userData.name), el('small', '', `${size.toArray().map((x) => +x.toFixed(1)).join(' × ')} mm · ${cm3.toFixed(1)} cm³ · about ${(cm3 * 1.24).toFixed(0)} g in PLA`));
     head.append(title, done);
+    app.glide?.grip(head, 'Part Workshop');
     panel.append(head);
     if (Math.abs(obj.scale.x - 1) + Math.abs(obj.scale.y - 1) + Math.abs(obj.scale.z - 1) > 1e-3) { const b = el('button', 'btn wide', 'Stretched with Resize. Go back to true sizes'); b.type = 'button'; b.addEventListener('click', () => { app.pushUndo(); obj.scale.set(1, 1, 1); obj.updateMatrixWorld(); draw(); }); panel.append(b); }
 
