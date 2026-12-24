@@ -20,10 +20,10 @@ const pause = () => new Promise((r) => setTimeout(r, 0));
 /* How much is drawn. "near" is how far away things keep their good version, in metres. "close" is how many of each kind
    are drawn in their finest version, up to "reach" metres away; "sward" is how far the grass goes, "thick" how dense it is. */
 export const LEVELS = {
-  balanced: { name: 'Balanced', terrain: 220, sea: 120, near: 32, fine: 4, bays: 40, leaf: 0.45, grass: 5000, forest: 1700, cars: 16, people: 24, looks: 5, close: 2, reach: 11, sward: 24, thick: 3.2 },
-  high: { name: 'High', terrain: 380, sea: 200, near: 48, fine: 7, bays: 65, leaf: 0.75, grass: 14000, forest: 3200, cars: 28, people: 50, looks: 8, close: 4, reach: 16, sward: 32, thick: 6 },
-  ultra: { name: 'Ultra', terrain: 620, sea: 300, near: 100, fine: 16, bays: 140, leaf: 1.1, grass: 34000, forest: 6000, cars: 42, people: 95, looks: 11, close: 9, reach: 26, sward: 48, thick: 9 },
-  max: { name: 'Maximum', terrain: 1000, sea: 420, near: 190, fine: 36, bays: 320, leaf: 1.7, grass: 80000, forest: 10000, cars: 60, people: 160, looks: 15, close: 20, reach: 40, sward: 64, thick: 14 },
+  balanced: { name: 'Balanced', motors: 1, terrain: 220, sea: 120, near: 32, fine: 4, bays: 40, leaf: 0.45, grass: 5000, forest: 1700, cars: 16, people: 24, looks: 5, close: 2, reach: 11, sward: 24, thick: 3.2 },
+  high: { name: 'High', motors: 2, terrain: 380, sea: 200, near: 48, fine: 7, bays: 65, leaf: 0.75, grass: 14000, forest: 3200, cars: 28, people: 50, looks: 8, close: 4, reach: 16, sward: 32, thick: 6 },
+  ultra: { name: 'Ultra', motors: 5, terrain: 620, sea: 300, near: 100, fine: 16, bays: 140, leaf: 1.1, grass: 34000, forest: 6000, cars: 42, people: 95, looks: 11, close: 9, reach: 26, sward: 48, thick: 9 },
+  max: { name: 'Maximum', motors: 10, terrain: 1000, sea: 420, near: 190, fine: 36, bays: 320, leaf: 1.7, grass: 80000, forest: 10000, cars: 60, people: 160, looks: 15, close: 20, reach: 40, sward: 64, thick: 14 },
 };
 
 /* ------------------------------------------------------------------ noise */
@@ -110,7 +110,7 @@ export function lighten(g, cell, group = null) {
   if (src !== g) src.dispose();
   return out;
 }
-const faces = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+export const faces = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 
 /* ------------------------------------------------------------------ plants */
 
@@ -130,10 +130,31 @@ function leaves(list) {                                        // [x,y,z, dirX,d
   g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 12), 2));
   return g;
 }
+// A spray is a small twig with a dozen or more leaves on it, cut out of a picture: the way a crown gets its hundreds of thousands of leaves.
+function sprays(list) {                                        // [x,y,z, dirX,dirY,dirZ, length, half width, color, soft normal]
+  const n = list.length, p = new Float32Array(n * 18), nn = new Float32Array(n * 18), c = new Float32Array(n * 18), t = new Float32Array(n * 12), d = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(), a = 0.05;
+  list.forEach(([x, y, z, dx, dy, dz, len, wide, color, soft], i) => {
+    d.set(dx, dy, dz).normalize(); s.set(d.z, Math.sin(i * 1.7) * 0.9, -d.x); s.addScaledVector(d, -s.dot(d)); if (s.lengthSq() < 1e-4) s.set(1, 0, 0); s.normalize(); up.crossVectors(s, d);
+    const q = (u, v) => [x + d.x * len * v + s.x * wide * u, y + d.y * len * v + s.y * wide * u - 0.12 * len * v * v, z + d.z * len * v + s.z * wide * u], A = q(-1, 0), B = q(1, 0), C = q(1, 1), D = q(-1, 1);
+    p.set([...A, ...B, ...C, ...A, ...C, ...D], i * 18); t.set([a, a, 1, a, 1, 1, a, a, 1, 1, a, 1], i * 12); tint.set(color);
+    for (let k = 0; k < 6; k++) { nn.set(soft, i * 18 + k * 3); c.set([tint.r, tint.g, tint.b], i * 18 + k * 3); }
+  });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(t, 2)); g.normalizeNormals();
+  return g;
+}
+function twigPicture() {
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), r = rng(88);
+  const leaf = (X, Y, a, L) => { x.save(); x.translate(X, Y); x.rotate(a); const v = 175 + r() * 80, g = x.createLinearGradient(0, -L * 0.3, 0, L * 0.3); g.addColorStop(0, `rgb(${v},${v},${v * 0.86})`); g.addColorStop(0.49, `rgb(${v * 0.86},${v * 0.9},${v * 0.72})`); g.addColorStop(0.52, `rgb(${v * 0.7},${v * 0.74},${v * 0.58})`); g.addColorStop(1, `rgb(${v * 0.86},${v * 0.88},${v * 0.72})`); x.fillStyle = g; x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(L * 0.22, -L * 0.34, L * 0.62, -L * 0.28, L, 0); x.bezierCurveTo(L * 0.62, L * 0.28, L * 0.22, L * 0.34, 0, 0); x.fill(); x.strokeStyle = 'rgba(255,255,220,.4)'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(0, 0); x.lineTo(L * 0.94, 0); for (let k = 1; k < 5; k++) for (const s of [-1, 1]) { x.moveTo(L * k * 0.17, 0); x.lineTo(L * (k * 0.17 + 0.15), s * L * 0.16); } x.stroke(); x.restore(); };
+  x.lineCap = 'round'; const arm = (X, Y, a, L, w, n) => { x.strokeStyle = 'rgb(112,96,74)'; x.lineWidth = w; x.beginPath(); x.moveTo(X, Y); const ex = X + Math.cos(a) * L, ey = Y + Math.sin(a) * L; x.lineTo(ex, ey); x.stroke(); for (let i = 0; i < n; i++) { const u = (i + 0.6) / n; leaf(X + Math.cos(a) * L * u, Y + Math.sin(a) * L * u, a + (i % 2 ? 1 : -1) * (0.65 + r() * 0.5), 66 + r() * 30); } leaf(ex, ey, a + (r() - 0.5) * 0.4, 84); };
+  const up = -PI / 2; arm(270, 505, up, 370, 7, 8); arm(270, 420, up - 0.75, 200, 5, 6); arm(270, 385, up + 0.75, 195, 5, 6); arm(270, 270, up - 0.6, 160, 4, 4); arm(270, 250, up + 0.62, 150, 4, 4);
+  x.fillStyle = '#fff'; x.fillRect(0, S - 14, 14, 14);         // plain leaves and bark take their colour from this corner
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; return tex;
+}
+const plainUv = (g) => { g.attributes.uv?.array.fill(0.004); return g; };
 const limb = (points, r0, r1, sides, color, rings = 10) => {
   const path = new THREE.CatmullRomCurve3(points.map((q) => new THREE.Vector3(...q))), g = new THREE.TubeGeometry(path, rings, 1, sides), P = g.attributes.position, at = new THREE.Vector3();
   for (let i = 0; i <= rings; i++) { path.getPointAt(i / rings, at); const r = lerp(r0, r1, i / rings) * (1 + 0.08 * Math.sin(i * 2.4)); for (let k = 0; k <= sides; k++) { const j = i * (sides + 1) + k; P.setXYZ(j, at.x + (P.getX(j) - at.x) * r, at.y + (P.getY(j) - at.y) * r, at.z + (P.getZ(j) - at.z) * r); } }
-  return tinted(g, color, (x, y) => 0.8 + 0.3 * hash(Math.round(y * 9), 3));
+  return tinted(plainUv(g), color, (x, y) => 0.8 + 0.3 * hash(Math.round(y * 9), 3));
 };
 const shift = (hex, r, k = 0.1) => `#${new THREE.Color(hex).offsetHSL((r() - 0.5) * 0.05, (r() - 0.5) * 0.12, (r() - 0.5) * k).getHexString()}`;
 
@@ -150,20 +171,19 @@ export function palm(k, far = false) {                         // about 9 m
     }
   }
   list.push(leaves(blades));
-  if (!far) for (let i = 0; i < 5; i++) list.push(tinted(new THREE.SphereGeometry(0.13, 10, 8).translate(1.3 + Math.cos(i * 1.3) * 0.22, 7.95, 0.1 + Math.sin(i * 1.3) * 0.22), '#6b4a2a'));
+  if (!far) for (let i = 0; i < 5; i++) list.push(tinted(plainUv(new THREE.SphereGeometry(0.13, 10, 8)).translate(1.3 + Math.cos(i * 1.3) * 0.22, 7.95, 0.1 + Math.sin(i * 1.3) * 0.22), '#6b4a2a'));
   return fuse(list);
 }
 export function broadleaf(k, far = false, seed = 5) {          // about 7 m
   const r = rng(seed), bark = '#5d4a3a', list = [limb([[0, -0.2, 0], [0.06, 1.3, 0.04], [0, 2.7, 0], [0.1, 4.4, 0.05]], 0.2, 0.07, far ? 5 : 10, bark, far ? 3 : 14)], puffs = [], all = [];
   for (let i = 0; i < 9; i++) { const a = i * 2.4, up = 3.6 + (i / 9) * 2.6, out = 1.55 * Math.sin(PI * clamp(0.25 + (i / 9) * 0.7, 0, 1)); puffs.push([Math.cos(a) * out, up, Math.sin(a) * out, 1.15 + r() * 0.45]); if (!far) list.push(limb([[0, 2 + i * 0.22, 0], [Math.cos(a) * out * 0.5, lerp(2 + i * 0.22, up, 0.6), Math.sin(a) * out * 0.5], [Math.cos(a) * out, up, Math.sin(a) * out]], 0.075, 0.02, 6, bark, 5)); }
-  const n = far ? 420 : Math.round(3600 * Math.min(k, 9)), size = far ? 0.42 : 0.24 / Math.sqrt(Math.min(k, 9));
-  for (const [x, y, z, R] of puffs) list.push(tinted(new THREE.IcosahedronGeometry(R * (far ? 0.66 : 0.36), 1).translate(x, y, z), far ? '#3d5c26' : '#263d1c', far ? (a, b, c) => 0.55 + 0.75 * clamp((b - 2.6) / 4, 0, 1) * (0.7 + 0.6 * hash(Math.round(a * 5), Math.round(c * 5 + b * 3))) : null));
+  const n = far ? 300 : Math.round(1500 * Math.min(k, 9)), size = far ? 1.05 : 0.6 / Math.min(k, 9) ** 0.28;
   for (let i = 0; i < n; i++) {
-    const [x, y, z, R] = puffs[i % puffs.length], u = r() * 2 - 1, a = r() * TAU, q = Math.sqrt(1 - u * u), dx = q * Math.cos(a), dz = q * Math.sin(a), rr = R * (far ? 0.78 + 0.3 * r() : 0.5 + 0.58 * Math.sqrt(r())), light = 0.7 + 0.5 * clamp((u + 1) / 2 + (y - 4.5) * 0.12, 0, 1);
-    const tone = new THREE.Color(shift('#55702f', r, 0.1)).multiplyScalar(light);
-    all.push([x + dx * rr, y + u * rr * 0.86, z + dz * rr, dx + (r() - 0.5) * 1.6, u * 0.5 + (r() - 0.5), dz + (r() - 0.5) * 1.6, size * (1 + r() * 0.6), size * 0.42, `#${tone.getHexString()}`, [dx * 0.8, u * 0.7 + 0.35, dz * 0.8]]);
+    const [x, y, z, R] = puffs[i % puffs.length], u = r() * 2 - 1, a = r() * TAU, q = Math.sqrt(1 - u * u), dx = q * Math.cos(a), dz = q * Math.sin(a), deep = r(), rr = R * (0.28 + 0.72 * Math.sqrt(deep)), light = (0.5 + 0.5 * deep) * (0.72 + 0.5 * clamp((u + 1) / 2 + (y - 4.5) * 0.12, 0, 1));
+    const tone = new THREE.Color(shift('#5f7c34', r, 0.09)).multiplyScalar(light * 1.45);
+    all.push([x + dx * rr, y + u * rr * 0.86, z + dz * rr, dx + (r() - 0.5) * 1.5, u * 0.5 + (r() - 0.4), dz + (r() - 0.5) * 1.5, size * (0.8 + r() * 0.5), size * 0.45, `#${tone.getHexString()}`, [dx * 0.8, u * 0.7 + 0.35, dz * 0.8]]);
   }
-  list.push(leaves(all));
+  list.push(sprays(all));
   return fuse(list);
 }
 export function pine(k, far = false) {                         // about 11 m
@@ -188,10 +208,10 @@ function tuft(flower) {                                        // a small clump 
   return leaves(all);
 }
 function shrub(k) {                                            // waist-high bush
-  const r = rng(61), all = [], list = [], n = Math.round(900 * k);
+  const r = rng(61), all = [], list = [], n = Math.round(420 * k);
   for (let i = 0; i < 9 && k > 0.2; i++) { const a = i * 2.4; list.push(limb([[0, -0.1, 0], [Math.cos(a) * 0.2, 0.35, Math.sin(a) * 0.2], [Math.cos(a) * 0.5, 0.8, Math.sin(a) * 0.5]], 0.018, 0.006, 5, '#4d4034', 4)); }
-  for (let i = 0; i < n; i++) { const a = r() * TAU, u = r(), q = Math.sqrt(1 - u * u), R = 0.62 + 0.2 * Math.sin(a * 3) + 0.12 * Math.sin(a * 5 + 1), rr = R * (0.55 + 0.5 * Math.sqrt(r())), dx = q * Math.cos(a), dz = q * Math.sin(a), size = (0.1 + r() * 0.05) / Math.sqrt(Math.max(0.2, Math.min(k, 3))); all.push([dx * rr, 0.12 + u * rr * 1.05, dz * rr, dx + (r() - 0.5) * 1.4, 0.3 + (r() - 0.3), dz + (r() - 0.5) * 1.4, size, size * 0.4, `#${new THREE.Color(shift('#45602c', r, 0.07)).multiplyScalar(0.6 + 0.55 * u).getHexString()}`, [dx * 0.8, u * 0.7 + 0.35, dz * 0.8]]); }
-  list.push(leaves(all));
+  for (let i = 0; i < n; i++) { const a = r() * TAU, u = r(), q = Math.sqrt(1 - u * u), R = 0.62 + 0.2 * Math.sin(a * 3) + 0.12 * Math.sin(a * 5 + 1), rr = R * (0.55 + 0.5 * Math.sqrt(r())), dx = q * Math.cos(a), dz = q * Math.sin(a), size = (0.24 + r() * 0.1) / Math.max(0.2, Math.min(k, 3)) ** 0.3; all.push([dx * rr, 0.12 + u * rr * 1.05, dz * rr, dx + (r() - 0.5) * 1.4, 0.3 + (r() - 0.3), dz + (r() - 0.5) * 1.4, size, size * 0.4, `#${new THREE.Color(shift('#45602c', r, 0.07)).multiplyScalar(0.6 + 0.55 * u).getHexString()}`, [dx * 0.8, u * 0.7 + 0.35, dz * 0.8]]); }
+  list.push(sprays(all));
   return fuse(list);
 }
 // Blades of grass that bend, dark at the root and pale at the tip. kind: grass, tall, flower, clover, stones
@@ -401,7 +421,7 @@ export async function buildMap(app, spec, { time, renderer }) {
 
   /* ---- plants: a fine version close by, a light one further away */
   const windy = (m, k) => { m.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>\n#ifdef USE_INSTANCING\nfloat sway = ${k} * position.y * position.y; vec3 root = instanceMatrix[3].xyz; transformed.x += sway * (sin(uTime * 1.3 + root.x * 0.13 + position.z) + 0.4 * sin(uTime * 3.1 + position.x * 2.0 + root.z)); transformed.z += sway * 0.7 * sin(uTime * 1.1 + root.z * 0.17 + position.x);\n#endif`); }; m.customProgramCacheKey = () => `wind${k}`; return m; };
-  const leafy = windy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, side: THREE.DoubleSide }), 0.0016), lawn = windy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 0.35), rock = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
+  const leafy = windy(new THREE.MeshStandardMaterial({ vertexColors: true, map: twigPicture(), alphaTest: 0.32, roughness: 0.66, side: THREE.DoubleSide }), 0.0016), lawn = windy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 0.35), rock = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
   const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), pv = new THREE.Vector3(), sv = new THREE.Vector3();
   // spots: [x, y, z, size, turn]; they are drawn in patches so near and far can be swapped patch by patch
   // best() makes the finest version; the few nearest are drawn with it in place of their ordinary one
@@ -441,7 +461,7 @@ export async function buildMap(app, spec, { time, renderer }) {
   const solids = [], hashed = new Map(), CELL = 16;            // what stops you: { x0, x1, z0, z1, top } or { x, z, r, top }
   function solid(s) { const x0 = s.x0 ?? s.x - s.r, x1 = s.x1 ?? s.x + s.r, z0 = s.z0 ?? s.z - s.r, z1 = s.z1 ?? s.z + s.r; solids.push(s); for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) { const k = i * 4096 + j; if (!hashed.has(k)) hashed.set(k, []); hashed.get(k).push(s); } }
 
-  const c0 = app.camera, kit = { app, group, add, spec, place, mood, level: L, shared, time, updates, lods, scatter, solid, leafy, lawn, rock, terrainAt, FINEST, palm, broadleaf, pine, tuft, boulder, Soup, sea, pause, focus: new THREE.Vector3() };
+  const c0 = app.camera, kit = { app, group, add, spec, place, mood, level: L, shared, time, updates, lods, scatter, solid, leafy, lawn, rock, terrainAt, FINEST, palm, broadleaf, pine, tuft, boulder, Soup, sea, pause, focus: new THREE.Vector3(), mirrors: [] };
   let town = null;
   if (place.city) town = await (await import('./open-world-city.js')).buildCity(kit);
 
@@ -549,22 +569,33 @@ export async function buildMap(app, spec, { time, renderer }) {
   const c = app.camera;
   let tick = 0;
   const api = {
-    id: spec.id, name: spec.name, level: quality, inView, whole, groundAt, collide, keep, focus: kit.focus, sea,
+    id: spec.id, name: spec.name, level: quality, inView, get whole() { return whole + (town?.bonus ?? 0); }, groundAt, collide, keep, focus: kit.focus, sea,
     talk: (...a) => town?.talk(...a) ?? false, partner: (...a) => town?.partner(...a) ?? null, cars: town?.cars ?? null, town,
   };
   const config = {
     sun: { dir: sunDir, color: mood.sunColor, intensity: mood.power }, fill: { sky: mood.fill[0], ground: mood.fill[1], intensity: mood.fill[2] }, rim: null, env: mood.env, exposure: mood.exposure,
     fog: { color: mood.fog, density: place.city ? 0.0021 : 0.0017 },
   };
+  // paint and glass show the street round them: one picture of it in every direction, taken when the map opens
+  let street = null;
+  function mirror() {
+    if (!group.parent) { tick = 3; return; }
+    const cube = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), eye = new THREE.CubeCamera(0.4, 3500, cube), gen = new THREE.PMREMGenerator(renderer), off = [];
+    eye.position.set(...(town?.mirrorAt ?? [0, 2, 0])); group.traverse((o) => { if (o.isInstancedMesh && !o.frustumCulled && o.visible) { o.visible = false; off.push(o); } });
+    const shade = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; eye.update(renderer, app.scene); renderer.shadowMap.autoUpdate = shade; for (const o of off) o.visible = true;
+    street = gen.fromCubemap(cube.texture); gen.dispose(); cube.dispose();
+    for (const m of kit.mirrors) { m.envMap = street.texture; m.envMapIntensity *= mood.env ?? 1; m.needsUpdate = true; }
+  }
   function update(dt) {
     kit.focus.copy(app.walking || api.driving ? c.position : app.controls.target);
     dome.position.copy(c.position);
     if (tick++ % 12 === 0) for (const l of lods) { const d = Math.hypot(l.x - c.position.x, l.z - c.position.z) - l.r; if (l.only) { l.near.visible = d < l.only; continue; } l.near.visible = d < l.reach; if (l.far) l.far.visible = !l.near.visible && d < (l.limit ?? Infinity); }
     if (tick % 12 === 1) choose();
     for (const u of updates) u(dt);
+    if (kit.mirrors.length && tick === 4) mirror();
   }
   update(0);
-  return { id: spec.id, group, config, env: envTarget, rig: null, openMap: api, update, release() { for (const s of [shared.uNoise.value]) s.dispose(); } };
+  return { id: spec.id, group, config, env: envTarget, rig: null, openMap: api, update, release() { street?.dispose(); for (const s of [shared.uNoise.value]) s.dispose(); } };
 }
 
 /* --------------------------------------------- the bar, and driving */
@@ -677,7 +708,7 @@ export function initOpenWorld(app) {
     r.pitch = lerp(r.pitch, Math.atan2(f - b, 2.7) + clamp((go ? 0.018 : 0) - (brake || (back && r.v > 1) ? 0.03 : 0), -0.05, 0.05), k * 0.6);
     r.roll = lerp(r.roll, Math.atan2(gy(0, 0.8) - gy(0, -0.8), 1.6) + clamp(turn * r.v * 0.006, -0.07, 0.07), k * 0.5);
     r.spin += (r.v * dt) / 0.34;
-    r.car.place(r.x, r.y, r.z, r.yaw, r.pitch, r.roll, r.spin);
+    r.car.place(r.x, r.y, r.z, r.yaw, r.pitch, r.roll, r.spin, r.steer, (brake || (back && r.v > 0.3) ? 1 : 0) + (r.steer > 0.12 && Math.abs(r.v) < 9 ? 2 : r.steer < -0.12 && Math.abs(r.v) < 9 ? 4 : 0));
     map.rider = r;
     // a camera on a soft spring behind the car, never inside a wall
     const far = 6.4 + Math.abs(r.v) * 0.07, side = r.v < -1 ? -1 : 1;

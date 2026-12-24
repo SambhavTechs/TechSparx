@@ -238,7 +238,7 @@ export function initGraphicsUltra(app) {
   function autofocus(dt) {
     if (!bokeh) return;
     // Fast mode has no post-processing at all; with Automatic, the blur is the first thing to go
-    bokeh.enabled = prefs.dof && !!graphics?.composer && (graphics.level ?? 3) >= 2 && !app.walking && !app.blueprint?.on;
+    bokeh.enabled = prefs.dof && !!graphics?.composer && (graphics.level ?? 3) >= 2 && !app.walking && !app.openMap && !app.blueprint?.on;      // a whole world stays sharp to the horizon
     if (!bokeh.enabled) return;
     // the picked shape, else the shape under the pointer (lens.js), else the middle of the view
     let point = null;

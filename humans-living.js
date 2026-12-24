@@ -285,6 +285,7 @@ function buildBody(person) {
 
 // The face, as a push and pull on a rounded skull. d is a direction; lengths are in half head heights.
 function face(dx, dy, dz, f) {
+  if (typeof f.fine === 'function') return f.fine(dx, dy, dz, f);      // a finer sculpt (crowd.js)
   const k = smooth(0.05, -0.95, dy);
   let x = dx * 0.745 * (1 - (0.21 - f[0] * 0.13) * k), y = dy, z = dz * 0.93;
   if (dz < 0) z *= 1.04 - 0.3 * smooth(-0.35, -0.95, dy);
@@ -329,7 +330,7 @@ function buildHead(person, feat) {
   s.piece(pts, faces, skin);
   const L = (BUILDS[o.build] ?? BUILDS.average).limb;
   s.loft(steps(-0.045, 0.15, 8).map((y) => { const t = smooth(0.02, -0.045, y); return oval(y, 0, lerp(-0.012, -0.004, t), (0.05 + t * 0.012) * L, (0.052 + t * 0.008) * L, 24, 2, (a) => 1 + 0.04 * bell(a - PI / 2 - 0.6, y - 0.03, 0.25, 0.06) + 0.04 * bell(a - PI / 2 + 0.6, y - 0.03, 0.25, 0.06)); }), skin);
-  for (const side of [-1, 1]) {
+  if (feat.ears) feat.ears(s, r, HEAD.y, skin); else for (const side of [-1, 1]) {
     s.add(new THREE.SphereGeometry(1, 18, 14).scale(0.05 * r, 0.17 * r, 0.1 * r).rotateX(-0.18).rotateY(side * 0.4).translate(side * 0.745 * r, HEAD.y - 0.03 * r, -0.03 * r), skin);
     s.add(new THREE.TorusGeometry(0.105 * r, 0.026 * r, 8, 22).scale(0.85, 1.35, 1).rotateY(side * (PI / 2 - 0.35)).rotateX(-0.18).translate(side * 0.77 * r, HEAD.y - 0.01 * r, -0.035 * r), skin);
   }

@@ -17,15 +17,54 @@ const bell = (x, y, a, b) => Math.exp(-((x * x) / (a * a) + (y * y) / (b * b)));
 const CLOTH = 0, SKIN = 1, HAIR = 2, EYE = 3, SHOE = 4, PHONE = 5, LID = 6, CUP = 7;
 const IRIS = ['#7a4a26', '#6a3f22', '#8a5c30', '#94803f', '#6d8c6c', '#6f93b4', '#8ba0ae'];
 
+/* ---------------------------------------------------------------- one face */
+
+// The head by its anatomy, in half head heights: the hairline, brows, foot of the nose and chin lie a third of a face apart,
+// the eyes sit half way up. Width and depth follow profile curves; bone and flesh are then pushed in and out.
+const along = (keys) => { const n = keys.length, m = keys.map((_, i) => { const a = keys[Math.max(0, i - 1)], b = keys[Math.min(n - 1, i + 1)]; return (b[1] - a[1]) / (b[0] - a[0]); }); return (t) => { if (t <= keys[0][0]) return keys[0][1]; if (t >= keys[n - 1][0]) return keys[n - 1][1]; let i = 0; while (keys[i + 1][0] < t) i++; const h = keys[i + 1][0] - keys[i][0], s = (t - keys[i][0]) / h, a = s * s, b = a * s; return (2 * b - 3 * a + 1) * keys[i][1] + (b - 2 * a + s) * h * m[i] + (3 * a - 2 * b) * keys[i + 1][1] + (b - a) * h * m[i + 1]; }; };
+const WIDE = along([[-1, 0], [-0.985, 0.13], [-0.93, 0.25], [-0.82, 0.375], [-0.66, 0.505], [-0.48, 0.595], [-0.28, 0.645], [-0.08, 0.675], [0.12, 0.685], [0.36, 0.68], [0.56, 0.625], [0.74, 0.51], [0.88, 0.345], [0.97, 0.165], [1, 0]]);
+const FORE = along([[-1, 0.46], [-0.985, 0.6], [-0.93, 0.685], [-0.84, 0.715], [-0.72, 0.7], [-0.6, 0.735], [-0.44, 0.755], [-0.2, 0.765], [0, 0.775], [0.16, 0.81], [0.34, 0.815], [0.54, 0.745], [0.72, 0.6], [0.87, 0.4], [0.97, 0.18], [1, -0.05]]);
+const REAR = along([[-1, -0.46], [-0.93, -0.28], [-0.8, -0.02], [-0.6, 0.32], [-0.35, 0.65], [-0.08, 0.86], [0.2, 0.955], [0.45, 0.93], [0.68, 0.76], [0.86, 0.5], [0.96, 0.24], [1, 0.05]]);
+const MIDST = along([[-1, 0.46], [-0.9, 0.33], [-0.7, 0.1], [-0.4, -0.04], [0, -0.06], [1, -0.05]]);
+const EYE_AT = { x: 0.298, y: 0.0, z: 0.602, r: 0.112 }, MOUTH = -0.612;
+function visage(dx, dy, dz, f) {
+  const w = Math.max(1e-6, Math.sqrt(Math.max(0, 1 - dy * dy))), y = dy, s = clamp(dx / w, -1, 1), c = clamp(dz / w, -1, 1), jaw = 1 + (f[0] - 0.5) * 0.17 * smooth(-0.1, -0.7, y), mid = MIDST(y);
+  let x = WIDE(y) * jaw * Math.sign(s) * Math.abs(s) ** 0.88, z = c > 0 ? mid + (FORE(y) - mid) * c ** 0.8 : mid - (REAR(y) + mid) * (-c) ** 0.9, Y = y;
+  const front = smooth(0.12, 0.5, c); if (front <= 0) return [x, y, z];
+  const a = Math.abs(x), wide = 0.84 + f[1] * 0.42, long = 0.9 + f[3] * 0.2, u = 1 - 0.32 * bell(x, 0, 0.032, 1), full = 0.75 + f[2] * 0.6;
+  z += front * (
+    -0.082 * bell(a - 0.3, y - 0.005, 0.165, 0.082) - 0.05 * bell(a - 0.155, y - 0.015, 0.05, 0.065)                               // eye sockets
+    + (0.024 + f[2] * 0.02) * bell(a - 0.25, y - 0.155, 0.2, 0.05) - 0.012 * bell(x, y - 0.17, 0.05, 0.06)                           // brow ridge
+    + long * (0.055 * smooth(0.17, 0.0, y) + 0.135 * smooth(0.05, -0.33, y)) * bell(x, 0, 0.05 + 0.03 * smooth(0, -0.35, y), 1) * smooth(-0.452, -0.388, y)      // bridge of the nose
+    + 0.045 * bell(x, y + 0.352, 0.072 * wide, 0.052) + 0.088 * bell(a - 0.098 * wide, y + 0.378, 0.04, 0.044) - 0.045 * bell(a - 0.047 * wide, y + 0.43, 0.026, 0.017) - 0.018 * bell(a - 0.155 * wide, y + 0.36, 0.022, 0.05)      // tip, wings, nostrils
+    + (0.022 + f[3] * 0.022) * bell(a - 0.45, y + 0.13, 0.15, 0.09) - (0.03 - f[0] * 0.02) * bell(a - 0.47, y + 0.47, 0.12, 0.15)     // cheekbone, hollow under it
+    + 0.034 * bell(x, y + 0.6, 0.25, 0.14) - 0.014 * bell(x, y + 0.505, 0.026, 0.05)                                                  // round of the teeth, groove above the lip
+    + 0.03 * full * u * bell(x, y + 0.575, 0.165, 0.026) + 0.038 * full * bell(x, y + 0.655, 0.13, 0.035) - 0.034 * bell(x, y - MOUTH + 0.011 * Math.cos(x * 17), 0.19, 0.011) - 0.016 * bell(a - 0.212, y - MOUTH, 0.028, 0.03)
+    - 0.03 * bell(x, y + 0.735, 0.17, 0.035) + 0.036 * bell(x, y + 0.865, 0.135, 0.075) - 0.013 * bell(a - 0.19 + (y + 0.44) * 0.35, y + 0.52, 0.022, 0.1));     // chin, smile lines
+  x += Math.sign(x) * front * 0.014 * bell(a - 0.6, y + 0.12, 0.12, 0.1);
+  return [x, Y, z];
+}
+// an ear: rim, bowl and lobe
+function ears(s, r, high, skin) {
+  for (const side of [-1, 1]) {
+    const place = (g) => g.rotateX(-0.16).rotateY(side * 0.42).translate(side * 0.632 * r, high - 0.16 * r, -0.1 * r), rim = [];
+    for (let i = 0; i <= 26; i++) { const a = -0.9 + (i / 26) * 4.5, up = Math.sin(a), k = 1 - 0.3 * smooth(-0.2, -1, up); rim.push(new THREE.Vector3(side * (0.055 + 0.02 * up) * r, up * 0.245 * r, (-0.03 - Math.cos(a) * 0.13 * k) * -r * -1)); }
+    s.add(place(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rim), 40, 0.026 * r, 9)), skin);
+    s.add(place(new THREE.SphereGeometry(1, 22, 16).scale(0.045 * r, 0.235 * r, 0.14 * r).translate(side * 0.026 * r, 0, -0.015 * r)), skin);
+    s.add(place(new THREE.SphereGeometry(1, 14, 10).scale(0.034 * r, 0.07 * r, 0.062 * r).translate(side * 0.035 * r, -0.2 * r, 0.035 * r)), skin);
+    s.add(place(new THREE.SphereGeometry(1, 12, 8).scale(0.03 * r, 0.05 * r, 0.03 * r).translate(side * 0.045 * r, -0.03 * r, 0.075 * r)), skin);
+  }
+}
+
 /* ---------------------------------------------------------------- one person */
 
 export function figure(person, parts) {
   const { Sculpt, buildHead, buildBody, face, HEAD, B, BODY, SX, WR, adult } = parts, r = HEAD.r, hash = (k) => { const x = Math.sin(k * 12.9898 + (person.persona?.face?.[0] ?? 0.5) * 78.233 + (person.persona?.face?.[1] ?? 0.5) * 37.7) * 43758.5453; return x - Math.floor(x); };
-  const feat = [...(person.persona?.face ?? [0.5, 0.5, 0.5, 0.5])]; feat.fine = true;
+  const feat = [...(person.persona?.face ?? [0.5, 0.5, 0.5, 0.5])]; feat.fine = visage; feat.ears = ears;
   const skin = new THREE.Color(person.skin), hair = new THREE.Color(person.hairColor), same = (c, i, k) => Math.abs(c[i] - k.r) + Math.abs(c[i + 1] - k.g) + Math.abs(c[i + 2] - k.b) < 1e-4;
   const at = (x, y, z) => [x * r, HEAD.y + y * r, z * r], list = [];
   // where the surface of the face is, in front of the point (x, y)
-  const front = (x, y) => { let dx = x / 0.745, dy = y; const dz = Math.sqrt(Math.max(0.02, 1 - dx * dx - dy * dy)); return face(dx, dy, dz, feat)[2]; };
+  const front = (x, y) => { const w = Math.sqrt(1 - y * y), s = Math.min(0.98, (Math.abs(x) / WIDE(y)) ** (1 / 0.88)); return visage(Math.sign(x) * s * w, y, Math.sqrt(1 - s * s) * w, feat)[2]; }, above = (v) => { const l = v.length(), q = visage(v.x / l, v.y / l, v.z / l, feat); return l > Math.hypot(...q) * 1.012; };
   const put = (g, stuff, onHead) => {
     const n = g.attributes.position.count, P = g.attributes.position.array, C = g.attributes.color.array, out = new THREE.BufferGeometry(), S = new Float32Array(n), T = new Float32Array(n), bone = new Float32Array(n * 4), weight = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
@@ -42,7 +81,7 @@ export function figure(person, parts) {
   put(body, (c, i) => (same(c, i, skin) ? SKIN : shoe[i + 1] < 0.1 ? SHOE : CLOTH), null);
 
   /* the head: skin with the colour a living face has */
-  const { head, tail } = buildHead(person, feat, true), P = head.attributes.position.array, C = head.attributes.color.array, tag = new Float32Array(P.length / 3), beard = adult && ['short', 'buzz', 'locs', 'afro', 'curly'].includes(person.hair) && hash(3) < 0.55 ? 0.15 + hash(4) * 0.5 : 0;
+  const { head, tail } = buildHead(person, feat, true), P = head.attributes.position.array, C = head.attributes.color.array, tag = new Float32Array(P.length / 3), beard = adult && ['short', 'buzz', 'locs', 'afro', 'curly'].includes(person.hair) && hash(3) < 0.55 ? 0.1 + hash(4) * 0.36 : 0;
   const lip = skin.clone().multiply(new THREE.Color(0.9, 0.52, 0.5)).lerp(new THREE.Color('#9a4540'), 0.3 * clamp(skin.g * 2.4, 0.15, 1)), c = new THREE.Color();
   for (let i = 0; i < tag.length; i++) {
     if (!same(C, i * 3, skin)) { tag[i] = HAIR; continue; }
@@ -50,19 +89,19 @@ export function figure(person, parts) {
     const x = P[i * 3] / r, y = (P[i * 3 + 1] - HEAD.y) / r, z = P[i * 3 + 2] / r, a = Math.abs(x), f = smooth(0.2, 0.6, z);
     if (f <= 0) { continue; }
     c.fromArray(C, i * 3);
-    const mouth = f * smooth(1, 0.72, Math.hypot(x / 0.235, (y + 0.405) / (y > -0.405 ? 0.062 - 0.012 * bell(x, 0, 0.035, 1) : 0.078)));
-    const stubble = beard * f * smooth(-0.22, -0.36, y) * smooth(0.0, 0.05, Math.hypot(x / 1.7, (y + 0.4) * 1.2) - 0.1) + beard * f * bell(x, y + 0.31, 0.2, 0.035);
-    c.multiplyScalar(1 - f * 0.2 * bell(a - 0.3, y - 0.07, 0.17, 0.1) - f * 0.16 * bell(x, y + 0.27, 0.1, 0.03) - f * 0.13 * bell(x, y + 0.53, 0.18, 0.04));
+    const mouth = f * smooth(1, 0.74, Math.hypot(x / 0.222, (y - MOUTH) / (y > MOUTH ? 0.062 - 0.013 * bell(x, 0, 0.035, 1) : 0.078)));
+    const stubble = beard * f * smooth(-0.38, -0.78, y + 0.3 * smooth(0.25, 0.62, a)) * smooth(0.0, 0.05, Math.hypot(x / 1.7, (y - MOUTH) * 1.2) - 0.1) + beard * f * bell(x, y + 0.51, 0.2, 0.035);
+    c.multiplyScalar(1 - f * 0.2 * bell(a - 0.29, y - 0.03, 0.16, 0.085) - f * 0.1 * bell(a - 0.27, y + 0.11, 0.11, 0.03) - f * 0.24 * bell(x, y + 0.45, 0.1, 0.022) - f * 0.55 * bell(a - 0.046, y + 0.432, 0.02, 0.012) - f * 0.13 * bell(x, y + 0.735, 0.18, 0.04) - f * 0.1 * bell(a - 0.19 + (y + 0.44) * 0.35, y + 0.52, 0.02, 0.09));
     if (stubble > 0) c.lerp(hair, Math.min(0.55, stubble));
     if (mouth > 0) c.lerp(lip, mouth * 0.85);
-    const line = f * bell(0, y + 0.405 + 0.012 * Math.cos(x * 16), 1, 0.009) * smooth(0.235, 0.2, a); c.multiplyScalar(1 - 0.6 * line);
+    const line = f * bell(0, y - MOUTH + 0.011 * Math.cos(x * 17), 1, 0.0085) * smooth(0.225, 0.19, a); c.multiplyScalar(1 - 0.6 * line);
     c.toArray(C, i * 3);
   }
   put(head, (_, i) => tag[i / 3], true);
   /* locks of hair laid over it, combed away from the crown */
   if (person.hair !== 'none' && person.hair !== 'locs') {
     const s = new Sculpt(false), N = head.attributes.normal.array, roots = [], style = person.hair, wild = style === 'curly' || style === 'afro', many = { buzz: 700, short: 1500, curly: 2000, afro: 2600 }[style] ?? 1300, tone = new THREE.Color(), v = new THREE.Vector3(), n = new THREE.Vector3(), d = new THREE.Vector3(), w = new THREE.Vector3(), crown = new THREE.Vector3(0.12, 1.0, -0.42), q = new THREE.Vector3(), skull = new THREE.Vector3(), pts = [], faces = [], tones = [];
-    for (let i = 0; i < tag.length; i++) if (tag[i] === HAIR) { v.set(P[i * 3], P[i * 3 + 1] - HEAD.y - BODY.neck.y, P[i * 3 + 2]).divideScalar(r); if (Math.hypot(v.x / 0.745, v.y, v.z / (v.z < 0 ? 0.95 : 0.93)) > 1.004 && !(v.z > 0.35 && v.y < 0.36)) roots.push(i); }
+    for (let i = 0; i < tag.length; i++) if (tag[i] === HAIR) { v.set(P[i * 3], P[i * 3 + 1] - HEAD.y - BODY.neck.y, P[i * 3 + 2]).divideScalar(r); if (above(v) && !(v.z > 0.35 && v.y < 0.42)) roots.push(i); }
     for (let k = 0; k < many && roots.length; k++) {
       const i = roots[Math.floor(hash(k + 10) * roots.length)]; v.set(P[i * 3], P[i * 3 + 1] - HEAD.y - BODY.neck.y, P[i * 3 + 2]).divideScalar(r); n.set(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]);
       if (person.kind === 'worker' && v.y > 0.35) continue;
@@ -80,10 +119,22 @@ export function figure(person, parts) {
       const g = s.done(); g.attributes.color.array.set(tones); put(g, HAIR, true);
     }
   }
-  if (tail) put(tail, HAIR, true);
+  if (tail && (person.hair === 'long' || person.hair === 'bob')) {      // long hair: overlapping locks that hang from the crown and curve in at the ends
+    const s = new Sculpt(false), pts = [], faces = [], tones = [], tone = new THREE.Color(), end = person.hair === 'long' ? -1.75 : -0.86, J = 12;
+    for (let k = 0; k < 420; k++) {
+      const layer = k % 3, a = lerp(0.86, TAU - 0.86, hash(k + 0.13)), sin = Math.sin(a), cos = Math.cos(a), low = end + 0.28 * hash(k + 0.37) + 0.12 * layer, base = pts.length, wide = 0.045 + 0.035 * hash(k + 0.7), wave = hash(k + 0.9) * 6;
+      tone.copy(hair).multiplyScalar(0.55 + 0.75 * hash(k + 0.51) - 0.1 * (2 - layer));
+      for (let j = 0; j <= J; j++) {
+        const t = j / J, y = lerp(0.62 - 0.3 * hash(k + 0.6), low, t), cap = y > 0 ? 1 - 0.5 * (y / 0.95) ** 2.4 : 1, R = (0.735 + 0.035 * layer + 0.05 * smooth(0, -0.6, y) - 0.1 * smooth(0.6, 1, t)) * cap, out = 0.014 * Math.sin(t * 9 + wave), x = sin * R * 0.97, z = cos * (cos < 0 ? R * 1.3 : R) - 0.06 - 0.05 * t, w = wide * (1 - 0.7 * t ** 3);
+        for (const e of [-1, 0, 1]) { const h = e ? 0 : 0.02; pts.push(at(x + cos * w * e + sin * (h + out) + 0.02 * Math.sin(t * 5 + wave), y, z - sin * w * e + cos * (h + out))); const d = (0.7 + 0.35 * t) * (e ? 0.8 : 1.1); tones.push(tone.r * d, tone.g * d, tone.b * d); }
+      }
+      for (let j = 0; j < J; j++) for (const e of [0, 1]) { const q = base + j * 3 + e; faces.push([q, q + 3, q + 4], [q, q + 4, q + 1]); }
+    }
+    const turned = faces.flatMap(([x, y, z]) => [[x, y, z], [x, z, y].map((i) => i + pts.length)]); s.piece([...pts, ...pts.map((q) => [...q])], turned, '#fff'); const g = s.done(); g.attributes.color.array.set([...tones, ...tones]); put(g, HAIR, true);
+  } else if (tail) put(tail, HAIR, true);
 
   /* eyes, lids and brows */
-  const iris = new THREE.Color(IRIS[Math.floor(hash(1) * IRIS.length)]), white = new THREE.Color('#d3cac0'), pink = new THREE.Color('#c79a8c'), lash = new THREE.Color('#1d1310'), R = 0.122, eye = { x: 0.292, y: 0.05, z: 0.675 };
+  const iris = new THREE.Color(IRIS[Math.floor(hash(1) * IRIS.length)]), white = new THREE.Color('#b9b0a7'), pink = new THREE.Color('#a87a6d'), lash = new THREE.Color('#1d1310'), R = EYE_AT.r, eye = EYE_AT;
   const sheet = (cols, rows, point, color, stuff) => {        // a small curved patch
     const s = new Sculpt(false), pts = [], faces = [], paint = [];
     for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) { const u = i / cols, v = j / rows; pts.push(at(...point(u, v))); paint.push(color(u, v)); }
@@ -104,13 +155,13 @@ export function figure(person, parts) {
     }, EYE);
     const open = (u) => Math.max(0, 1 - (u / 1.02) ** 2), slant = (u) => side * u * 0.05;
     const skinTone = (v, dark) => (v < 0.09 && dark ? lash.clone() : skin.clone().multiplyScalar(lerp(0.82, 0.93, v)));
-    sheet(24, 9, (u, v) => { const h = lerp(-1.3, 1.3, u), e = 0.3 * open(h) ** 0.8 + slant(h); return dir(h, lerp(e, 1.25, v), v < 0.08 ? 1.13 : lerp(1.1, 1.02, v)); }, (u, v) => skinTone(v, true), LID);
-    sheet(24, 7, (u, v) => { const h = lerp(-1.3, 1.3, u), e = -0.27 * open(h) ** 0.9 + slant(h); return dir(h, lerp(e, -1.2, v), lerp(1.08, 0.99, v)); }, (u, v) => skinTone(v, false), SKIN);
+    sheet(24, 9, (u, v) => { const h = lerp(-1.3, 1.3, u), e = 0.235 * open(h) ** 0.72 + slant(h); return dir(h, lerp(e, 1.25, v), v < 0.08 ? 1.13 : lerp(1.1, 1.02, v)); }, (u, v) => skinTone(v, true), LID);
+    sheet(24, 7, (u, v) => { const h = lerp(-1.3, 1.3, u), e = -0.275 * open(h) ** 0.8 + slant(h); return dir(h, lerp(e, -1.2, v), lerp(1.08, 0.99, v)); }, (u, v) => skinTone(v, false), SKIN);
     // a brow: short hairs lying outwards
-    const s = new Sculpt(false), n = 34, thick = adult ? 1 : 0.7;
+    const s = new Sculpt(false), n = 34, thick = adult ? 0.8 : 0.6, browed = `#${hair.clone().lerp(skin, 0.3).getHexString()}`;
     for (let k = 0; k < n * 3; k++) {
-      const t = (k % n) / n, row = Math.floor(k / n) - 1, x = 0.12 + t * 0.4, y = 0.205 + 0.055 * Math.sin(t * PI * 0.8 + 0.35) - 0.03 * t + row * 0.016 * (1 - t * 0.7) + 0.02 * feat[2], len = 0.07 * (1 - t * 0.35), up = lerp(0.9, -0.25, t), z = front(x, y) + 0.004, x2 = x + len * Math.cos(up * 0.8), y2 = y + len * Math.sin(up * 0.8) * 0.6, z2 = front(x2, y2) + 0.01, w = 0.0085 * thick;
-      s.piece([[x, y - w, z], [x, y + w, z], [x2, y2, z2], [x + len * 0.5, (y + y2) / 2, Math.max(z, z2) + 0.016]].map(([a, b, d]) => at(side * a, b, d)), side > 0 ? [[0, 3, 1], [1, 3, 2], [2, 3, 0]] : [[0, 1, 3], [1, 2, 3], [2, 0, 3]], person.hairColor);
+      const t = (k % n) / n, row = Math.floor(k / n) - 1, x = 0.12 + t * 0.4, y = 0.135 + 0.055 * Math.sin(t * PI * 0.8 + 0.35) - 0.03 * t + row * 0.016 * (1 - t * 0.7) + 0.02 * feat[2], len = 0.07 * (1 - t * 0.35), up = lerp(0.9, -0.25, t), z = front(x, y) + 0.004, x2 = x + len * Math.cos(up * 0.8), y2 = y + len * Math.sin(up * 0.8) * 0.6, z2 = front(x2, y2) + 0.01, w = 0.0085 * thick;
+      s.piece([[x, y - w, z], [x, y + w, z], [x2, y2, z2], [x + len * 0.5, (y + y2) / 2, Math.max(z, z2) + 0.016]].map(([a, b, d]) => at(side * a, b, d)), side > 0 ? [[0, 3, 1], [1, 3, 2], [2, 3, 0]] : [[0, 1, 3], [1, 2, 3], [2, 0, 3]], browed);
     }
     put(s.done(), HAIR, true);
   }
@@ -220,7 +271,7 @@ export function motionClips(parts, frames = 40) {
 
 function surface(clip, uNoise, uTime, parts) {
   const tex = new THREE.DataTexture(clip.data, clip.width, clip.height, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true;
-  const shared = { uClip: { value: tex }, uNoise, uTime }, { HEAD, BODY } = parts, r = HEAD.r, f = (x) => x.toFixed(5), eye = `vec3(sign(position.x) * ${f(0.292 * r)}, ${f(BODY.neck.y + HEAD.y + 0.05 * r)}, ${f(0.675 * r)})`;
+  const shared = { uClip: { value: tex }, uNoise, uTime }, { HEAD, BODY } = parts, r = HEAD.r, f = (x) => x.toFixed(5), eye = `vec3(sign(position.x) * ${f(EYE_AT.x * r)}, ${f(BODY.neck.y + HEAD.y + EYE_AT.y * r)}, ${f(EYE_AT.z * r)})`;
   const head = `attribute vec4 aBone; attribute vec4 aWeight; attribute float aStuff; attribute float aTurn; attribute vec4 aGait; attribute vec4 aLook; uniform sampler2D uClip; uniform float uTime; varying float vStuff; varying vec3 vRest; varying float vSeed;
     mat4 boneAt(float b, int row) { int k = int(b + 0.5) * 3; vec4 x = texelFetch(uClip, ivec2(k, row), 0), y = texelFetch(uClip, ivec2(k + 1, row), 0), z = texelFetch(uClip, ivec2(k + 2, row), 0); return mat4(x.x, y.x, z.x, 0.0, x.y, y.y, z.y, 0.0, x.z, y.z, z.z, 0.0, x.w, y.w, z.w, 1.0); }
     mat4 skinAt(int row) { mat4 m = boneAt(aBone.x, row) * aWeight.x; if (aWeight.y > 0.0) m += boneAt(aBone.y, row) * aWeight.y; if (aWeight.z > 0.0) m += boneAt(aBone.z, row) * aWeight.z; if (aWeight.w > 0.0) m += boneAt(aBone.w, row) * aWeight.w; return m; }
@@ -248,7 +299,7 @@ function surface(clip, uNoise, uTime, parts) {
         } else if (isSkin) {
           vec4 a = texture2D(uNoise, flat_ * vec2(3.0, 2.3) + vSeed), b = texture2D(uNoise, flat_ * 13.0);
           float h = (vRest.y - ${f(BODY.neck.y + HEAD.y)}) / ${f(r)}, x = vRest.x / ${f(r)}, z = vRest.z / ${f(r)}, on = smoothstep(-0.95, -0.7, h);
-          float flush = on * (exp(-pow((abs(x) - 0.42) / 0.2, 2.0) - pow((h + 0.2) / 0.17, 2.0)) * 0.7 + exp(-pow(x / 0.13, 2.0) - pow((h + 0.14) / 0.1, 2.0)) * 0.8 + smoothstep(0.7, 0.8, abs(x)) * smoothstep(0.3, 0.0, abs(z)) * 0.8) * step(-0.15, z);
+          float flush = on * (exp(-pow((abs(x) - 0.42) / 0.2, 2.0) - pow((h + 0.27) / 0.17, 2.0)) * 0.7 + exp(-pow(x / 0.13, 2.0) - pow((h + 0.35) / 0.1, 2.0)) * 0.8 + smoothstep(0.66, 0.74, abs(x)) * smoothstep(0.3, 0.0, abs(z)) * 0.8) * step(-0.15, z);
           diffuseColor.rgb *= mix(vec3(1.0), vec3(1.08, 0.8, 0.76), flush * (0.2 + 0.4 * smoothstep(0.05, 0.4, diffuseColor.g)) + (a.r - 0.5) * 0.35) * (0.94 + 0.12 * a.b) * (1.0 + (b.g - 0.5) * 0.14 * close);
           pBump = vec3(b.r - 0.5, b.b - 0.5, 0.0) * 0.3 * close; pWarm = 1.0;
         } else if (vStuff < 2.5) {

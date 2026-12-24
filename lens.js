@@ -21,7 +21,7 @@ const SPACINGS = [['0.05 mm', 0.05], ['0.5 mm', 0.5], ['1 mm', 1], ['1 cm', 10],
 const BASEPLATES = [12, 24, 48, 96, 200];
 
 const LensShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVig: { value: 0.2 }, uFringe: { value: 0.0014 }, uGrain: { value: 0.015 }, uRes: { value: new THREE.Vector2(1, 1) } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVig: { value: 0.2 }, uFringe: { value: 0.0004 }, uGrain: { value: 0.015 }, uRes: { value: new THREE.Vector2(1, 1) } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float uTime, uVig, uFringe, uGrain; uniform vec2 uRes;
