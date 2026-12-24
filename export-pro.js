@@ -295,6 +295,18 @@ export function initExportPro(app) {
       say(`Saved ${FILE}.stl.${leftOut()}`, true);
     }));
 
+  /* --------------------------------------------------------------- 3MF */
+
+  formatCard('3MF', 'Printing and CAD, parts kept separate', 'Every part stays its own object with its name and color. Opens in slicers and CAD programs.', 'Download 3MF')
+    .addEventListener('click', () => run('Making the 3MF', async () => {
+      const { threeMF } = await import('./cad-files.js');
+      const meshes = worldMeshes(app, printMatrix());
+      const data = await threeMF(meshes.map((m) => ({ name: m.name, geometry: m.geometry, color: `#${averageColor(m.geometry, m.material).getHexString()}` })));
+      freeAll(meshes);
+      app.saveFile(data, `${FILE}.3mf`, 'model/3mf');
+      say(`Saved ${FILE}.3mf.${leftOut()}`, true);
+    }));
+
   /* --------------------------------------------------------------- GLB */
 
   formatCard('GLB', 'Games, web, 3D apps', 'One file with every shape, its colours and its real materials: metal, glass, shine.', 'Download GLB')

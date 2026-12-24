@@ -330,7 +330,7 @@ export function initNpcAI(app) {
       const mates = [...brains.entries()].filter(([o, ob]) => o !== obj && world.children.includes(o) && !blockedReason(o) && !o.userData.person.seat
         && (!ob.task || ob.task.type === 'walk' && !ob.task.then) && ['roam', 'social', 'tinker'].includes(ob.mode));
       mates.sort((x, y) => x[0].position.distanceTo(obj.position) - y[0].position.distanceTo(obj.position));
-      const mate = mates[0]?.[0];
+      const mate = app.society ? app.society.mate(obj, mates.map((m) => m[0])) : mates[0]?.[0];       // friends first, never someone they avoid
       if (mate) {
         const dir = obj.position.clone().sub(mate.position).setY(0);
         if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
@@ -400,6 +400,7 @@ export function initNpcAI(app) {
     d.social = clamp(d.social + dt * (t?.type === 'talk' ? -0.08 : 0.007), 0, 1);
     d.tinker = clamp(d.tinker + dt * (t?.type === 'inspect' && t.gadget ? -0.1 : b.mode === 'tinker' ? 0.012 : 0.005), 0, 1);
 
+    app.society?.live(obj, b, dt);
     if (seated) {
       b.thought = 'Resting';
       app.humans?.setMood(obj, d.energy < 0.4 ? 'tired' : null);
@@ -425,7 +426,7 @@ export function initNpcAI(app) {
       const dist = flat.distanceTo(obj.position);
       // slow down to turn, and to stop
       const off = Math.atan2(flat.x - obj.position.x, flat.z - obj.position.z) - yawOf(obj), away2 = Math.abs(Math.atan2(Math.sin(off), Math.cos(off)));
-      const full = (t.then === 'follow' ? 1.05 : 0.72) * h * clamp(1.15 - away2 / 1.5, 0.12, 1) * (t.path.length === 1 ? clamp(dist / (0.35 * h), 0.3, 1) : 1);
+      const full = (t.then === 'follow' ? 1.05 : 0.72 * (app.society?.pace(obj) ?? 1)) * (t.hurry ?? 1) * h * clamp(1.15 - away2 / 1.5, 0.12, 1) * (t.path.length === 1 ? clamp(dist / (0.35 * h), 0.3, 1) : 1);
       t.pace = (t.pace ?? 0) + (full - (t.pace ?? 0)) * (1 - Math.exp(-5 * dt));
       const pace = t.pace;
       if (dist < 0.08 * h) {
@@ -436,7 +437,8 @@ export function initNpcAI(app) {
       face(obj, flat, dt);
       // keep a little apart from other people
       const move = flat.clone().sub(obj.position).normalize();
-      for (const o of brains.keys()) {
+      if (app.society) move.add(app.society.steer(obj, move, pace, h));
+      else for (const o of brains.keys()) {
         if (o === obj || !world.children.includes(o)) continue;
         const away = obj.position.clone().sub(o.position).setY(0);
         const gap = away.length();
@@ -491,7 +493,7 @@ export function initNpcAI(app) {
         drive(who, GESTURES[g], g);
       }
       brainOf(p).drives.social = clamp(brainOf(p).drives.social - dt * 0.08, 0, 1);
-      if (t.time <= 0) { app.humans?.setMood(obj, 'happy'); endTask(obj, b, rand(2, 4)); }
+      if (t.time <= 0) { app.society?.met(obj, p); if (!app.society) app.humans?.setMood(obj, 'happy'); endTask(obj, b, rand(2, 4)); }
       return;
     }
 
@@ -665,6 +667,13 @@ export function initNpcAI(app) {
       if (b.task) endTask(obj, b);
       b.task = { type: 'pose', key: 'listen', time: seconds, face: point.clone(), look: look.clone() };
       b.thought = 'Talking with you';
+    },
+    // Had enough: they turn and walk off, briskly.
+    leave(obj, from) {
+      if (obj.parent !== world || blockedReason(obj)) return;
+      const b = brainOf(obj), h = heightOf(obj), away = obj.position.clone().sub(from).setY(0).normalize();
+      if (b.task) endTask(obj, b);
+      for (const [d, a] of [[5, 0], [4, 0.7], [4, -0.7], [3, 1.5], [3, -1.5]]) { const p = obj.position.clone().addScaledVector(away.clone().applyAxisAngle(UP, a), d * h * 0.6); if (Math.abs(p.x) < half - 0.5 && Math.abs(p.z) < half - 0.5 && goTo(obj, b, p, null, 'Walking away')) { b.task.hurry = 1.5; return; } }
     },
     stop(obj) { const b = brainOf(obj); if (b.task) endTask(obj, b); b.satByAI = false; if (obj.userData.mind) obj.userData.mind = { ...obj.userData.mind, resting: false }; },
     settle(obj) { const b = brains.get(obj); if (b) { b.home.copy(obj.position); b.wait = 3; b.indoors = (app.living?.groundAt(obj.position.x, obj.position.z, levelOf(obj) + 0.05) ?? 0) > 0; } },

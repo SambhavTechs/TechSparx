@@ -34,6 +34,7 @@ import { initBuild } from './build.js';
 import { initVision } from './vision.js';
 import { initHouse } from './house.js';
 import { initMotion } from './motion.js';
+import { initCadStudio } from './cad-studio.js';
 import { initWalk } from './walk.js';
 import { initCircuit } from './circuit.js';
 import { initLook, giveFinish, microTexture } from './look.js';
@@ -1211,6 +1212,9 @@ function buildLibrary() {
   const generatorsGrid = section('generators', 'Shape Generators');
   $('#basicSection').after($('#generatorsSection'));
   const partsGrid = section('parts', 'Machine Parts');
+  section('cad', 'Part Workshop');
+  $('#partsSection').before($('#cadSection'));
+  $('#cadSection').hidden = true;
   const electronicsGrid = section('electronics', 'Electronics and Circuits');
   for (const [kind, spec] of Object.entries(PARTS)) {
     const geometry = makePart(kind, {});
@@ -1362,13 +1366,13 @@ function updateNoMatch() {
 
 function filterLibrary() {
   const query = $('#search').value.trim().toLowerCase();
-  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'generators', 'parts', 'electronics', 'people', 'local', 'scapes']) {
+  for (const id of [...SHAPE_GROUPS.map((g) => g.id), 'generators', 'cad', 'parts', 'electronics', 'people', 'local', 'scapes']) {
     let shown = 0;
     for (const button of $$(`#${id}Grid .item`)) {
       button.hidden = !button.dataset.search.includes(query);
       if (!button.hidden) shown++;
     }
-    $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== ({ parts: 'parts', electronics: 'parts', people: 'people', scapes: 'scapes' }[id] ?? 'shapes'));
+    $(`#${id}Section`).hidden = !shown || (!query && catalog.tab !== ({ parts: 'parts', cad: 'parts', electronics: 'parts', people: 'people', scapes: 'scapes' }[id] ?? 'shapes'));
   }
   updateNoMatch();
 }
@@ -3358,6 +3362,7 @@ Object.assign(app, {
   place, dropDown, attach, followSupport, keepAboveFloor, worldBox, setRotation, reshape, replaceGeometry, setDimension,
   currentSize, surfaceNormal, axisPair, aim, pick, working, toast, updateToolUI, refreshInspector,
   startWindow, finishWindow, fitPane, freeGaps, gapInWorld, newestFreeGap, saveFile, sceneThumbnail, press, moveAt,
+  thumbnail, libraryButton, addModelFromUrl, bakeModel,
   makeMaterial, cut, applyCut, sizedGeometry, thicknessAt, undo, redo, rollback, lastPointer,
   dropUndo: () => { history.pop(); updateHistoryButtons(); },
   // Live sharing: start a fresh Undo trail, and keep old steps in line with other people's edits.
@@ -3425,6 +3430,7 @@ initNpcAI(app);               // people who roam, sit, tinker and chat on their 
 initSurfaceGlide(app);        // dragged shapes ease into place
 window.TechSparxHumans?.init(app);        // smooth bodies, upbringings, voices, subtitles and first-person play (humans-living.js)
 initActionPill(app);          // the quick actions under a picked shape
+initCadStudio(app);           // the Part Workshop: editable parts, machines, STEP / STL / 3MF files
 initMotion(app);
 initWalk(app);
 initCircuit(app);

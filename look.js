@@ -9,6 +9,8 @@ import { prettyOhms } from './electronics.js';
 // `micro` is the fine surface grain: [tiles per unit, bump strength, roughness wobble].
 export const FINISH = {
   plastic: { metalness: 0.06, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.12, sheen: 0, micro: [9, 0.045, 0.14] },
+  // Parts from the Part Workshop: satin, like a good print or a milled and painted piece.
+  satin: { metalness: 0.02, roughness: 0.58, clearcoat: 0.12, clearcoatRoughness: 0.45, sheen: 0, micro: [14, 0.02, 0.06] },
   metal: { metalness: 0.9, roughness: 0.34, clearcoat: 0.1, clearcoatRoughness: 0.2, sheen: 0, micro: [16, 0.08, 0.2] },
   gloss: { metalness: 0.03, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0, micro: [7, 0.02, 0.06] },
   paint: { metalness: 0.08, roughness: 0.4, clearcoat: 0.7, clearcoatRoughness: 0.18, sheen: 0, micro: [12, 0.05, 0.16] },
@@ -159,6 +161,7 @@ function vivid(hex, geometry) {
 }
 
 export function finishName(obj) {
+  if (obj.userData.cad) return 'satin';
   const part = obj.userData.part;
   if (part) {
     if (PARTS[part.kind]?.group === 'electronics') return 'gloss';

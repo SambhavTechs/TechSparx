@@ -1166,3 +1166,49 @@ body.bl-editing #viewport canvas { cursor: crosshair; }
 #lifeBox .picker { margin: 0; }
 @media (max-width: 720px) { #cinemaSubs p { font-size: 15px; } }
 @media (prefers-reduced-motion: reduce) { #cinemaSubs, #cinemaSubs p { transition-property: opacity; transform: none; } }
+
+/* ------------------------------------------------------------- Part Workshop (cad-studio.js) */
+.cad-panel { position: absolute; z-index: 12; top: 84px; left: 14px; bottom: 60px; width: 288px; max-width: calc(100% - 28px); padding: 0 14px 14px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(14px); box-shadow: 0 18px 50px rgba(0, 0, 0, .45); }
+.cad-panel header { position: sticky; top: 0; z-index: 1; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin: 0 -14px; padding: 12px 14px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.cad-panel header h3 { margin: 0 0 2px; }
+.cad-panel header b, .cad-panel header small { display: block; }
+.cad-panel header small { color: var(--muted); font-size: 11px; }
+.cad-panel section { padding: 11px 0 2px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.cad-panel section:last-child { border: 0; }
+.cad-panel h4 { margin-bottom: 7px; font-size: 12px; letter-spacing: .02em; }
+.cad-row { display: grid; grid-template-columns: minmax(0, 1fr) 82px; align-items: center; gap: 2px 8px; margin-bottom: 7px; font-size: 12px; color: var(--muted); }
+.cad-row input[type="number"], .cad-row input[type="text"], .cad-row select { width: 100%; min-width: 0; padding: 5px 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); color: var(--text); font: inherit; }
+.cad-row input[type="range"] { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--cyan); }
+.cad-row.pick { grid-template-columns: minmax(0, 1fr) 128px; }
+.cad-row.pick input[type="color"] { width: 100%; height: 28px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); }
+.cad-row.check { display: flex; gap: 8px; }
+.cad-pull { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
+.cad-pull input { width: 58px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); color: var(--text); font: inherit; }
+.cad-pull .btn { flex: 1; padding: 6px 4px; font-size: 12px; white-space: nowrap; }
+.cad-adds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-bottom: 9px; }
+.cad-adds button { padding: 7px 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); font-size: 11px; line-height: 1.2; cursor: pointer; }
+.cad-adds button:hover, .cad-adds button:focus-visible { border-color: var(--cyan); color: var(--cyan); }
+.cad-steps { margin: 0 0 9px; padding: 0; list-style: none; }
+.cad-steps li { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.cad-steps li.active { background: var(--cyan-soft); }
+.cad-steps li.off .cad-name { opacity: .45; text-decoration: line-through; }
+.cad-steps button { border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.cad-name { flex: 1; min-width: 0; padding: 6px 8px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.cad-name::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 3px; background: var(--dot); }
+.cad-ic { padding: 5px 7px; color: var(--muted) !important; font-size: 11px !important; }
+.cad-ic:hover:not(:disabled) { color: var(--cyan) !important; }
+.cad-ic:disabled { opacity: .3; cursor: default !important; }
+.cad-tag { position: fixed; z-index: 40; padding: 4px 9px; border-radius: 7px; background: var(--cyan); color: var(--on-accent); font-weight: 600; font-size: 12px; pointer-events: none; }
+.cad-machine { margin-bottom: 12px; }
+.cad-run { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; }
+.cad-run label { flex: 1; color: var(--muted); font-size: 12px; }
+.cad-run output { float: right; color: var(--text); }
+.cad-run input { width: 100%; accent-color: var(--cyan); }
+body.cad-editing .action-pill { display: none; }
+#bondBox .note { margin: 0 0 6px; }
+.bond { display: grid; grid-template-columns: 62px 1fr 76px; align-items: center; gap: 8px; margin-bottom: 5px; font-size: 11px; }
+.bond i { position: relative; height: 4px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.bond em { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, var(--cyan), #b6f24a); }
+.bond em.bad { background: var(--red); }
+.bond small { color: var(--muted); }
+#lifeBox #socialStatus, #lifeBox #voiceStyle { max-width: 138px; }

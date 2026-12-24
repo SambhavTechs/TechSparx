@@ -393,7 +393,7 @@ export function initArchitectureUltra(app) {
     if (u.roof) return 'roof';
     if (u.kind === 'wall') return 'wall';
     if (u.kind === 'panel') return (u.opacity ?? 1) >= 0.99 ? 'slab' : null;
-    return BUILDING.test(u.name ?? '') ? 'structure' : null;
+    return !u.cad && BUILDING.test(u.name ?? '') ? 'structure' : null;
   }
 
   function upgrade(o, kind, doors) {

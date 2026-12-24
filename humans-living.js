@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { BODY, HAIR_PIVOT, PEOPLE, BUILDS, SKINS, SHOE, SOLE, TIE, VEST, BACKPACK, defaultPerson } from './people.js';
 import { giveFinish } from './look.js';
+import { STATUS, VOICES, ACT_KEYS, ACT_NAMES, initSociety } from './people-society.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const { clamp, lerp } = THREE.MathUtils;
@@ -58,15 +59,16 @@ function newcomer(kind) {
   const up = pick(Object.keys(UPBRINGINGS));
   return {
     ...defaultPerson(kind), skin: pick(SKINS), hair: pick(HAIRS), hairColor: pick(HAIR_TONES), build: pick(['average', 'athletic', 'slim', 'average', 'broad', 'tall']), ...wardrobe(kind, up),
-    persona: { up, accent: pick(Object.keys(ACCENTS)), name: nextName(), face: [0, 1, 2, 3].map(() => +Math.random().toFixed(2)) },
+    persona: { up, accent: pick(Object.keys(ACCENTS)), status: pick(up === 'presidential' ? ['professional', 'wealthy', 'wealthy', 'leader', 'starting'] : Object.keys(STATUS)), voice: pick(Object.keys(VOICES)), name: nextName(), face: [0, 1, 2, 3].map(() => +Math.random().toFixed(2)) },
   };
 }
 // People from older projects get a character worked out from their number, so it never changes.
 const personaOf = (obj) => {
   const saved = obj.userData.person?.persona, h = (k) => { const x = Math.sin(((obj.userData.id ?? 1) + k * 17.3) * 12.9898) * 43758.5453; return x - Math.floor(x); };
-  if (saved && UPBRINGINGS[saved.up] && ACCENTS[saved.accent]) return saved;
+  const st = Object.keys(STATUS), vo = Object.keys(VOICES), more = { status: st[Math.floor(h(8) * st.length)], voice: vo[Math.floor(h(9) * vo.length)] };
+  if (saved && UPBRINGINGS[saved.up] && ACCENTS[saved.accent]) return STATUS[saved.status] && VOICES[saved.voice] ? saved : { ...more, ...saved, ...(STATUS[saved.status] ? {} : { status: more.status }), ...(VOICES[saved.voice] ? {} : { voice: more.voice }) };
   const ups = Object.keys(UPBRINGINGS), acc = Object.keys(ACCENTS);
-  return { up: ups[Math.floor(h(1) * 3)], accent: acc[Math.floor(h(2) * 5)], name: NAMES[Math.floor(h(3) * NAMES.length)], face: [h(4), h(5), h(6), h(7)] };
+  return { ...more, up: ups[Math.floor(h(1) * 3)], accent: acc[Math.floor(h(2) * 5)], name: NAMES[Math.floor(h(3) * NAMES.length)], face: [h(4), h(5), h(6), h(7)] };
 };
 
 const SAY = {
@@ -673,8 +675,10 @@ function init(app) {
     requestAnimationFrame(() => p.classList.add('on'));
     return () => { p.classList.remove('on'); setTimeout(() => p.remove(), 380); };
   }
-  function voiceFor(accent) {
+  function voiceFor(accent, who = 0) {
     const same = (v) => v.lang?.replace('_', '-').toLowerCase() === accent.toLowerCase();
+    const all = voices.filter(same), here = all.filter((v) => v.localService), from = here.length ? here : all;
+    if (from.length) return from[who % from.length];            // people with the same accent do not all share one voice
     return voices.find((v) => same(v) && v.localService) ?? voices.find(same) ?? voices.find((v) => v.lang?.startsWith('en') && v.localService) ?? null;
   }
   // Someone says something. Resolves true once they have finished, false if they were cut off or could not start.
@@ -700,8 +704,9 @@ function init(app) {
       let wait = 900 + words * 360;
       if (aloud && !muted && window.speechSynthesis && window.SpeechSynthesisUtterance) try {
         const u = new SpeechSynthesisUtterance(text), child = PEOPLE[obj.userData.person.kind]?.bigHead ? 0.28 : 0, far = obj === you?.obj ? 0 : obj.position.distanceTo(camera.position);
-        u.lang = me.accent; u.voice = voiceFor(me.accent);
-        u.pitch = clamp(up.pitch + child + ((me.face?.[0] ?? 0.5) - 0.5) * 0.35, 0.5, 1.6); u.rate = up.rate; u.volume = clamp(1.15 - far / 12, 0.15, 1);
+        u.lang = me.accent; u.voice = voiceFor(me.accent, obj.userData.id ?? 0);
+        const tone = VOICES[me.voice] ?? VOICES.natural;
+        u.pitch = clamp((up.pitch + child + ((me.face?.[0] ?? 0.5) - 0.5) * 0.35) * tone.pitch, 0.3, 1.8); u.rate = up.rate * tone.rate; u.volume = clamp((1.15 - far / 12) * (tone.volume ?? 1), 0.12, 1);
         u.onend = () => { if (!over) { clearTimeout(timer); timer = setTimeout(() => stop(true), 350); } };
         mine.u = u;                                           // keep hold of it: some browsers forget a line nobody holds
         window.speechSynthesis.cancel();
@@ -718,7 +723,7 @@ function init(app) {
   // two people chatting (npc-ai.js): you hear about it only when you are close enough
   function chat(obj) {
     if (line || state.presenting || document.hidden || camera.position.distanceTo(obj.position) > (app.walking ? 9 : 14)) return;
-    say(obj, lineFor('chat', personaOf(obj).up), { aloud: app.walking });
+    say(obj, app.society.line(obj, 'chat') ?? lineFor('chat', personaOf(obj).up), { aloud: app.walking });
   }
 
   /* ---------------------------------------------- noticing you close by */
@@ -730,7 +735,8 @@ function init(app) {
     app.livingBody.react(npc, type, type === 'bump' ? 2 : 1.9);
     app.humans?.react?.(npc, type === 'bump' ? 'surprised' : 'happy', eyes, 3);
     app.npc?.hold?.(npc, { seconds: 3.4, face: at, look: eyes });
-    say(npc, lineFor(type, up), { urgent: type === 'bump' });
+    if (type === 'bump') app.society.witness(npc, eyes);
+    say(npc, app.society.line(npc, type) ?? lineFor(type, up), { urgent: type === 'bump' });
   }
   function notice(at, r) {                                    // at: where you stand
     const now = performance.now() / 1000;
@@ -792,7 +798,7 @@ function init(app) {
     $('#crosshair').hidden = false;
     hud.hidden = false;
     const me = personaOf(obj);
-    $('#playName').replaceChildren(Object.assign(document.createElement('b'), { textContent: me.name }), Object.assign(document.createElement('span'), { textContent: `${UPBRINGINGS[me.up].name} · ${ACCENTS[me.accent]} accent` }));
+    $('#playName').replaceChildren(Object.assign(document.createElement('b'), { textContent: me.name }), Object.assign(document.createElement('span'), { textContent: `${STATUS[me.status].name} · ${UPBRINGINGS[me.up].name} · ${ACCENTS[me.accent]} accent` }));
     grab();
     app.toast('W A S D to walk, Shift to run, mouse to look, E to talk. Esc to stop.');
   }
@@ -865,6 +871,7 @@ function init(app) {
     if (KEYS[key]) held.add(KEYS[key]);
     else if (e.repeat) return;
     else if (key === 'e') converse();
+    else if (ACT_KEYS[key]) converse(ACT_KEYS[key]);
     else if (key === 'm') setMuted(!muted);
     else if (key === 'p') leave();
   }, true);
@@ -881,16 +888,17 @@ function init(app) {
     }
     return best;
   }
-  async function converse() {
+  async function converse(kind = null) {
     const npc = partner();
     if (!npc || talk) return;
+    const social = kind && app.society.act(you.obj, npc, kind);
     const mine = talk = { npc }, me = you.obj, topic = pick(SAY.ask.filter((x) => x !== converse.last));
-    converse.last = topic;
+    if (!social) { converse.last = topic; app.society.change(npc, me, 0.04); }
     nerves.set(npc, { bump: performance.now() / 1000 - 3, greet: performance.now() / 1000, was: 0 });
     const face = () => { if (you) app.npc?.hold?.(npc, { seconds: 7, face: you.obj.position, look: headAt(you.obj) }); };
     face();
-    const asked = await say(me, topic[personaOf(me).up], { urgent: true });
-    if (asked && talk === mine && you && isPerson(npc)) { face(); await say(npc, topic.reply[personaOf(npc).up], { urgent: true }); }
+    const asked = await say(me, social ? social.ask : topic[personaOf(me).up], { urgent: true });
+    if (asked && talk === mine && you && isPerson(npc)) { face(); if (social) { app.humans?.react?.(npc, social.good ? 'happy' : 'focused', headAt(me), 3); if (social.good) app.livingBody.react(npc, 'greet', 1.4); } await say(npc, social ? social.reply : topic.reply[personaOf(npc).up], { urgent: true }); }
     if (talk === mine) talk = null;
   }
 
@@ -958,7 +966,7 @@ function init(app) {
     notice(t1.set(at.x, you.feet, at.z).clone(), you.r);
     const near = talk || line ? null : partner();
     prompt.hidden = !near;
-    if (near && prompt.dataset.who !== String(near.userData.id)) { prompt.dataset.who = String(near.userData.id); prompt.replaceChildren(Object.assign(document.createElement('kbd'), { textContent: 'E' }), ` Talk to ${personaOf(near).name}`); }
+    if (near && prompt.dataset.who !== String(near.userData.id)) { prompt.dataset.who = String(near.userData.id); prompt.replaceChildren(Object.assign(document.createElement('kbd'), { textContent: 'E' }), ` Talk to ${personaOf(near).name}`, ...Object.entries(ACT_KEYS).flatMap(([k, a]) => [Object.assign(document.createElement('kbd'), { textContent: k }), ` ${ACT_NAMES[a]}`])); }
   }
   const STANDING = { armR: RELAX, armL: RELAX, legR: [[0.04, -1, 0], [0.04, -1, 0]], legL: [[0.04, -1, 0], [0.04, -1, 0]], spine: [0, 0, 0], head: [0, 0] };
   app.frameHooks.unshift(walk);                              // before the bodies are drawn, so yours never lags behind your eyes
@@ -985,11 +993,22 @@ function init(app) {
 
   const box = document.createElement('div');
   box.id = 'lifeBox';
-  box.innerHTML = `<label class="picker" data-tip="Sets their wardrobe, posture and how they talk.">Upbringing <select id="upbringing"></select></label><label class="picker" data-tip="The voice they speak with.">Accent <select id="accent"></select></label>
+  box.innerHTML = `<label class="picker" data-tip="Sets their wardrobe, posture and how they talk.">Upbringing <select id="upbringing"></select></label><label class="picker" data-tip="The voice they speak with.">Accent <select id="accent"></select></label><label class="picker" data-tip="What their life is like: it shapes their day, their walk and what they talk about.">Social status <select id="socialStatus"></select></label><label class="picker" data-tip="How they sound, on top of the accent.">Voice <select id="voiceStyle"></select></label>
     <button type="button" class="btn wide accent" id="playBtn" data-tip="See through their eyes and walk around. Key: P"><span>Play as Character</span></button>`;
   $('#personBox').prepend(box);
   for (const [v, u] of Object.entries(UPBRINGINGS)) $('#upbringing').append(new Option(u.name, v));
   for (const [v, n] of Object.entries(ACCENTS)) $('#accent').append(new Option(n, v));
+  for (const [v, s] of Object.entries(STATUS)) $('#socialStatus').append(new Option(s.name, v));
+  for (const [v, s] of Object.entries(VOICES)) $('#voiceStyle').append(new Option(s.name, v));
+  for (const [id, key] of [['#socialStatus', 'status'], ['#voiceStyle', 'voice']]) $(id).addEventListener('change', (e) => {
+    const obj = state.selected;
+    e.target.blur();
+    if (!isPerson(obj) || state.busy) return;
+    app.pushUndo();
+    obj.userData.person = { ...obj.userData.person, persona: { ...personaOf(obj), [key]: e.target.value } };
+    app.revision++;
+    say(obj, app.society.line(obj, 'chat') ?? lineFor('greet', personaOf(obj).up), { urgent: true });
+  });
   $('#playBtn').addEventListener('click', () => enter(state.selected));
   $('#upbringing').addEventListener('change', (e) => {
     const obj = state.selected;
@@ -1011,11 +1030,12 @@ function init(app) {
   app.refreshHooks.push(() => {
     if (!isPerson(state.selected)) return;
     const me = personaOf(state.selected);
-    $('#upbringing').value = me.up; $('#accent').value = me.accent;
+    $('#upbringing').value = me.up; $('#accent').value = me.accent; $('#socialStatus').value = me.status; $('#voiceStyle').value = me.voice;
   });
   app.commands?.push({ name: 'People: play as character', run: () => { const o = isPerson(state.selected) ? state.selected : world.children.find(isPerson); if (o) enter(o); else app.toast('Add a person first.'); } }, { name: 'People: voices and city sound on or off', run: () => { setMuted(!muted); app.toast(muted ? 'Voices and city sound are off' : 'Voices and city sound are on'); } });
 
-  app.livingHumans = { chat, personaOf, say, enter, leave, get playing() { return you; }, get soundState() { return sound?.ctx.state ?? null; } };
+  app.livingHumans = { overhear: (obj, text) => { if (!line && !state.presenting && camera.position.distanceTo(obj.position) < 12) say(obj, text, { aloud: app.walking }); }, chat, personaOf, say, enter, leave, get playing() { return you; }, get soundState() { return sound?.ctx.state ?? null; } };
+  initSociety(app);
 }
 
 // A still figure for the library card.

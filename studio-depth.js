@@ -64,7 +64,7 @@ export function initStudioDepth(app) {
 
   const springy = (o) => {
     const u = o.userData;
-    return !((u.living && u.living.role !== 'furniture') || u.hole || u.fixture || u.mount || u.roof || u.kind === 'wall' || u.kind === 'panel' || u.part || ARCHITECTURE.test(u.name ?? ''));
+    return !((u.living && u.living.role !== 'furniture') || u.hole || u.fixture || u.mount || u.roof || u.kind === 'wall' || u.kind === 'panel' || u.part || u.cad || ARCHITECTURE.test(u.name ?? ''));
   };
   const watch = new WeakMap();                                                  // per shape: what it looked like last frame
   const ink = new THREE.Vector3();
