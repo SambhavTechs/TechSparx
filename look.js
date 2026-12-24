@@ -16,7 +16,7 @@ export const FINISH = {
   paint: { metalness: 0.08, roughness: 0.4, clearcoat: 0.7, clearcoatRoughness: 0.18, sheen: 0, micro: [12, 0.05, 0.16] },
   // People: skin, hair, clothes and shoes each get their own detail in the shader;
   // the eyes get a wet clear coat, so a little clear coat has to be switched on.
-  person: { metalness: 0, roughness: 0.54, clearcoat: 0.3, clearcoatRoughness: 0.3, sheen: 0.55, sheenRoughness: 0.6, micro: [9, 0.015, 0.06] },
+  person: { metalness: 0, roughness: 0.74, clearcoat: 0.04, clearcoatRoughness: 0.5, sheen: 0.5, sheenRoughness: 0.6, micro: [9, 0.015, 0.06] },
   // Sofas, beds, pillows and rugs: woven cloth, with any wooden parts left as wood.
   textile: { metalness: 0, roughness: 0.88, clearcoat: 0.3, clearcoatRoughness: 0.35, sheen: 0.85, sheenRoughness: 0.65, micro: [9, 0.015, 0.06] },
   // Tables, chairs, shelves and cabinets: wood grain where brown.

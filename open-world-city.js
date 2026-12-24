@@ -113,6 +113,23 @@ export async function buildCity(kit) {
   const M = { shop: shopFront(night), sign: signs(night), pave: paving(), plain };
   for (const s of Object.keys(STYLE)) { M[s] = facade(s, night); await pause(); }
 
+  // years of rain, soot and footsteps: nothing outdoors is one even colour
+  const weather = (m, wall) => {
+    m.onBeforeCompile = (s) => {
+      s.uniforms.uNoise = kit.shared.uNoise;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOut;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOut = position;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vOut; uniform sampler2D uNoise; float oWet;').replace('#include <color_fragment>', wall ? `#include <color_fragment>
+        vec2 at_ = vec2(vOut.x + vOut.z, vOut.y); vec4 w1 = texture2D(uNoise, at_ * vec2(0.021, 0.013)), w2 = texture2D(uNoise, at_ * vec2(0.34, 0.021)), w3 = texture2D(uNoise, at_ * 0.9); oWet = 0.0;
+        diffuseColor.rgb *= (0.78 + 0.4 * w1.r) * (0.86 + 0.26 * w2.g) * (0.92 + 0.16 * w3.b) * mix(vec3(1.0), vec3(1.05, 0.99, 0.9), w1.b); diffuseColor.rgb *= 1.0 - 0.3 * exp(-max(vOut.y, 0.0) * 1.5) * (0.4 + w2.r);` : `#include <color_fragment>
+        vec4 w1 = texture2D(uNoise, vOut.xz * 0.013), w2 = texture2D(uNoise, vOut.xz * 0.11), w3 = texture2D(uNoise, vOut.xz * 1.9); oWet = smoothstep(0.6, 0.72, w1.g * 0.55 + w2.r * 0.5);
+        diffuseColor.rgb *= (0.7 + 0.5 * w1.r) * (0.8 + 0.38 * w2.g) * (0.82 + 0.36 * w3.b) * (1.0 - 0.34 * oWet); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.05, 0.98, 0.88), w2.b);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (1.0 - 0.62 * oWet), 0.03, 1.0);');
+    };
+    m.customProgramCacheKey = () => `weather${wall}`; return m;
+  };
+  for (const k of Object.keys(STYLE)) weather(M[k], true);
+  weather(M.pave, false);
+
   /* ---- streets: one flat strip per stretch of road, and raised blocks with kerbs */
   const road = new Soup(), cross = new Soup();
   for (let a = 0; a < COLS; a++) for (let b = 0; b < ROWS; b++) {
@@ -121,7 +138,7 @@ export async function buildCity(kit) {
     if (b < ROWS - 1) road.quad([x - ROAD, y, z + PZ - ROAD], [x + ROAD, y, z + PZ - ROAD], [x + ROAD, y, z + ROAD], [x - ROAD, y, z + ROAD], '#fff', [0, 0, 1, 1]);
     if (a < COLS - 1) road.quad([x + ROAD, y, z - ROAD], [x + ROAD, y, z + ROAD], [x + PX - ROAD, y, z + ROAD], [x + PX - ROAD, y, z - ROAD], '#fff', [0, 0, 1, 1]);
   }
-  add(new THREE.Mesh(road.geometry(), roadPaint(false))); add(new THREE.Mesh(cross.geometry(), roadPaint(true)));
+  add(new THREE.Mesh(road.geometry(), weather(roadPaint(false), false))); add(new THREE.Mesh(cross.geometry(), weather(roadPaint(true), false)));
 
   const pads = new Soup();
   const slab = (x0, z0, x1, z1) => {
@@ -247,8 +264,8 @@ export async function buildCity(kit) {
   for (const s of seats) solid({ x: s[0], z: s[2], r: 0.5, top: 0.5 });
   for (const s of [...lamps, ...bins]) solid({ x: s[0], z: s[2], r: 0.16, top: 6 });
 
-  scatter(trees, kit.broadleaf(L.leaf), kit.broadleaf(1, true), leafy, { patch: 76 }); await pause();
-  scatter(palms, kit.palm(L.leaf), kit.palm(1, true), leafy, { patch: 76 }); await pause();
+  scatter(trees, kit.broadleaf(L.leaf), kit.broadleaf(1, true), leafy, { patch: 76, best: kit.FINEST.tree }); await pause();
+  scatter(palms, kit.palm(L.leaf), kit.palm(1, true), leafy, { patch: 76, best: kit.FINEST.palm }); await pause();
   if (tufts.length) scatter(tufts, kit.tuft(null), null, lawn, { patch: 26, cast: false, only: 80 });
   const cyl = (a, b, h, n, x, y, z, color) => tinted(new THREE.CylinderGeometry(a, b, h, n).translate(x, y, z), color);
   const slat = '#8a5a35', iron = '#2e3336';
@@ -338,10 +355,10 @@ export async function buildCity(kit) {
   // what is behind you, or too far to make out, is not drawn at all
   const eye = app.camera.position, ahead = new THREE.Vector3();
   updates.push(() => { app.camera.getWorldDirection(ahead); if (Math.abs(ahead.y) > 0.8) ahead.set(0, 0, 0); else ahead.setY(0).normalize(); });
-  const pair = (full, lite, far) => { const both = [full, lite]; for (const m of both) { m.frustumCulled = false; add(m, { cast: true }); } return { both, clear() { full.count = lite.count = 0; }, next(x, z) { const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz); if (d > far || dx * ahead.x + dz * ahead.z < -9) return null; const m = both[d < L.fine ? 0 : 1]; return [m, m.count++]; }, done(...names) { for (const m of both) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; for (const k of names) m.geometry.attributes[k].needsUpdate = true; } } }; };
+  const pair = (full, lite, far) => { const both = [full, lite]; for (const m of both) { m.frustumCulled = false; if (m === lite) m.userData.whole = -1; add(m, { cast: true }); } return { both, clear() { full.count = lite.count = 0; }, next(x, z) { const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz); if (d > far || dx * ahead.x + dz * ahead.z < -9) return null; const m = both[d < L.fine ? 0 : 1]; return [m, m.count++]; }, done(...names) { for (const m of both) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; for (const k of names) m.geometry.attributes[k].needsUpdate = true; } } }; };
   const stands = new Map();                                    // parked cars, in patches
   for (const p of parked) { const id = kinds[Math.floor(r() * kinds.length)], key = `${id}|${Math.floor((p[0] + 38) / 76)}|${Math.floor((p[2] + 32) / 32)}`; if (!stands.has(key)) stands.set(key, []); stands.get(key).push(p); const s = CARS[id], along = Math.abs(Math.cos(p[4])) > 0.5, hx = (along ? s.L : s.W) / 2, hz = (along ? s.W : s.L) / 2; solid({ x0: p[0] - hx, x1: p[0] + hx, z0: p[2] - hz, z1: p[2] + hz, top: 1.4 }); }
-  for (const [key, list] of stands) { const id = key.split('|')[0], [near, far] = [false, true].map((lite) => { const m = fleet(id, list.length, lite); list.forEach(([x, y, z, , t], i) => m.setMatrixAt(i, m4.compose(p4.set(x, y, z), q4.setFromAxisAngle(Y, t), one))); m.computeBoundingSphere(); return add(m, { cast: true }); }); far.geometry.setAttribute('aCoat', near.geometry.attributes.aCoat); lods.push({ x: near.boundingSphere.center.x, z: near.boundingSphere.center.z, r: near.boundingSphere.radius, near, far, reach: L.fine, limit: 90 + L.near * 2 }); }
+  for (const [key, list] of stands) { const id = key.split('|')[0], [near, far] = [false, true].map((lite) => { const m = fleet(id, list.length, lite); list.forEach(([x, y, z, , t], i) => m.setMatrixAt(i, m4.compose(p4.set(x, y, z), q4.setFromAxisAngle(Y, t), one))); m.computeBoundingSphere(); return add(m, { cast: true }); }); far.geometry.setAttribute('aCoat', near.geometry.attributes.aCoat); far.userData.whole = -1; lods.push({ x: near.boundingSphere.center.x, z: near.boundingSphere.center.z, r: near.boundingSphere.radius, near, far, reach: L.fine, limit: 90 + L.near * 2 }); }
 
   /* traffic */
   const cars = [], runs = kinds.map((id) => ({ id, list: [] })), valid = (a, b) => a >= 0 && a < COLS && b >= 0 && b < ROWS;
@@ -391,77 +408,9 @@ export async function buildCity(kit) {
     for (const run of runs) if (run.pair) { run.pair.clear(); for (const c of run.list) { const spot = run.pair.next(c.x, c.z); if (!spot) continue; const [m, k] = spot, A = m.geometry.attributes; m.setMatrixAt(k, m4.compose(p4.set(c.x, LOW, c.z), q4.setFromAxisAngle(Y, Math.atan2(-c.hz, c.hx)), one)); A.aSpin.setX(k, c.spin); A.aCoat.setXYZ(k, ...c.coat); } run.pair.done('aSpin', 'aCoat'); }
   });
 
-  /* ---- people */
-  const H = window.TechSparxHumans;
-  if (H?.crowdFigure) {
-    const clip = H.crowdClip(48), tex = new THREE.DataTexture(clip.data, clip.width, clip.height, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true;
-    const uClip = { value: tex };
-    const head = `attribute vec4 aBone; attribute vec4 aWeight; attribute vec2 aGait; uniform sampler2D uClip;
-      mat4 boneAt(float b, int row) { int k = int(b + 0.5) * 3; vec4 x = texelFetch(uClip, ivec2(k, row), 0), y = texelFetch(uClip, ivec2(k + 1, row), 0), z = texelFetch(uClip, ivec2(k + 2, row), 0); return mat4(x.x, y.x, z.x, 0.0, x.y, y.y, z.y, 0.0, x.z, y.z, z.z, 0.0, x.w, y.w, z.w, 1.0); }
-      mat4 skinAt(int row) { return boneAt(aBone.x, row) * aWeight.x + boneAt(aBone.y, row) * aWeight.y + boneAt(aBone.z, row) * aWeight.z + boneAt(aBone.w, row) * aWeight.w; }`;
-    const body = `int row = int(mod(aGait.x, 1.0) * ${clip.frames}.0) % ${clip.frames}; mat4 skin = skinAt(${clip.frames}) * (1.0 - aGait.y) + skinAt(row) * aGait.y;`;
-    const patch = (m, normals) => { m.onBeforeCompile = (s) => { s.uniforms.uClip = uClip; s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${head}`); if (normals) s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', `${body}\nvec3 objectNormal = mat3(skin) * normal;`).replace('#include <begin_vertex>', 'vec3 transformed = (skin * vec4(position, 1.0)).xyz;'); else s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `${body}\nvec3 transformed = (skin * vec4(position, 1.0)).xyz;`); }; m.customProgramCacheKey = () => `crowd${normals}`; return m; };
-    const skinMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 }), true), depthMat = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), false);
-    skinMat.userData.extraTextures = [tex];
-    const per = Math.ceil(L.people / L.looks), looks = [];
-    for (let k = 0; k < L.looks; k++) {
-      const person = H.newcomer(k % 6 === 5 ? 'child' : 'adult'), full = H.crowdFigure(person), C = full.attributes.color.array, lite = lighten(full, 0.045, (i) => Math.round(C[i * 3] * 5) * 10 + Math.round(C[i * 3 + 2] * 5));
-      const [a, b] = [full, lite].map((g) => { g.setAttribute('aGait', new THREE.InstancedBufferAttribute(new Float32Array(per * 2), 2)); const m = new THREE.InstancedMesh(g, skinMat, per); m.customDepthMaterial = depthMat; return m; });
-      looks.push({ pair: pair(a, b, 70 + L.near), person, size: H.sizeOf(person) });
-      await pause();
-    }
-    const corner = (p) => [p.i * PX + p.cx * (BX - 2) + p.side * 0.8 * p.cx, p.j * PZ + p.cz * (BZ - 2) + p.side * 0.8 * p.cz];
-    const settle = (p, near) => {                              // put someone on a corner of a block that is around, but not in your face
-      for (let n = 0; n < 40; n++) {
-        p.i = clamp(Math.round(focus.x / PX + (Math.random() - 0.5) * 3.4), -4, 4); p.j = clamp(Math.round(focus.z / PZ + (Math.random() - 0.5) * 3.4), -4, 1); p.cx = Math.random() < 0.5 ? 1 : -1; p.cz = Math.random() < 0.5 ? 1 : -1;
-        const [x, z] = corner(p), d = Math.hypot(x - focus.x, z - focus.z); if (d > (near ? 6 : 45) && d < 135) break;
-      }
-      [p.x, p.z] = corner(p); p.cross = false; p.wait = 0; aim(p);
-      if (near) { const t = Math.random(); p.x = lerp(p.x, p.tx, t); p.z = lerp(p.z, p.tz, t); if (p.cross) { p.x = p.tx; p.z = p.tz; p.cross = false; } }
-    };
-    const options = (p) => { const list = [{ cx: -p.cx }, { cz: -p.cz }, { cx: -p.cx }, { cz: -p.cz }]; if (Math.abs(p.i + p.cx) <= 4) list.push({ i: p.i + p.cx, cx: -p.cx, axis: 'x' }); if (p.j + p.cz <= 1 && p.j + p.cz >= -4) list.push({ j: p.j + p.cz, cz: -p.cz, axis: 'z' }); return list; };
-    function aim(p) {
-      const back = p.last, list = options(p).filter((o) => !(back && (o.i ?? p.i) === back.i && (o.j ?? p.j) === back.j && (o.cx ?? p.cx) === back.cx && (o.cz ?? p.cz) === back.cz)), o = list[Math.floor(Math.random() * list.length)], node = [p.i + 4 + (p.cx > 0 ? 1 : 0), p.j + 4 + (p.cz > 0 ? 1 : 0)];
-      p.last = { i: p.i, j: p.j, cx: p.cx, cz: p.cz };
-      p.i = o.i ?? p.i; p.j = o.j ?? p.j; p.cx = o.cx ?? p.cx; p.cz = o.cz ?? p.cz; p.need = o.axis ? [...node, o.axis] : null;
-      [p.tx, p.tz] = corner(p);
-    }
-    for (let k = 0; k < L.people; k++) {
-      const look = looks[k % L.looks], p = { look, side: Math.random() * 2 - 1, pace: 1.05 + Math.random() * 0.55, phase: Math.random(), w: 1, yaw: 0, off: 0, x: 0, z: 0, talk: 0, last: null, id: -1 - k };
-      p.persona = { ...H.newcomer(look.person.kind).persona, face: look.person.persona.face };
-      settle(p, true); people.push(p);
-    }
-    const eul = Y, sc = new THREE.Vector3();
-    updates.push((dt) => {
-      dt = Math.min(dt, 0.05);
-      const you = app.walking && focus.y < 5 ? focus : null, ride = app.openMap?.driving ? app.openMap.rider : null;
-      for (const l of looks) l.pair.clear();
-      for (const p of people) {
-        if (Math.hypot(p.x - focus.x, p.z - focus.z) > 150) settle(p, false);
-        let dx = p.tx - p.x, dz = p.tz - p.z, d = Math.hypot(dx, dz), go = p.pace;
-        if (p.talk > 0) { p.talk -= dt; go = 0; }
-        else if (p.need) { const t = greenFor(...p.need); if (t < 5 && !p.cross) p.cross = true; if (!p.cross) go = 0; else go = Math.max(go, 1.5); }      // cross only at the start of a green light
-        if (d < 0.25 && p.talk <= 0) { p.cross = false; p.need = null; aim(p); dx = p.tx - p.x; dz = p.tz - p.z; d = Math.hypot(dx, dz); go = 0; }
-        dx /= d || 1; dz /= d || 1;
-        // step round you and round each other
-        let push = 0;
-        const avoid = (x, z, room) => { const ox = x - p.x, oz = z - p.z, f = ox * dx + oz * dz, s = -ox * dz + oz * dx, k = Math.hypot(ox, oz); if (k < room && f > -0.3 && Math.abs(s) < 0.75) { push += (s > 0 ? -1 : 1) * (1 - k / room) * 1.5; if (k < 0.75 && f > 0) go *= 0.35; } };
-        if (go) { if (you) avoid(you.x, you.z, 2.6); if (ride) avoid(ride.x, ride.z, 5); for (const o of people) if (o !== p && Math.abs(o.x - p.x) < 2 && Math.abs(o.z - p.z) < 2) avoid(o.x, o.z, 1.8); }
-        const px = p.x, pz = p.z;
-        if (go) { p.x += (dx * go - dz * push) * dt; p.z += (dz * go + dx * push) * dt; }
-        if (you) { const ox = p.x - you.x, oz = p.z - you.z, k = Math.hypot(ox, oz); if (k < 0.5 && k > 0.01) { p.x = you.x + (ox / k) * 0.5; p.z = you.z + (oz / k) * 0.5; } }
-        const mx = p.x - px, mz = p.z - pz, moved = Math.hypot(mx, mz), v = moved / Math.max(dt, 1e-4), unit = p.look.size;
-        p.phase += moved / (clip.stride * unit); p.w = lerp(p.w, v > 0.15 ? 1 : 0, 1 - Math.exp(-7 * dt));
-        const want = p.talk > 0 && you ? Math.atan2(you.x - p.x, you.z - p.z) : v > 0.15 ? Math.atan2(mx, mz) : p.yaw; p.yaw += Math.atan2(Math.sin(want - p.yaw), Math.cos(want - p.yaw)) * (1 - Math.exp(-6 * dt));
-        const y = groundAt(p.x, p.z), spot = p.look.pair.next(p.x, p.z);
-        p.y = lerp(p.y ?? y, y, 1 - Math.exp(-14 * dt));
-        if (!spot) continue;
-        const [mesh, slot] = spot;
-        mesh.setMatrixAt(slot, m4.compose(p4.set(p.x, p.y, p.z), q4.setFromAxisAngle(eul, p.yaw), sc.setScalar(unit))); mesh.geometry.attributes.aGait.setXY(slot, p.phase, p.w);
-      }
-      for (const l of looks) l.pair.done('aGait');
-    });
-  }
+  /* ---- people (crowd.js) */
+  const probe = { x: 0, z: 0 };
+  const crowd = window.TechSparxHumans?.parts ? await (await import('./crowd.js')).buildCrowd(kit, { people, greenFor, groundAt, seats, PX, PZ, BX, BZ, clear: (p, r) => { probe.x = p.x; probe.z = p.z; if (kit.collide?.(probe, 0.3, r, 1.6)) { p.x = probe.x; p.z = probe.z; } } }) : null;
 
   /* ---- the seafront: a pier with a big wheel, parasols and boats */
   const PIER = { x0: 144, x1: 158, z0: 112, z1: 262, y: 1.6 }, deckAt = (z) => PIER.y * smooth(PIER.z0, PIER.z0 + 14, z);
@@ -522,7 +471,5 @@ export async function buildCity(kit) {
     return null;
   }
   function partner(at, yaw) { let best = null, score = 0.35; for (const p of people) { const dx = p.x - at.x, dz = p.z - at.z, d = Math.hypot(dx, dz); if (d > 2.6) continue; const s = (dx * -Math.sin(yaw) + dz * -Math.cos(yaw)) / Math.max(d, 0.01) - d * 0.12; if (s > score && !p.cross) { score = s; best = p; } } return best; }
-  // someone the voice and subtitle code can treat like any other person
-  const stand = (p) => ({ position: new THREE.Vector3(p.x, 0.9, p.z), userData: { id: p.id, person: { ...p.look.person, persona: p.persona } } });
-  return { groundAt, cars, people, playerCar, bump, partner, stand, light };
+  return { groundAt, cars, people, playerCar, bump, partner, stand: (p) => crowd.stand(p), light, crowd };
 }

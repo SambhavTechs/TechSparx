@@ -104,7 +104,7 @@ const B = { pelvis: 0, chest: 1, uaR: 2, faR: 3, haR: 4, uaL: 5, faL: 6, haL: 7,
 const NB = 14, HIP = BODY.hip.y, HX = BODY.hipX, SX = 0.182, SY = BODY.shoulderY, [UA, FA] = BODY.arm, [TH, SH] = BODY.leg;
 const EL = SY - UA, WR = EL - FA, KN = HIP - TH, AN = KN - SH;
 const REST = [[0, HIP, 0], [0, HIP, 0], [SX, SY, 0], [SX, EL, 0], [SX, WR, 0], [-SX, SY, 0], [-SX, EL, 0], [-SX, WR, 0], [HX, HIP, 0], [HX, KN, 0], [HX, AN, 0], [-HX, HIP, 0], [-HX, KN, 0], [-HX, AN, 0]];
-const HEAD = { y: 0.19, r: 0.14 };                     // middle of the head above the neck, and its half height
+const HEAD = { y: 0.166, r: 0.124 };                     // middle of the head above the neck, and its half height
 
 // Collects welded pieces into one shape. Smooth normals are worked out inside each piece.
 class Sculpt {
@@ -181,14 +181,14 @@ const between = (upper, lower, y, joint, soft) => { const t = smooth(joint + sof
 const TORSO = [[0.885, 0.152, 0.106], [0.93, 0.152, 0.106], [0.99, 0.145, 0.1], [1.05, 0.143, 0.1], [1.13, 0.153, 0.108], [1.21, 0.167, 0.116], [1.28, 0.177, 0.117], [1.325, 0.178, 0.108], [1.36, 0.164, 0.095], [1.387, 0.128, 0.083], [1.41, 0.086, 0.072], [1.428, 0.066, 0.062]];
 const PEL = [[0.765, 0.03, 0.03], [0.785, 0.09, 0.07], [0.82, 0.14, 0.098], [0.87, 0.153, 0.107], [0.93, 0.146, 0.101], [0.99, 0.138, 0.094]];
 const LEG = [[0.08, 0.035, 0], [0.13, 0.037, -0.002], [0.2, 0.045, -0.006], [0.3, 0.058, -0.012], [0.37, 0.058, -0.009], [0.44, 0.054, 0.002], [0.49, 0.057, 0.004], [0.58, 0.069, 0.003], [0.7, 0.083, 0.002], [0.79, 0.092, 0], [0.845, 0.088, 0], [0.88, 0.068, 0], [0.9, 0.03, 0]];
-const ARM = [[0.815, 0.026, 0], [0.86, 0.029, 0], [0.93, 0.037, 0], [1.0, 0.04, 0], [1.06, 0.037, 0], [1.11, 0.039, 0], [1.19, 0.044, 0], [1.27, 0.049, 0], [1.325, 0.051, 0.004], [1.355, 0.046, 0.012], [1.375, 0.034, 0.024], [1.385, 0.012, 0.036]];
+const ARM = [[0.815, 0.026, 0], [0.86, 0.029, 0], [0.93, 0.037, 0], [1.0, 0.04, 0], [1.06, 0.037, 0], [1.11, 0.039, 0], [1.19, 0.041, 0], [1.27, 0.044, 0], [1.325, 0.045, 0.006], [1.355, 0.04, 0.014], [1.375, 0.03, 0.026], [1.385, 0.012, 0.038]];
 
 function buildBody(person) {
   const o = { ...defaultPerson(person.kind ?? 'adult'), ...person }, spec = PEOPLE[o.kind], M = BUILDS[o.build] ?? BUILDS.average, s = new Sculpt(true), L = M.limb;
   const paint = o.paint, tint = (c) => paint ?? c;
   const skin = tint(o.skin), shirt = tint(o.shirt), pants = tint(o.pants), outer = tint(o.outer ?? '#2b2d42'), shoe = tint(o.outfit === 'suit' ? '#1d1a19' : SHOE), sole = tint(o.outfit === 'suit' ? '#1d1a19' : SOLE);
   const open = ['jacket', 'labcoat', 'suit'].includes(o.outfit), bare = o.outfit === 'tee' || !['hoodie', 'jacket', 'labcoat', 'suit'].includes(o.outfit);
-  const loose = o.outfit === 'hoodie' ? 0.012 : 0;
+  const loose = o.outfit === 'hoodie' ? 0.006 : 0;
   const torsoAt = (y) => { const [rx, rz] = curve(TORSO, y), k = smooth(1.02, 1.2, y), g = lerp(M.waist, M.chest, k), tuck = smooth(1.06, 0.98, y);
     const w = rx * lerp(g, 1, smooth(1.35, 1.43, y)) + loose, d = rz * M.depth * lerp(g, 1, 0.5) + loose, [hx, hz] = curve(PEL, clamp(y, 0.87, 0.99));
     return [lerp(w, Math.max(w, hx * M.hip + 0.011), tuck), lerp(d, Math.max(d, hz * M.depth * M.hip + 0.011), tuck)]; };      // a hem always hangs outside the trousers
@@ -276,6 +276,8 @@ function buildBody(person) {
     for (const x of [-1, 1]) s.loft(steps(-0.4, PI + 0.3, 14).map((a) => { const y = 1.2 + Math.sin(a) * 0.19, zz = Math.cos(a) * (torsoAt(1.2)[1] + 0.012) - 0.004, w = x * (0.115 - 0.02 * Math.sin(a)); return [[-0.017, 0], [0.017, 0], [0.017, 0.007], [-0.017, 0.007]].map(([u, v]) => [w + u, y + Math.sin(a) * v, zz + Math.cos(a) * v]); }), tint(BACKPACK), () => [[B.chest, 1]]);
   }
   if (o.kind === 'worker') for (const y0 of [1.06, 1.17]) s.loft(steps(y0, y0 + 0.032, 2).map((y) => { const [rx, rz] = torsoAt(y); return oval(y, 0, -0.004, rx * 1.02 + 0.004, rz * 1.02 + 0.004, 40, 2.25, folds(0.014)); }), tint(VEST), trunk);
+  // shoulders slope down from the neck
+  for (let i = 0; i < s.p.length; i += 3) s.p[i + 1] -= 0.03 * smooth(0.07, 0.2, Math.abs(s.p[i])) * smooth(1.16, 1.34, s.p[i + 1]);
   return s.done();
 }
 
@@ -284,7 +286,7 @@ function buildBody(person) {
 // The face, as a push and pull on a rounded skull. d is a direction; lengths are in half head heights.
 function face(dx, dy, dz, f) {
   const k = smooth(0.05, -0.95, dy);
-  let x = dx * 0.745 * (1 - (0.25 - f[0] * 0.13) * k), y = dy, z = dz * 0.93;
+  let x = dx * 0.745 * (1 - (0.21 - f[0] * 0.13) * k), y = dy, z = dz * 0.93;
   if (dz < 0) z *= 1.04 - 0.3 * smooth(-0.35, -0.95, dy);
   const front = smooth(0.0, 0.4, dz);
   if (front > 0) {
@@ -294,6 +296,11 @@ function face(dx, dy, dz, f) {
       + 0.115 * bell(x, 0, 0.068, 1) * smooth(0.3, -0.12, y) * smooth(-0.27, -0.17, y) + 0.115 * bell(x, y + 0.15, 0.085 * wide, 0.062) + 0.055 * bell(a - 0.085 * wide, y + 0.185, 0.045, 0.045)
       + (0.02 + f[3] * 0.03) * bell(a - 0.43, y + 0.14, 0.17, 0.13) + 0.028 * bell(x, y + 0.4, 0.21, 0.13) - 0.03 * bell(x, y + 0.585, 0.17, 0.05) + 0.06 * bell(x, y + 0.77, 0.24, 0.12));
     y -= front * 0.02 * bell(x, y + 0.77, 0.2, 0.12);
+    // lips, the groove above them and nostrils, for faces drawn without a moving mouth
+    if (f.fine) {
+      const u = 1 - 0.35 * bell(x, 0, 0.03, 1);
+      z += front * (-0.05 * bell(a - 0.19, y - 0.045, 0.05, 0.06) + 0.034 * u * bell(x, y + 0.368, 0.16, 0.03) + 0.042 * bell(x, y + 0.452, 0.135, 0.04) - 0.034 * bell(x, y + 0.405 + 0.012 * Math.cos(x * 16), 0.2, 0.013) - 0.012 * bell(x, y + 0.31, 0.03, 0.05) - 0.012 * bell(a - 0.225, y + 0.405, 0.03, 0.03) - 0.03 * bell(a - 0.045, y + 0.222, 0.026, 0.016) - 0.012 * bell(a - 0.15 - (y + 0.3) * -0.25, y + 0.27, 0.025, 0.09));
+    }
   }
   return [x, y, z];
 }
@@ -318,20 +325,20 @@ const HAIRLINE_LONG = [[0, 0.58], [0.45, 0.52], [0.8, 0.3], [1.05, -0.1], [1.3, 
 function buildHead(person, feat) {
   const o = { ...defaultPerson(person.kind ?? 'adult'), ...person }, spec = PEOPLE[o.kind], r = HEAD.r, s = new Sculpt(false), tail = new Sculpt(false);
   const tint = (c) => o.paint ?? c, skin = tint(o.skin), hair = tint(o.hairColor), P = ([x, y, z]) => [x * r, HEAD.y + y * r, z * r];
-  const [pts, faces] = globe(72, 60, (x, y, z) => P(face(x, y, z, feat)));
+  const [pts, faces] = globe(feat.fine ? 150 : 84, feat.fine ? 132 : 70, (x, y, z) => P(face(x, y, z, feat)));
   s.piece(pts, faces, skin);
   const L = (BUILDS[o.build] ?? BUILDS.average).limb;
   s.loft(steps(-0.045, 0.15, 8).map((y) => { const t = smooth(0.02, -0.045, y); return oval(y, 0, lerp(-0.012, -0.004, t), (0.05 + t * 0.012) * L, (0.052 + t * 0.008) * L, 24, 2, (a) => 1 + 0.04 * bell(a - PI / 2 - 0.6, y - 0.03, 0.25, 0.06) + 0.04 * bell(a - PI / 2 + 0.6, y - 0.03, 0.25, 0.06)); }), skin);
   for (const side of [-1, 1]) {
-    s.add(new THREE.SphereGeometry(1, 18, 14).scale(0.05 * r, 0.17 * r, 0.1 * r).rotateX(-0.18).rotateY(side * 0.4).translate(side * 0.77 * r, HEAD.y - 0.03 * r, -0.03 * r), skin);
-    s.add(new THREE.TorusGeometry(0.105 * r, 0.026 * r, 8, 22).scale(0.85, 1.35, 1).rotateY(side * (PI / 2 - 0.35)).rotateX(-0.18).translate(side * 0.8 * r, HEAD.y - 0.01 * r, -0.035 * r), skin);
+    s.add(new THREE.SphereGeometry(1, 18, 14).scale(0.05 * r, 0.17 * r, 0.1 * r).rotateX(-0.18).rotateY(side * 0.4).translate(side * 0.745 * r, HEAD.y - 0.03 * r, -0.03 * r), skin);
+    s.add(new THREE.TorusGeometry(0.105 * r, 0.026 * r, 8, 22).scale(0.85, 1.35, 1).rotateY(side * (PI / 2 - 0.35)).rotateX(-0.18).translate(side * 0.77 * r, HEAD.y - 0.01 * r, -0.035 * r), skin);
   }
 
   const style = o.hair, hat = spec.extra === 'hardhat';
   if (style !== 'none') {
-    const T = { short: 0.07, buzz: 0.028, long: 0.085, bun: 0.05, ponytail: 0.05, curly: 0.12, afro: 0.36, locs: 0.08, bob: 0.11 }[style] ?? 0.07, line = ['long', 'bob', 'locs'].includes(style) ? HAIRLINE_LONG : HAIRLINE;
-    const [hp, hf] = globe(64, 44, (x, y, z) => {
-      const a = Math.atan2(x, z), [edge] = curve(line, Math.abs(a)), on = smooth(edge - 0.05, edge + (style === 'afro' ? 0.16 : 0.09), y), up = smooth(0.1, 0.9, y), q = face(x, y, z, feat);
+    const T = { short: 0.05, buzz: 0.022, long: 0.085, bun: 0.05, ponytail: 0.05, curly: 0.12, afro: 0.36, locs: 0.08, bob: 0.11 }[style] ?? 0.07, line = ['long', 'bob', 'locs'].includes(style) ? HAIRLINE_LONG : HAIRLINE;
+    const [hp, hf] = globe(feat.fine ? 120 : 64, feat.fine ? 84 : 44, (x, y, z) => {
+      const a = Math.atan2(x, z), edge = curve(line, Math.abs(a))[0] + 0.02 * Math.sin(a * 7 + 1) + 0.006 * Math.sin(a * 31), on = smooth(edge - 0.05, edge + (style === 'afro' ? 0.16 : 0.09), y), up = smooth(0.1, 0.9, y), q = face(x, y, z, feat);
       let t = T;
       if (style === 'short') t += 0.075 * up * (0.6 + 0.4 * Math.sin(a + 0.9)) + 0.012 * Math.sin(a * 22 + y * 9);
       if (style === 'curly' || style === 'afro') t += 0.035 * (Math.sin(x * 23 + y * 11) * Math.sin(y * 21 - z * 9) + Math.sin(z * 25 + x * 7) * 0.7);
@@ -363,6 +370,15 @@ function buildHead(person, feat) {
     const [hp, hf] = globe(40, 26, (x, y, z) => { const m = smooth(-0.02, 0.05, y), ridge = 0.05 * bell(x, 0, 0.12, 1) * smooth(0.2, 0.6, y); return P([x * 0.92 * lerp(0.9, 1, m), 0.42 + Math.max(y, -0.03) * (0.78 + ridge), z * 1.08 * lerp(0.9, 1, m)]); });
     s.piece(hp, hf, tint('#ffd23f'));
     s.loft([0.4, 0.42, 0.45].map((y, i) => oval(y, 0, 0.1, 1.02 - i * 0.02, 1.26 - i * 0.03, 40).map(P)), tint('#ffd23f'));
+  }
+  // blood under the skin: warmer cheeks, nose and ears, shade round the eyes and under the nose and lip
+  if (!o.paint && !feat.fine) {
+    const k = new THREE.Color(skin);
+    for (let i = 0; i < s.p.length; i += 3) {
+      if (s.c[i] !== k.r || s.c[i + 1] !== k.g || s.c[i + 2] !== k.b) continue;
+      const x = Math.abs(s.p[i]) / r, y = (s.p[i + 1] - HEAD.y) / r, z = s.p[i + 2] / r, f = smooth(0.2, 0.6, z), warm = f * (0.6 * bell(x - 0.42, y + 0.2, 0.2, 0.17) + 0.7 * bell(x, y + 0.14, 0.13, 0.1)) + 0.7 * smooth(0.72, 0.78, x), dark = 1 - f * (0.2 * bell(x - 0.3, y - 0.07, 0.17, 0.1) + 0.18 * bell(x, y + 0.27, 0.1, 0.03) + 0.13 * bell(x, y + 0.55, 0.18, 0.05));
+      s.c[i] *= dark * (1 + 0.04 * warm); s.c[i + 1] *= dark * (1 - 0.17 * warm); s.c[i + 2] *= dark * (1 - 0.2 * warm);
+    }
   }
   return { head: s.done(), tail: tail.p.length ? tail.done() : null };
 }
@@ -1052,49 +1068,6 @@ function init(app) {
   initSociety(app);
 }
 
-// One mesh of a whole person, and a walk recorded frame by frame, so a map can draw a crowd of them on the
-// graphics card (open-world-city.js). Same sculpted bodies as everyone else.
-function crowdFigure(person) {
-  const o = { ...defaultPerson(person.kind ?? 'adult'), ...person }, r = HEAD.r, { head, tail } = buildHead(o, person.persona?.face ?? [0.5, 0.5, 0.5, 0.5]), body = buildBody(o), rest = [head, tail].filter(Boolean);
-  const dot = (x, y, z, sx, sy, sz, color) => { const s = new Sculpt(false); s.add(new THREE.SphereGeometry(1, 12, 8).scale(sx * r, sy * r, sz * r).translate(x * r, HEAD.y + y * r, z * r), color); rest.push(s.done()); };
-  for (const s of [-1, 1]) { dot(s * 0.3, 0.055, 0.735, 0.12, 0.075, 0.1, '#f4efe8'); dot(s * 0.3, 0.055, 0.81, 0.05, 0.055, 0.035, '#2a1a12'); dot(s * 0.32, 0.26, 0.83, 0.14, 0.022, 0.03, o.hairColor); }
-  dot(0, -0.4, 0.885, 0.17, 0.04, 0.05, '#a8544e');
-  const list = [body, ...rest].map((g, k) => {
-    const flat = g.index ? g.toNonIndexed() : g.clone(), n = flat.attributes.position.count, out = new THREE.BufferGeometry();
-    if (k) flat.translate(0, BODY.neck.y, 0);
-    out.setAttribute('position', flat.attributes.position); out.setAttribute('normal', flat.attributes.normal); out.setAttribute('color', flat.attributes.color);
-    const bone = new Float32Array(n * 4), weight = new Float32Array(n * 4);
-    for (let i = 0; i < n; i++) { if (k) { bone[i * 4] = B.chest; weight[i * 4] = 1; } else for (let c = 0; c < 4; c++) { bone[i * 4 + c] = flat.attributes.skinIndex.array[i * 4 + c]; weight[i * 4 + c] = flat.attributes.skinWeight.array[i * 4 + c]; } }
-    out.setAttribute('aBone', new THREE.BufferAttribute(bone, 4)); out.setAttribute('aWeight', new THREE.BufferAttribute(weight, 4));
-    return out;
-  });
-  body.dispose(); rest.forEach((g) => g.dispose());
-  const done = mergeGeometries(list);
-  list.forEach((g) => g.dispose());
-  return done;
-}
-// Rows 0 to frames - 1 are one full stride at an easy pace; the last row is standing still. Three texels a bone.
-function crowdClip(frames) {
-  const width = REST.length * 3, data = new Float32Array(width * (frames + 1) * 4), stride = 1.34, bones = REST.map(() => new THREE.Bone()), hold = new THREE.Group(), m = new THREE.Matrix4(), e = new THREE.Euler(0, 0, 0, 'YXZ');
-  const parent = [null, null, B.chest, B.uaR, B.faR, B.chest, B.uaL, B.faL, B.pelvis, B.thR, B.shR, B.pelvis, B.thL, B.shL];
-  bones.forEach((x, i) => { const p = parent[i]; x.position.fromArray(REST[i]); if (p == null) hold.add(x); else { x.position.sub(new THREE.Vector3().fromArray(REST[p])); bones[p].add(x); } });
-  const near = (p, c, w) => { let d = Math.abs(p - c); if (d > PI) d = TAU - d; return Math.exp(-(d * d) / (w * w)); };
-  const leg = (ph) => { const p = ((ph % TAU) + TAU) % TAU, A = Math.asin(stride / 4 / 0.8); return { hip: A * Math.cos(p) + 0.05, knee: 0.07 + 0.13 * near(p, 0.32 * PI, 0.55) + 1.0 * near(p, 1.43 * PI, 0.95), foot: 0.3 * near(p, 0, 0.42) - 0.62 * near(p, 1.12 * PI, 0.6) + 0.1 * near(p, 1.75 * PI, 0.6) }; };
-  const drop = (g) => { let d = -1; for (const [y, z] of [[-0.092, -0.052], [-0.092, 0.1], [-0.082, 0.16]]) d = Math.max(d, -(y * Math.cos(g.foot) + z * Math.sin(g.foot))); return TH * Math.cos(g.hip) + SH * Math.cos(g.hip - g.knee) + d; };
-  const world = (bone, q) => { const up = new THREE.Quaternion(); if (bone.parent !== hold) bone.parent.getWorldQuaternion(up); bone.quaternion.copy(up.invert().multiply(q)); bone.updateMatrixWorld(true); };
-  const about = (x, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(e.set(x, y, z, 'YXZ'));
-  for (let f = 0; f <= frames; f++) {
-    const still = f === frames, ph = (f / frames) * TAU, c = still ? 0 : Math.cos(ph), s = still ? 0 : Math.sin(ph), gR = leg(ph), gL = leg(ph + PI), lift = still ? 0 : Math.max(drop(gR), drop(gL)) - (TH + SH + 0.092);
-    for (const k of [B.pelvis, B.chest]) bones[k].position.set(still ? 0 : 0.024 * s, HIP + lift, 0);
-    world(bones[B.pelvis], about(still ? 0 : 0.03, -0.1 * c, -0.045 * s)); world(bones[B.chest], about(still ? 0 : 0.045, 0.13 * c, 0.03 * s));
-    for (const [side, th, sh, ft, g] of [[1, B.thR, B.shR, B.ftR, gR], [-1, B.thL, B.shL, B.ftL, gL]]) { world(bones[th], still ? about(0, 0, side * 0.03) : about(-g.hip, side * 0.05)); world(bones[sh], still ? about(0.02) : about(-(g.hip - g.knee), side * 0.05)); world(bones[ft], still ? about(0, side * 0.15) : about(-g.foot, side * 0.1)); }
-    for (const [side, ua, fa, ha, off] of [[1, B.uaR, B.faR, B.haR, PI], [-1, B.uaL, B.faL, B.haL, 0]]) { const swing = still ? 0 : Math.cos(ph + off - 0.12), a = still ? 0.02 : 0.42 * swing + 0.03, bend = still ? 0.18 : 0.3 + 0.2 * Math.max(0, swing); world(bones[ua], about(-a, 0, side * 0.1)); world(bones[fa], about(-(a + bend), side * -0.25, side * -0.02)); world(bones[ha], about(-(a + bend) * 0.9, side * -0.25, side * -0.02)); }
-    hold.updateMatrixWorld(true);
-    bones.forEach((bone, k) => { const [x, y, z] = REST[k], q = m.makeTranslation(-x, -y, -z).premultiply(bone.matrixWorld).elements; for (let row = 0; row < 3; row++) data.set([q[row], q[row + 4], q[row + 8], q[row + 12]], (f * width + k * 3 + row) * 4); });
-  }
-  return { data, width, height: frames + 1, frames, stride };
-}
-
 // A still figure for the library card.
 function portrait(kind, material) {
   const o = { ...defaultPerson(kind) }, g = new THREE.Group(), r = HEAD.r, { head, tail } = buildHead(o, [0.5, 0.5, 0.5, 0.5]), up = new THREE.Group();
@@ -1108,4 +1081,4 @@ function portrait(kind, material) {
   return g;
 }
 
-window.TechSparxHumans = { init, portrait, newcomer, personaOf, UPBRINGINGS, ACCENTS, crowdFigure, crowdClip, sizeOf: (person) => (PEOPLE[person.kind ?? 'adult'].size ?? 1) * (BUILDS[person.build]?.size ?? 1) };
+window.TechSparxHumans = { init, portrait, newcomer, personaOf, UPBRINGINGS, ACCENTS, parts: { Sculpt, buildHead, buildBody, face, HEAD, REST, B, HIP, TH, SH, SX, WR, BODY }, sizeOf: (person) => (PEOPLE[person.kind ?? 'adult'].size ?? 1) * (BUILDS[person.build]?.size ?? 1) };

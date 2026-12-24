@@ -111,3 +111,5 @@ input[type="range"]:hover::-webkit-slider-thumb, input[type="range"]:active::-we
 }
 @media (max-width: 1240px) { .cad-panel { width: 264px; } }
 @media (min-width: 821px) { .bl-bar { right: 268px; } }
+/* phones: the hint sits above the Snap box instead of under it */
+@media (max-width: 820px) { body #hint, body:has(.bl-bar:not([hidden])) #hint { bottom: 48px; } }

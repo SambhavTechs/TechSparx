@@ -193,7 +193,7 @@ export function initHumansPro(app) {
       if (mind.nextBlink <= 0 && !still) { mind.blink = 0.13; mind.nextBlink = Math.random() < 0.15 ? 0.24 : 2.2 + Math.random() * 3.6; }
       const shut = mind.blink > 0 ? Math.sin((1 - mind.blink / 0.13) * Math.PI) : 0;
       mind.blink = Math.max(0, mind.blink - dt);
-      const lid = THREE.MathUtils.lerp(face.live ? mind.cur.lid * 0.3 - 0.16 : mind.cur.lid, face.live ? 0.52 : 1.55, shut);
+      const lid = THREE.MathUtils.lerp(face.live ? mind.cur.lid * 0.3 + 0.03 : mind.cur.lid, face.live ? 0.52 : 1.55, shut);
       face.lids.forEach((l) => { l.rotation.x = lid; });
 
       const hs = face.hs;

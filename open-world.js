@@ -17,12 +17,13 @@ export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); r
 export const rng = (seed) => { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 const pause = () => new Promise((r) => setTimeout(r, 0));
 
-/* How much is drawn. "near" is how far away things keep their finest version, in metres. */
+/* How much is drawn. "near" is how far away things keep their good version, in metres. "close" is how many of each kind
+   are drawn in their finest version, up to "reach" metres away; "sward" is how far the grass goes, "thick" how dense it is. */
 export const LEVELS = {
-  balanced: { name: 'Balanced', terrain: 220, sea: 120, near: 32, fine: 5, bays: 40, leaf: 0.45, grass: 5000, forest: 900, cars: 16, people: 20, looks: 4 },
-  high: { name: 'High', terrain: 380, sea: 200, near: 48, fine: 9, bays: 65, leaf: 0.75, grass: 14000, forest: 2200, cars: 28, people: 40, looks: 7 },
-  ultra: { name: 'Ultra', terrain: 620, sea: 300, near: 100, fine: 20, bays: 140, leaf: 1.1, grass: 34000, forest: 4500, cars: 42, people: 80, looks: 10 },
-  max: { name: 'Maximum', terrain: 1000, sea: 420, near: 190, fine: 45, bays: 320, leaf: 1.7, grass: 80000, forest: 8000, cars: 60, people: 140, looks: 14 },
+  balanced: { name: 'Balanced', terrain: 220, sea: 120, near: 32, fine: 4, bays: 40, leaf: 0.45, grass: 5000, forest: 1700, cars: 16, people: 24, looks: 5, close: 2, reach: 11, sward: 24, thick: 3.2 },
+  high: { name: 'High', terrain: 380, sea: 200, near: 48, fine: 7, bays: 65, leaf: 0.75, grass: 14000, forest: 3200, cars: 28, people: 50, looks: 8, close: 4, reach: 16, sward: 32, thick: 6 },
+  ultra: { name: 'Ultra', terrain: 620, sea: 300, near: 100, fine: 16, bays: 140, leaf: 1.1, grass: 34000, forest: 6000, cars: 42, people: 95, looks: 11, close: 9, reach: 26, sward: 48, thick: 9 },
+  max: { name: 'Maximum', terrain: 1000, sea: 420, near: 190, fine: 36, bays: 320, leaf: 1.7, grass: 80000, forest: 10000, cars: 60, people: 160, looks: 15, close: 20, reach: 40, sward: 64, thick: 14 },
 };
 
 /* ------------------------------------------------------------------ noise */
@@ -155,25 +156,25 @@ export function palm(k, far = false) {                         // about 9 m
 export function broadleaf(k, far = false, seed = 5) {          // about 7 m
   const r = rng(seed), bark = '#5d4a3a', list = [limb([[0, -0.2, 0], [0.06, 1.3, 0.04], [0, 2.7, 0], [0.1, 4.4, 0.05]], 0.2, 0.07, far ? 5 : 10, bark, far ? 3 : 14)], puffs = [], all = [];
   for (let i = 0; i < 9; i++) { const a = i * 2.4, up = 3.6 + (i / 9) * 2.6, out = 1.55 * Math.sin(PI * clamp(0.25 + (i / 9) * 0.7, 0, 1)); puffs.push([Math.cos(a) * out, up, Math.sin(a) * out, 1.15 + r() * 0.45]); if (!far) list.push(limb([[0, 2 + i * 0.22, 0], [Math.cos(a) * out * 0.5, lerp(2 + i * 0.22, up, 0.6), Math.sin(a) * out * 0.5], [Math.cos(a) * out, up, Math.sin(a) * out]], 0.075, 0.02, 6, bark, 5)); }
-  const n = far ? 260 : Math.round(1900 * k), size = far ? 0.5 : 0.31 / Math.sqrt(k);
-  for (const [x, y, z, R] of puffs) list.push(tinted(new THREE.IcosahedronGeometry(R * (far ? 0.72 : 0.56), far ? 1 : 2).translate(x, y, z), far ? '#3d5c26' : '#263d1c', far ? (a, b, c) => 0.55 + 0.75 * clamp((b - 2.6) / 4, 0, 1) * (0.7 + 0.6 * hash(Math.round(a * 5), Math.round(c * 5 + b * 3))) : null));
+  const n = far ? 420 : Math.round(3600 * Math.min(k, 9)), size = far ? 0.42 : 0.24 / Math.sqrt(Math.min(k, 9));
+  for (const [x, y, z, R] of puffs) list.push(tinted(new THREE.IcosahedronGeometry(R * (far ? 0.66 : 0.36), 1).translate(x, y, z), far ? '#3d5c26' : '#263d1c', far ? (a, b, c) => 0.55 + 0.75 * clamp((b - 2.6) / 4, 0, 1) * (0.7 + 0.6 * hash(Math.round(a * 5), Math.round(c * 5 + b * 3))) : null));
   for (let i = 0; i < n; i++) {
     const [x, y, z, R] = puffs[i % puffs.length], u = r() * 2 - 1, a = r() * TAU, q = Math.sqrt(1 - u * u), dx = q * Math.cos(a), dz = q * Math.sin(a), rr = R * (far ? 0.78 + 0.3 * r() : 0.5 + 0.58 * Math.sqrt(r())), light = 0.7 + 0.5 * clamp((u + 1) / 2 + (y - 4.5) * 0.12, 0, 1);
-    const tone = new THREE.Color(shift('#4d7a2c', r, 0.08)).multiplyScalar(light);
+    const tone = new THREE.Color(shift('#55702f', r, 0.1)).multiplyScalar(light);
     all.push([x + dx * rr, y + u * rr * 0.86, z + dz * rr, dx + (r() - 0.5) * 1.6, u * 0.5 + (r() - 0.5), dz + (r() - 0.5) * 1.6, size * (1 + r() * 0.6), size * 0.42, `#${tone.getHexString()}`, [dx * 0.8, u * 0.7 + 0.35, dz * 0.8]]);
   }
   list.push(leaves(all));
   return fuse(list);
 }
 export function pine(k, far = false) {                         // about 11 m
-  const r = rng(23), list = [limb([[0, -0.4, 0], [0.04, 5, 0], [0, 11, 0]], 0.22, 0.02, far ? 4 : 9, '#4a382a', far ? 3 : 16)], all = [], tiers = far ? 9 : Math.round(20 + 12 * k), arms = far ? 7 : Math.round(9 + 4 * k);
+  const r = rng(23), list = [limb([[0, -0.4, 0], [0.04, 5, 0], [0, 11, 0]], 0.22, 0.02, far ? 4 : 9, '#4a382a', far ? 3 : 16)], all = [], tiers = far ? 17 : Math.round(20 + 12 * k), arms = far ? 7 : Math.round(9 + 4 * k);
   for (let t = 0; t < tiers; t++) {
     const h = t / tiers, y = 1.5 + h * 9.4, reach = lerp(2.5, 0.18, Math.pow(h, 0.85));
     for (let a = 0; a < arms; a++) {
-      const g = ((a + (t % 2) * 0.5 + r() * 0.35) / arms) * TAU, dx = Math.cos(g), dz = Math.sin(g), len = reach * (0.82 + r() * 0.3), green = shift('#2f5230', r, 0.07);
-      if (far) { all.push([dx * 0.1, y, dz * 0.1, dx, -0.32, dz, len, len * 0.36, green, [dx * 0.8, 0.6, dz * 0.8]]); continue; }
-      const twigs = Math.round(3 + 4 * k);
-      for (let i = 0; i < twigs; i++) { const s = (i + 0.4) / twigs, w = (1 - s * 0.6) * 0.42 * (0.5 + reach * 0.35); for (const q of [1, -1]) all.push([dx * len * s, y - 0.32 * len * s, dz * len * s, dx * 0.8 - dz * q, -0.3, dz * 0.8 + dx * q, w, w * 0.17, green, [dx * 0.6 - dz * q * 0.3, 0.75, dz * 0.6 + dx * q * 0.3]]); }
+      const g = ((a + (t % 2) * 0.5 + r() * 0.35) / arms) * TAU, dx = Math.cos(g), dz = Math.sin(g), len = reach * (0.82 + r() * 0.3), green = shift('#2c4a2e', r, 0.07);
+      if (far) { all.push([dx * 0.1, y, dz * 0.1, dx, -0.2 - 0.3 * r(), dz, len * (0.75 + 0.45 * r()), len * 0.25, shift(t % 2 ? '#2b4a2d' : '#22402a', r, 0.05), [dx * 0.8, 0.6, dz * 0.8]]); continue; }
+      const twigs = Math.round(5 + 4 * k);
+      for (let i = 0; i < twigs; i++) { const s = (i + 0.4) / twigs, w = (1 - s * 0.6) * 0.42 * (0.5 + reach * 0.35); for (const q of [1, -1]) all.push([dx * len * s, y - 0.32 * len * s, dz * len * s, dx * 0.8 - dz * q, -0.3, dz * 0.8 + dx * q, w, w * 0.11, green, [dx * 0.6 - dz * q * 0.3, 0.75, dz * 0.6 + dx * q * 0.3]]); }
       all.push([dx * len * 0.8, y - 0.26 * len, dz * len * 0.8, dx, -0.25, dz, len * 0.3, 0.06, green]);
     }
   }
@@ -186,8 +187,34 @@ function tuft(flower) {                                        // a small clump 
   if (flower) for (let i = 0; i < 4; i++) { const a = r() * TAU, x = Math.cos(a) * 0.12, z = Math.sin(a) * 0.12, h = 0.27 + r() * 0.12; for (let q = 0; q < 6; q++) all.push([x, h, z, Math.cos(q * 1.05), 0.25, Math.sin(q * 1.05), 0.05, 0.02, flower, [0, 1, 0]]); }
   return leaves(all);
 }
+function shrub(k) {                                            // waist-high bush
+  const r = rng(61), all = [], list = [], n = Math.round(900 * k);
+  for (let i = 0; i < 9 && k > 0.2; i++) { const a = i * 2.4; list.push(limb([[0, -0.1, 0], [Math.cos(a) * 0.2, 0.35, Math.sin(a) * 0.2], [Math.cos(a) * 0.5, 0.8, Math.sin(a) * 0.5]], 0.018, 0.006, 5, '#4d4034', 4)); }
+  for (let i = 0; i < n; i++) { const a = r() * TAU, u = r(), q = Math.sqrt(1 - u * u), R = 0.62 + 0.2 * Math.sin(a * 3) + 0.12 * Math.sin(a * 5 + 1), rr = R * (0.55 + 0.5 * Math.sqrt(r())), dx = q * Math.cos(a), dz = q * Math.sin(a), size = (0.1 + r() * 0.05) / Math.sqrt(Math.max(0.2, Math.min(k, 3))); all.push([dx * rr, 0.12 + u * rr * 1.05, dz * rr, dx + (r() - 0.5) * 1.4, 0.3 + (r() - 0.3), dz + (r() - 0.5) * 1.4, size, size * 0.4, `#${new THREE.Color(shift('#45602c', r, 0.07)).multiplyScalar(0.6 + 0.55 * u).getHexString()}`, [dx * 0.8, u * 0.7 + 0.35, dz * 0.8]]); }
+  list.push(leaves(all));
+  return fuse(list);
+}
+// Blades of grass that bend, dark at the root and pale at the tip. kind: grass, tall, flower, clover, stones
+function blades(kind, count, joints, seed) {
+  const r = rng(seed), P = [], Nn = [], C = [], I = [], a = new THREE.Color(), b = new THREE.Color(), c = new THREE.Color();
+  const blade = (x, z, turn, tall, wide, bend, low, high) => {
+    const dx = Math.cos(turn), dz = Math.sin(turn), base = P.length / 3; a.set(low); b.set(high);
+    for (let j = 0; j <= joints; j++) { const t = j / joints, w = wide * (1 - t * t * 0.95), out = bend * t * t, y = tall * (t - 0.22 * bend * t * t); c.copy(a).lerp(b, t); for (const s of j === joints ? [0] : [-1, 1]) { P.push(x + dx * out - dz * w * s, y, z + dz * out + dx * w * s); Nn.push(dx * 0.25 - dz * s * 0.3, 0.92, dz * 0.25 + dx * s * 0.3); C.push(c.r, c.g, c.b); } if (j < joints - 1) { const k = base + j * 2; I.push(k, k + 1, k + 3, k, k + 3, k + 2); } else if (j === joints - 1) { const k = base + j * 2; I.push(k, k + 1, k + 2); } }
+  };
+  const disc = (x, y, z, R, n, color, cup = 0.3) => { for (let q = 0; q < n; q++) { const t = (q / n) * TAU, u = t + (TAU / n) * 0.42, v = t - (TAU / n) * 0.42, k = P.length / 3; a.set(color); P.push(x, y, z, x + Math.cos(v) * R * 0.75, y + R * cup, z + Math.sin(v) * R * 0.75, x + Math.cos(t) * R, y + R * cup * 0.7, z + Math.sin(t) * R, x + Math.cos(u) * R * 0.75, y + R * cup, z + Math.sin(u) * R * 0.75); for (let e = 0; e < 4; e++) { Nn.push(0, 1, 0); const d = e ? 1 : 0.65; C.push(a.r * d, a.g * d, a.b * d); } I.push(k, k + 2, k + 1, k, k + 3, k + 2); } };
+  for (let i = 0; i < count; i++) {
+    const t = r() * TAU, d = 0.24 * Math.sqrt(r()), x = Math.cos(t) * d, z = Math.sin(t) * d, straw = r() < 0.14;
+    if (kind === 'stones') { const g = new THREE.IcosahedronGeometry(0.02 + r() ** 2 * 0.07, 1), q = g.attributes.position, k = P.length / 3, squash = 0.45 + r() * 0.35, tone = 0.6 + r() * 0.6; a.set(['#8b857a', '#75706a', '#9a8f7e', '#6a6c70'][i % 4]).multiplyScalar(tone); for (let e = 0; e < q.count; e++) { const h = 0.8 + 0.35 * hash(Math.round(q.getX(e) * 900) + i * 7, Math.round(q.getZ(e) * 900 + q.getY(e) * 500)); P.push(x * 2 + q.getX(e) * h, q.getY(e) * h * squash + 0.01, z * 2 + q.getZ(e) * h); Nn.push(q.getX(e) * 20, q.getY(e) * 28, q.getZ(e) * 20); C.push(a.r, a.g, a.b); I.push(k + e); } continue; }
+    if (kind === 'clover') { const y = 0.03 + r() * 0.05; disc(x * 1.3, y, z * 1.3, 0.016 + r() * 0.012, 3, shift('#4f7a35', r, 0.08), 0.15); continue; }
+    if (kind === 'flower' && i % 5 === 0) { const h = 0.16 + r() * 0.18, col = ['#f0eee6', '#e9c93f', '#8f78c8', '#d98aa6'][Math.floor(r() * 4)]; blade(x, z, t, h, 0.0016, 0.05, '#4c6a30', '#5f7f3a'); disc(x + Math.cos(t) * 0.05, h * 0.98, z + Math.sin(t) * 0.05, 0.017 + r() * 0.01, 7, col); continue; }
+    const tall = (kind === 'tall' ? 0.3 + r() * 0.38 : 0.07 + r() * 0.17);
+    blade(x, z, t + (r() - 0.5) * 2, tall, (0.0028 + r() * 0.0026) * (joints < 3 ? 2.1 : 1), tall * (0.25 + r() * 0.65), straw ? '#6b6236' : shift('#2f4220', r, 0.05), straw ? '#b7a867' : shift('#77904a', r, 0.12));
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); g.normalizeNormals();
+  return g;
+}
 function boulder(k) {
-  const g = new THREE.IcosahedronGeometry(1, clamp(Math.round(3 + k * 3), 3, 8)), P = g.attributes.position, v = new THREE.Vector3();
+  const g = new THREE.IcosahedronGeometry(1, clamp(Math.round(3 + k * 3), 3, 30)), P = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); const n = 0.72 + 0.5 * fbm(v.x * 1.3 + 9, v.y * 1.3 + v.z * 1.9 + 4, 5); P.setXYZ(i, v.x * n * 1.2, v.y * n * 0.8, v.z * n); }
   g.computeVertexNormals();
   return tinted(g, '#8b857a', (x, y, z) => 0.75 + 0.5 * fbm(x * 4 + 5, y * 4 + z * 3, 3));
@@ -203,6 +230,7 @@ const MOODS = {
 const SEA = -0.9;
 const PLACES = {
   bay: {
+    grass(x, z, h, slope) { return Math.max(Math.abs(x) - 356, -z - 302) < 0 ? 0 : smooth(0.2, 0.7, h) * smooth(0.75, 0.45, slope) * smooth(110, 60, z); }, stony: () => 0,
     city: true, reach: 1700, bounds: [-560, 560, -620, 230], snow: 1e9,
     shore: (x) => 170 + 13 * Math.sin(x / 130) + 7 * Math.sin(x / 47 + 1) + smooth(380, 900, Math.abs(x)) * 60 * Math.sin(x / 210),
     height(x, z) {
@@ -215,10 +243,11 @@ const PLACES = {
     color(h, slope, x, z, c) {
       const n = fbm(x / 17, z / 17, 3), zs = this.shore(x), sand = z > 112 && zs - z < 60 + n * 16 && h < 3;
       if (sand) c.set('#e2cda2').multiplyScalar(lerp(0.62, 1, smooth(SEA - 0.1, SEA + 0.35, h)));      // darker where it is wet
-      else { c.set('#66803f').lerp(tint.set('#93904f'), smooth(0.35, 0.7, n)); c.lerp(tint.set('#81796c'), smooth(0.45, 0.85, slope)); }
+      else { c.set('#566a38').lerp(tint.set('#857f4c'), smooth(0.35, 0.7, n)); c.lerp(tint.set('#81796c'), smooth(0.45, 0.85, slope)); }
     },
   },
   lake: {
+    grass(x, z, h, slope) { return Math.max(Math.abs(x), Math.abs(z)) < 13.5 ? 0 : smooth(-1.1, -0.4, h) * smooth(0.75, 0.45, slope) * smooth(95, 60, h); }, stony: (h) => smooth(0.2, -0.9, h),
     city: false, reach: 1500, bounds: [-620, 620, -620, 620], snow: 118, level: -1.6,
     height(x, z) {
       const d = Math.hypot(x, z), l = Math.hypot(x - 90, (z - 215) * 0.9) + 26 * (fbm(x / 45, z / 45, 3) - 0.5) * 2;
@@ -229,10 +258,10 @@ const PLACES = {
     },
     color(h, slope, x, z, c) {
       const n = fbm(x / 21, z / 21, 4);
-      c.set('#5f8138').lerp(tint.set('#8d9647'), smooth(0.38, 0.68, n));
+      c.set('#4d5f33').lerp(tint.set('#7d7747'), smooth(0.38, 0.7, n)); c.lerp(tint.set('#5b4b38'), 0.7 * smooth(0.6, 0.72, fbm(x / 11 + 60, z / 11, 3)));
       c.lerp(tint.set('#4c5a30'), smooth(26, 70, h));
       c.lerp(tint.set('#77716a'), Math.max(smooth(0.42, 0.72, slope), smooth(75, 120, h + n * 30)));
-      c.lerp(tint.set('#a3987f'), smooth(-0.5, -1.5, h));
+      c.lerp(tint.set('#857a68'), smooth(-0.5, -1.2, h)); c.multiplyScalar(lerp(1, 0.5, smooth(-1.25, -1.6, h)));
       c.lerp(tint.set('#f3f7fc'), smooth(112, 138, h + n * 36) * smooth(1.25, 0.7, slope));
     },
   },
@@ -266,14 +295,28 @@ export async function buildMap(app, spec, { time, renderer }) {
   earth.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, shared);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform sampler2D uNoise;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform sampler2D uNoise; vec3 gTilt; float gRock;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        vec4 gA = texture2D(uNoise, vAt.xz * 0.021), gB = texture2D(uNoise, vAt.xz * 0.23), gC = texture2D(uNoise, vAt.xz * 1.7);
-        float away = length(vViewPosition), near = exp(-away * 0.02), mid = exp(-away * 0.0035); vec4 gD = texture2D(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * vAt.xz * 0.0063);
-        diffuseColor.rgb *= (0.7 + 0.6 * mix(gD.g, gA.r, 0.35 + 0.65 * mid)) * mix(1.0, 0.72 + 0.56 * gB.g, mid) * mix(1.0, 0.6 + 0.8 * gC.b, near);`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        vec2 tilt = (gB.rg - 0.5) * 0.7 * mid + (gD.ba - 0.5) * 0.8 * (1.0 - mid) + (gC.ba - 0.5) * 0.9 * near;
-        normal = normalize(normal + (viewMatrix * vec4(tilt.x, 0.0, tilt.y, 0.0)).xyz);`);
+        vec4 gA = texture2D(uNoise, vAt.xz * 0.021), gB = texture2D(uNoise, vAt.xz * 0.23), gC = texture2D(uNoise, mat2(0.87, 0.5, -0.5, 0.87) * vAt.xz * 1.1), gE = texture2D(uNoise, mat2(0.6, -0.8, 0.8, 0.6) * vAt.xz * 5.3);
+        float away = length(vViewPosition), near = exp(-away * 0.03), mid = exp(-away * 0.0035), tight = exp(-away * 0.16); vec4 gD = texture2D(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * vAt.xz * 0.0063);
+        vec3 up_ = inverseTransformDirection(normalize(vNormal), viewMatrix); gRock = smoothstep(0.86, 0.7, up_.y + (gB.r - 0.5) * 0.16 + (gD.b - 0.5) * 0.1);
+        // earth: clods, small stones, damp and dry patches
+        float grit_ = smoothstep(0.56, 0.7, gE.r) * near, damp = smoothstep(0.42, 0.62, gB.b * 0.6 + gA.g * 0.4);
+        vec3 soil = diffuseColor.rgb * (0.74 + 0.52 * mix(gD.g, gA.r, 0.35 + 0.65 * mid)) * mix(1.0, 0.66 + 0.68 * gB.g, mid) * mix(1.0, 0.45 + 1.1 * gC.b, near) * mix(1.0, 0.5 + 1.0 * gE.b, tight);
+        soil *= mix(vec3(0.86, 0.88, 0.9), vec3(1.08, 1.03, 0.94), damp); soil = mix(soil, vec3(0.34, 0.32, 0.29) * (0.6 + 0.9 * gE.g), grit_ * 0.55);
+        // rock: layers that follow the height, cracks, lichen
+        vec2 rx = vec2(vAt.z, vAt.y), rz = vec2(vAt.x, vAt.y); float side_ = smoothstep(0.35, 0.65, abs(up_.x) / (abs(up_.x) + abs(up_.z) + 1e-4));
+        vec2 wide_ = texture2D(uNoise, vAt.xz * 0.0031 + vAt.y * 0.002).rg; rx += (wide_ - 0.5) * 16.0; rz += (wide_.yx - 0.5) * 16.0;
+        vec4 r1 = mix(texture2D(uNoise, rz * vec2(0.0075, 0.019)), texture2D(uNoise, rx * vec2(0.0075, 0.019)), side_); rx += (r1.rg - 0.5) * 3.0; rz += (r1.gr - 0.5) * 3.0;
+        vec4 r2 = mix(texture2D(uNoise, rz * vec2(0.09, 0.2)), texture2D(uNoise, rx * vec2(0.09, 0.2)), side_), r3 = mix(texture2D(uNoise, rz * 1.7), texture2D(uNoise, rx * 1.7), side_);
+        float bed = 0.5 + 0.5 * sin(vAt.y * 0.55 + r1.r * 13.0), crack = smoothstep(0.045, 0.0, abs(r2.r - 0.5)) * mid;
+        vec3 stone = mix(vec3(0.23, 0.22, 0.21), vec3(0.42, 0.39, 0.35), bed * 0.45 * (0.3 + 0.7 * mid) + r1.g * 0.75) * (0.55 + 0.9 * r1.b) * mix(1.0, 0.55 + 0.9 * r2.b, 0.35 + 0.65 * mid) * mix(1.0, 0.55 + 0.9 * r3.g, near) * (1.0 - 0.55 * crack); stone = mix(stone, vec3(0.27, 0.29, 0.18), smoothstep(0.58, 0.72, r2.g) * 0.5);
+        float snow_ = smoothstep(0.62, 0.8, min(diffuseColor.r, diffuseColor.b));
+        diffuseColor.rgb = mix(mix(soil, diffuseColor.rgb, snow_ * 0.8), stone, gRock * (1.0 - snow_ * 0.55));
+        vec2 flat_ = (gB.rg - 0.5) * 0.7 * mid + (gD.ba - 0.5) * 0.8 * (1.0 - mid) + (gC.ba - 0.5) * 1.3 * near + (gE.ba - 0.5) * 1.5 * tight;
+        vec3 face_ = vec3((r1.b - 0.5) * 2.4 + (r2.r - 0.5) * 1.5 * mid + (r3.r - 0.5) * 1.2 * near, (r1.a - 0.5) * 2.0 + (r2.a - 0.5) * 1.6 * mid + (r3.b - 0.5) * 1.2 * near - crack * 0.5, 0.0);
+        gTilt = mix(vec3(flat_.x, 0.0, flat_.y) * (1.0 - snow_ * 0.6), mix(vec3(face_.x, face_.y, 0.0), vec3(0.0, face_.y, face_.x), side_), gRock);`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(gTilt, 0.0)).xyz);');
   };
   const tiles = 8, tone = new THREE.Color(), W = N + 1;
   for (let tj = 0; tj < tiles; tj++) for (let ti = 0; ti < tiles; ti++) {
@@ -313,8 +356,8 @@ export async function buildMap(app, spec, { time, renderer }) {
         float deep = max(vDepth + vLift, 0.0);
         vec3 body = mix(vec3(0.10, 0.42, 0.42), vec3(0.008, 0.085, 0.14), smoothstep(0.3, 7.0, deep)) * mix(1.0, 0.18, uNight * uNight);
         float swash = 0.55 + 0.4 * sin(uTime * 0.7 + vAt.x * 0.05 + rA.r * 5.0);
-        float foam = smoothstep(0.42, 0.62, rB.g * 0.6 + rC.r * 0.5 + (swash - deep) * 0.55) * smoothstep(1.5, 0.0, deep) + smoothstep(0.24, 0.42, vLift) * smoothstep(0.5, 0.72, rB.r) * 0.6;
-        foam *= ${(0.3 + 0.7 * calm).toFixed(2)};
+        float foam = smoothstep(0.42, 0.62, rB.g * 0.6 + rC.r * 0.5 + (swash - deep) * 0.55) * smoothstep(${place.city ? '1.5' : '0.22'}, 0.0, deep) + smoothstep(0.24, 0.42, vLift) * smoothstep(0.5, 0.72, rB.r) * 0.6;
+        foam *= ${(0.16 + 0.84 * calm).toFixed(2)};
         diffuseColor.rgb = mix(body, vec3(0.93) * mix(1.0, 0.35, uNight), clamp(foam, 0.0, 1.0));
         diffuseColor.a = max(smoothstep(0.0, 2.6, deep) * 0.95, clamp(foam, 0.0, 1.0) * smoothstep(0.0, 0.05, deep));`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, clamp(foam, 0.0, 1.0));')
@@ -361,19 +404,44 @@ export async function buildMap(app, spec, { time, renderer }) {
   const leafy = windy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, side: THREE.DoubleSide }), 0.0016), lawn = windy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 0.35), rock = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
   const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), pv = new THREE.Vector3(), sv = new THREE.Vector3();
   // spots: [x, y, z, size, turn]; they are drawn in patches so near and far can be swapped patch by patch
-  function scatter(spots, fine, plain, material, { patch = 80, cast = true, reach = L.near, only = 0 } = {}) {
+  // best() makes the finest version; the few nearest are drawn with it in place of their ordinary one
+  const closest = [], NONE = new THREE.Matrix4().makeScale(0, 0, 0), best_ = new Map();
+  function scatter(spots, fine, plain, material, { patch = 80, cast = true, reach = L.near, only = 0, best = null } = {}) {
+    if (!spots.length) return;
+    let group_ = null;
+    if (best) { const g = best_.get(best) ?? best(); best_.set(best, g); const m = new THREE.InstancedMesh(g, material, L.close); m.count = 0; m.frustumCulled = false; m.userData.whole = -1; add(m, { cast }); m.visible = false; closest.push(group_ = { mesh: m, lists: [], held: [] }); }
     const patches = new Map();
     for (const s of spots) { const key = `${Math.floor(s[0] / patch)},${Math.floor(s[2] / patch)}`; if (!patches.has(key)) patches.set(key, []); patches.get(key).push(s); }
     for (const list of patches.values()) {
       const make = (g) => { const m = new THREE.InstancedMesh(g, material, list.length); list.forEach(([x, y, z, k, a], i) => { m.setMatrixAt(i, m4.compose(pv.set(x, y, z), qq.setFromAxisAngle(UP, a), sv.setScalar(k))); m.setColorAt(i, tone.setHSL(0.1, 0.2, 0.86 + 0.14 * hash(i, 5)).multiplyScalar(1.05)); }); m.computeBoundingSphere(); return add(m, { cast }); };
       const near = make(fine), far = plain ? make(plain) : null;
+      if (far) far.userData.whole = -1;
+      if (group_) { near.userData.whole = faces(group_.mesh.geometry); group_.lists.push({ near, list }); }
       lods.push({ x: near.boundingSphere.center.x, z: near.boundingSphere.center.z, r: near.boundingSphere.radius, near, far, reach, only });
     }
   }
+  const mm = new THREE.Matrix4(), cc = new THREE.Color();
+  function choose() {
+    const e = app.camera.position;
+    for (const g of closest) {
+      const found = [];
+      for (const { near, list } of g.lists) {
+        if (!near.visible || Math.hypot(near.boundingSphere.center.x - e.x, near.boundingSphere.center.z - e.z) - near.boundingSphere.radius > L.reach) continue;
+        list.forEach((s, i) => { const d = Math.hypot(s[0] - e.x, s[2] - e.z, (s[1] - e.y) * 0.5) - (g.held.some((h) => h.near === near && h.i === i) ? 1.5 : 0); if (d < L.reach) found.push({ d, near, i, s }); });
+      }
+      found.sort((a, b) => a.d - b.d); found.length = Math.min(found.length, L.close);
+      if (found.length === g.held.length && found.every((x) => g.held.some((h) => h.near === x.near && h.i === x.i))) continue;
+      const place_ = ([x, y, z, k, a]) => mm.compose(pv.set(x, y, z), qq.setFromAxisAngle(UP, a), sv.setScalar(k));
+      for (const h of g.held) { h.near.setMatrixAt(h.i, place_(h.s)); h.near.instanceMatrix.needsUpdate = true; }
+      found.forEach((x, k) => { g.mesh.setMatrixAt(k, place_(x.s)); x.near.getColorAt(x.i, cc); g.mesh.setColorAt(k, cc); x.near.setMatrixAt(x.i, NONE); x.near.instanceMatrix.needsUpdate = true; });
+      g.held = found; g.mesh.count = found.length; g.mesh.visible = found.length > 0; g.mesh.instanceMatrix.needsUpdate = true; if (g.mesh.instanceColor) g.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+  const FINEST = { pine: () => pine(3), tree: () => broadleaf(9), palm: () => palm(3.2), rock: () => boulder(12) };
   const solids = [], hashed = new Map(), CELL = 16;            // what stops you: { x0, x1, z0, z1, top } or { x, z, r, top }
   function solid(s) { const x0 = s.x0 ?? s.x - s.r, x1 = s.x1 ?? s.x + s.r, z0 = s.z0 ?? s.z - s.r, z1 = s.z1 ?? s.z + s.r; solids.push(s); for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) { const k = i * 4096 + j; if (!hashed.has(k)) hashed.set(k, []); hashed.get(k).push(s); } }
 
-  const kit = { app, group, add, spec, place, mood, level: L, shared, time, updates, lods, scatter, solid, leafy, lawn, rock, terrainAt, palm, broadleaf, pine, tuft, boulder, Soup, sea, pause, focus: new THREE.Vector3() };
+  const c0 = app.camera, kit = { app, group, add, spec, place, mood, level: L, shared, time, updates, lods, scatter, solid, leafy, lawn, rock, terrainAt, FINEST, palm, broadleaf, pine, tuft, boulder, Soup, sea, pause, focus: new THREE.Vector3() };
   let town = null;
   if (place.city) town = await (await import('./open-world-city.js')).buildCity(kit);
 
@@ -390,15 +458,60 @@ export async function buildMap(app, spec, { time, renderer }) {
       wild.push([x, h - 0.15, z, k, r() * TAU]);
       if (Math.abs(x) < 640 && Math.abs(z) < 640) solid({ x, z, r: 0.28 * k, top: h + 8 });
     }
-    scatter(wild, pine(L.leaf), pine(1, true), leafy, { patch: 110 });
-    for (let i = 0; i < L.forest * 0.12; i++) { const x = lerp(-560, 560, r()), z = lerp(-600, place.city ? 160 : 600, r()); if (place.city ? Math.max(Math.abs(x) - 358, -z - 304) < 0 : Math.hypot(x, z) < 34) continue; const h = terrainAt(x, z), k = 0.3 + r() ** 3 * 2.4; stones.push([x, h - k * 0.2, z, k, r() * TAU]); if (k > 0.5) solid({ x, z, r: k * 0.8, top: h + k * 0.5 }); }
-    if (stones.length) scatter(stones, boulder(L.leaf), boulder(0), rock, { patch: 160 });
-    if (!place.city) {
-      const tufts = [], bloom = [];
-      for (let i = 0; i < L.grass; i++) { const d = 14 + 95 * Math.sqrt(r()), a = r() * TAU, x = Math.cos(a) * d, z = Math.sin(a) * d, h = terrainAt(x, z); if (h < sea + 0.4 || fbm(x / 9, z / 9, 2) < 0.36) continue; (i % 9 === 0 ? bloom : tufts).push([x, h - 0.02, z, 0.8 + r() * 0.9, r() * TAU]); }
-      scatter(tufts, tuft(null), null, lawn, { patch: 24, cast: false, only: 90 });
-      scatter(bloom, tuft('#f2f0ff'), null, lawn, { patch: 24, cast: false, only: 90 });
+    scatter(wild, pine(L.leaf), pine(1, true), leafy, { patch: 78, best: FINEST.pine });
+    // broad-leaved trees and bushes along the edges of the wood and near the water
+    const oaks = [], bushes = [];
+    for (let i = 0; i < many * 1.3; i++) {
+      const x = lerp(bx0, bx1, r()), z = lerp(bz0, bz1, r()), edge = fbm(x / 70 + 40, z / 70, 3), h = terrainAt(x, z);
+      if (place.city ? Math.max(Math.abs(x) - 358, -z - 304) < 0 : Math.hypot(x, z) < 26) continue;
+      if (h < sea + 0.7 || h > 48 || edge > 0.56 || edge < 0.36 || Math.abs(terrainAt(x + 2, z) - h) > 1.2 || (place.city && (h < 1 || z > 90))) continue;
+      if (i % 4 === 0) { const k = 0.7 + r() * 0.7; oaks.push([x, h - 0.1, z, k, r() * TAU]); if (Math.abs(x) < 640 && Math.abs(z) < 640) solid({ x, z, r: 0.24 * k, top: h + 7 }); }
+      else bushes.push([x, h - 0.05, z, 0.5 + r() * 0.8, r() * TAU]);
     }
+    scatter(oaks, broadleaf(L.leaf, false, 9), broadleaf(1, true, 9), leafy, { patch: 110, best: FINEST.tree });
+    scatter(bushes, shrub(L.leaf), shrub(0.12), leafy, { patch: 110, best: () => shrub(5) });
+    for (let i = 0; i < L.forest * 0.12; i++) { const x = lerp(-560, 560, r()), z = lerp(-600, place.city ? 160 : 600, r()); if (place.city ? Math.max(Math.abs(x) - 358, -z - 304) < 0 : Math.hypot(x, z) < 34) continue; const h = terrainAt(x, z), k = 0.3 + r() ** 3 * 2.4; stones.push([x, h - k * 0.2, z, k, r() * TAU]); if (k > 0.5) solid({ x, z, r: k * 0.8, top: h + k * 0.5 }); }
+    if (stones.length) scatter(stones, boulder(L.leaf), boulder(0), rock, { patch: 160, best: FINEST.rock });
+  }
+  updates.push(sward());
+
+  // Grass, flowers, clover and pebbles in small tiles round the viewer. Each spot always grows the same plants, wherever you walk.
+  function sward() {
+    const SIZE = 8, half = Math.ceil(L.sward / SIZE), across = half * 2 + 1, edge = { value: L.sward }, per = Math.round(SIZE * SIZE * L.thick), eye = c0.position;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide });
+    mat.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.uniforms.uEdge = edge; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uEdge;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec3 root = instanceMatrix[3].xyz; float shrink = smoothstep(uEdge, uEdge * 0.62, distance(root.xz, cameraPosition.xz)); transformed *= shrink;
+      float gust = sin(uTime * 0.9 + root.x * 0.21 + root.z * 0.13) * 0.5 + 0.5, lean = position.y * position.y * (0.35 + 0.9 * gust); transformed.x += lean * (0.7 + 0.5 * sin(uTime * 3.1 + root.x * 3.0)); transformed.z += lean * 0.4 * sin(uTime * 2.3 + root.z * 2.7);`); };
+    const KINDS = [['grass', 26, 5], ['tall', 16, 4], ['flower', 14, 2], ['clover', 40, 1], ['stones', 9, 1]], fineOnes = KINDS.map(([k, n, j], i) => blades(k, n, Math.max(2, j - (L.id === 'balanced' ? 2 : 1)), 40 + i)), lightOnes = KINDS.map(([k, n], i) => blades(k, Math.ceil(n * (k === 'stones' ? 0.5 : 0.36)), 2, 70 + i)), share = [1, 0.3, 0.16, 0.14, 0.34];
+    const tilesOf = new Map(), pool = [];
+    const fresh = () => { const sets = KINDS.map((_, i) => { const m = new THREE.InstancedMesh(fineOnes[i], mat, Math.max(1, Math.ceil(per * share[i]))); m.count = 0; m.userData.whole = -1; m.boundingSphere = new THREE.Sphere(); return add(m, { cast: false }); }); return { sets, key: '' }; };
+    const fill = (t, ti, tj) => {
+      const r = rng(Math.imul(ti, 73856093) ^ Math.imul(tj, 19349663)), n = KINDS.map(() => 0); let lo = 1e9, hi = -1e9;
+      for (let i = 0; i < per; i++) {
+        const x = (ti + r()) * SIZE, z = (tj + r()) * SIZE, h = terrainAt(x, z), u = r(), size = r(), turn = r() * TAU; if (h < sea + 0.05) continue;
+        const slope = Math.hypot(terrainAt(x + 0.7, z) - h, terrainAt(x, z + 0.7) - h) / 0.7, g = place.grass(x, z, h, slope), patch_ = fbm(x / 6 + 9, z / 6, 2), bare = place.stony(h);
+        const kind = u > g * smooth(0.2, 0.42, patch_) ? (u < 0.12 + bare * 0.7 && Math.max(Math.abs(x), Math.abs(z)) > 13.5 && (g > 0.02 || bare > 0.05) ? 4 : -1) : patch_ > 0.6 && size > 0.4 ? 1 : size < 0.1 ? 2 : size < 0.2 ? 3 : 0;
+        if (kind < 0 || n[kind] >= t.sets[kind].instanceMatrix.count) continue;
+        t.sets[kind].setMatrixAt(n[kind], m4.compose(pv.set(x, h - 0.012, z), qq.setFromAxisAngle(UP, turn), sv.setScalar(0.75 + size * 0.75)));
+        const dry = smooth(0.4, 0.7, fbm(x / 21, z / 21, 3)); t.sets[kind].setColorAt(n[kind]++, kind === 4 ? tone.setScalar(1) : tone.setRGB(1 + dry * 0.35, 1 + dry * 0.05, 1 - dry * 0.25).multiplyScalar(0.8 + 0.4 * r())); lo = Math.min(lo, h); hi = Math.max(hi, h);
+      }
+      t.sets.forEach((m, k) => { m.count = n[k]; m.visible = n[k] > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.boundingSphere.center.set((ti + 0.5) * SIZE, (lo + hi) / 2, (tj + 0.5) * SIZE); m.boundingSphere.radius = Math.max(1, SIZE * 0.75 + (hi - lo) / 2); });
+    };
+    let first = true;
+    return () => {
+      const ci = Math.floor(eye.x / SIZE), cj = Math.floor(eye.z / SIZE), high = eye.y - terrainAt(eye.x, eye.z) > L.sward;
+      for (const [key, t] of tilesOf) if (high || Math.abs(t.i - ci) > half || Math.abs(t.j - cj) > half) { tilesOf.delete(key); t.sets.forEach((m) => { m.visible = false; }); pool.push(t); }
+      if (high) return;
+      let made = 0;
+      for (let ring = 0; ring <= half && made < (first ? 1e9 : 2); ring++) for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== ring || (made >= 2 && !first)) continue;
+        const ti = ci + i, tj = cj + j, key = `${ti},${tj}`; if (tilesOf.has(key)) continue;
+        if (Math.hypot((ti + 0.5) * SIZE - eye.x, (tj + 0.5) * SIZE - eye.z) > L.sward + SIZE * 0.7) continue;
+        const t = pool.pop() ?? fresh(); t.i = ti; t.j = tj; fill(t, ti, tj); tilesOf.set(key, t); made++;
+      }
+      first = false;
+      for (const t of tilesOf.values()) { const d = Math.hypot((t.i + 0.5) * SIZE - eye.x, (t.j + 0.5) * SIZE - eye.z), g = d < Math.max(9, L.sward * 0.34) ? fineOnes : lightOnes; t.sets.forEach((m, k) => { if (m.geometry !== g[k]) m.geometry = g[k]; }); }
+    };
   }
 
   /* ---- what the rest of the app can ask */
@@ -418,6 +531,7 @@ export async function buildMap(app, spec, { time, renderer }) {
     }
     return hit;
   }
+  kit.collide = collide;
   // keep to the map and out of deep water
   function keep(at, from, wade = 1.05) { at.x = clamp(at.x, ex0, ex1); at.z = clamp(at.z, ez0, ez1); if (from && groundAt(at.x, at.z) < sea - wade && groundAt(at.x, at.z) < groundAt(from.x, from.z)) { at.x = from.x; at.z = from.z; } }
 
@@ -429,10 +543,13 @@ export async function buildMap(app, spec, { time, renderer }) {
     group.traverseVisible((o) => { if (!o.isMesh || o === dome) return; if (o.frustumCulled) { const s = o.boundingSphere ?? (o.geometry.boundingSphere || o.geometry.computeBoundingSphere(), o.geometry.boundingSphere); if (!cone.intersectsSphere(ball.copy(s).applyMatrix4(o.matrixWorld))) return; } n += faces(o.geometry) * (o.isInstancedMesh ? o.count : 1); });
     return n;
   }
+  // everything on the map in its finest version (the grass that grows round you is left out)
+  let whole = town?.crowd?.whole ?? 0;
+  group.traverse((o) => { if (!o.isMesh || o === dome || o.userData.whole === -1 || o.userData.whole === 0) return; whole += (o.userData.whole ?? faces(o.geometry)) * (o.isInstancedMesh ? o.instanceMatrix.count : 1); });
   const c = app.camera;
   let tick = 0;
   const api = {
-    id: spec.id, name: spec.name, level: quality, inView, groundAt, collide, keep, focus: kit.focus, sea,
+    id: spec.id, name: spec.name, level: quality, inView, whole, groundAt, collide, keep, focus: kit.focus, sea,
     talk: (...a) => town?.talk(...a) ?? false, partner: (...a) => town?.partner(...a) ?? null, cars: town?.cars ?? null, town,
   };
   const config = {
@@ -443,6 +560,7 @@ export async function buildMap(app, spec, { time, renderer }) {
     kit.focus.copy(app.walking || api.driving ? c.position : app.controls.target);
     dome.position.copy(c.position);
     if (tick++ % 12 === 0) for (const l of lods) { const d = Math.hypot(l.x - c.position.x, l.z - c.position.z) - l.r; if (l.only) { l.near.visible = d < l.only; continue; } l.near.visible = d < l.reach; if (l.far) l.far.visible = !l.near.visible && d < (l.limit ?? Infinity); }
+    if (tick % 12 === 1) choose();
     for (const u of updates) u(dt);
   }
   update(0);
@@ -575,7 +693,7 @@ export function initOpenWorld(app) {
   let beat = 0;
   app.frameHooks.push((dt) => {
     if (!map) return;
-    if (beat++ % 45 === 0 && !ride) bar.querySelector('small').textContent = `${(map.inView() / 1e6).toFixed(1)}M triangles in view`;
+    if (beat++ % 45 === 0 && !ride) bar.querySelector('small').textContent = `${Math.round(map.whole / 1e6)}M triangles in this world, ${(map.inView() / 1e6).toFixed(1)}M in view`;
     if (camera.far < 3900) { camera.far = 4200; camera.updateProjectionMatrix(); }
     if (controls.maxDistance < 600) controls.maxDistance = 600;
     if (ride) drive(dt);
