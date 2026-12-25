@@ -12,6 +12,8 @@ import { buildDetail } from './detail.js';
 const [EffectComposer, RenderPass, GTAOPass, GlowPass, OutputPass] = await Promise.all(
   ['EffectComposer', 'RenderPass', 'GTAOPass', 'UnrealBloomPass', 'OutputPass'].map((n) => import(`three/addons/postprocessing/${n}.js`).then((m) => m[n]).catch(() => null)));
 
+const merging = import('postprocessing').catch(() => null);      // one finishing pass in place of three (see "finish" below)
+
 const KEY = 'techsparxQuality';     // 'auto' | 'high' | 'fast'
 
 export function initStudio(app) {
@@ -63,11 +65,71 @@ export function initStudio(app) {
      if ( !( texel.r + texel.g + texel.b < 1000.0 ) ) texel = vec4( 0.0 );`);
   pick.needsUpdate = true;
   composer.addPass(bloom);
-  composer.addPass(new OutputPass());
+  const output = new OutputPass();
+  composer.addPass(output);
+
+  /* ------------------------------------------- one finishing pass */
+
+  // Glow, ACES tone mapping and the lens finish (vignette and grain, lens.js) in a single full-screen draw, where
+  // the older passes need three. The older ones stay: they draw saved pictures, and everything if this cannot load.
+  let finish = null;
+  merging.then((P) => {
+    if (!P) return;
+    class Film extends P.Effect {
+      constructor() {
+        super('Film', `uniform float uVig, uGrain, uTick;
+          float speck(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+          void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+            vec2 c = uv - 0.5;
+            vec3 col = inputColor.rgb * (1.0 - uVig * smoothstep(0.12, 0.62, dot(c, c)));
+            float n = speck(uv * resolution + fract(uTick) * 91.7) - 0.5;
+            col += n * uGrain * (0.25 + col) * (1.25 - dot(col, vec3(0.299, 0.587, 0.114)));
+            outputColor = vec4(max(col, vec3(0.0)), inputColor.a);
+          }`, { uniforms: new Map([['uVig', new THREE.Uniform(0)], ['uGrain', new THREE.Uniform(0)], ['uTick', new THREE.Uniform(0)]]) });
+      }
+    }
+    const make = (glow, smooth) => {
+      const film = new Film(), effects = smooth ? [new P.FXAAEffect()] : [];
+      const light = glow && new P.BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.6, luminanceSmoothing: 0.2, intensity: 0.3, radius: 0.6, levels: 5 });
+      if (light) effects.push(light);
+      const inner = new P.EffectPass(camera, ...effects, new P.ToneMappingEffect({ mode: P.ToneMappingMode.ACES_FILMIC }), film);
+      inner.initialize(renderer, true, THREE.HalfFloatType);
+      return {
+        merged: true, film, light, enabled: false, needsSwap: true, clear: false, renderToScreen: false,
+        setSize(w, h) { inner.setSize(w, h); },
+        render(r, write, read, dt) { const auto = r.autoClear; r.autoClear = false; inner.render(r, read, this.renderToScreen ? null : write, dt ?? 0.016); r.autoClear = auto; },
+        dispose() { inner.dispose(); },
+      };
+    };
+    finish = [make(false, false), make(true, false), make(false, true), make(true, true)];
+    finish.forEach((p) => composer.addPass(p));
+    resize();
+  }).catch((error) => { finish = null; console.warn('studio.js: keeps the separate finishing passes', error); });
+
+  // Draws one frame, through the merged pass when it can.
+  function drawFrame(picture) {
+    const lens = composer.passes.find((p) => p.uniforms?.uVig);
+    const merged = finish && !picture && app.peak?.on ? finish[(bloom.enabled ? 1 : 0) + (crisp ? 0 : 2)] : null;
+    if (!merged) { composer.render(); return; }
+    if (composer.passes.at(-1) !== finish[3]) for (const p of finish) { composer.passes.splice(composer.passes.indexOf(p), 1); composer.passes.push(p); }   // always last
+    const was = [bloom.enabled, output.enabled, lens?.enabled], film = merged.film.uniforms;
+    if (merged.light) { merged.light.intensity = bloom.strength * 2.1; merged.light.luminanceMaterial.threshold = bloom.threshold; merged.light.mipmapBlurPass.radius = 0.45 + bloom.radius * 0.6; }
+    film.get('uVig').value = lens?.enabled ? lens.uniforms.uVig.value : 0;
+    film.get('uGrain').value = lens?.enabled ? lens.uniforms.uGrain.value : 0;
+    film.get('uTick').value = performance.now() / 1000;
+    bloom.enabled = output.enabled = false;
+    if (lens) lens.enabled = false;
+    merged.enabled = true;
+    try { composer.render(); } finally {
+      merged.enabled = false;
+      [bloom.enabled, output.enabled] = was;
+      if (lens) lens.enabled = was[2];
+    }
+  }
 
   /* ---------------------------------------------------------- sizes */
 
-  let scale = 1;                         // drops to 0.75 on very slow computers
+  let scale = 1;                         // how sharp the 3D picture is drawn; Automatic lowers it a little to stay smooth
   function resize() {
     const size = renderer.getSize(new THREE.Vector2());
     composer.setPixelRatio(renderer.getPixelRatio() * scale);
@@ -81,15 +143,26 @@ export function initStudio(app) {
 
   let mode = localStorage.getItem(KEY) || 'auto';
   let level = mode === 'fast' ? 0 : 3;    // 3 all effects, 2 no AO, 1 no bloom, 0 plain
+  // Edges are smoothed by drawing four samples a pixel, or, to save time, inside the merged finishing pass.
+  let crisp = true;
+  function setCrisp(on) {
+    if (crisp === on || (!on && !(finish && app.peak?.on))) return false;
+    crisp = on;
+    for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = on ? 4 : 0; t.dispose(); }
+    return true;
+  }
+  let sharp = 1, goodFor = 0, tried = 0;  // Automatic: how sharp, how long it has been smooth, when sharper was last tried
   function apply() {
     ao.enabled = level >= 3;
     bloom.enabled = level >= 2 && !app.blueprint?.on;
-    const nextScale = level >= 1 ? 1 : 0.75;
+    const nextScale = level >= 1 ? sharp : 0.75;
     if (nextScale !== scale) { scale = nextScale; resize(); }
   }
   apply();
 
-  // Average frame time; if it stays slow, take away the most expensive effect.
+  // Average frame time. Too slow for 60 pictures a second: draw the 3D view a little less sharp, in small steps. Only
+  // when that is not enough is the most expensive effect taken away. After ten smooth seconds it tries sharper again,
+  // and waits a minute before the next try if that was too much.
   let frames = 0, spent = 0, last = performance.now();
   function watch() {
     const now = performance.now();
@@ -98,16 +171,22 @@ export function initStudio(app) {
     if (mode !== 'auto' || document.hidden || dt > 250) return;   // a hidden tab or a pause is not slowness
     frames++;
     spent += dt;
-    if (frames < 90) return;
+    if (frames < 45) return;
     const average = spent / frames;
     frames = spent = 0;
-    if (average > 30 && level > 0) { level--; apply(); }   // it does not step back up by itself, to avoid flicker
+    if (average > 18.5) {
+      if (goodFor < 3 && sharp > 0.65 && tried) tried = now + 60000;
+      goodFor = 0;
+      if (setCrisp(false)) { /* first: cheaper edges */ } else if (sharp > 0.6) { sharp = Math.max(0.6, sharp - (average > 28 ? 0.2 : 0.1)); apply(); } else if (average > 30 && level > 0) { level--; apply(); }
+    } else if (++goodFor > 13 && sharp < 1 && now > tried) { sharp = Math.min(1, sharp + 0.1); tried = 1; goodFor = 0; apply(); }
   }
 
   function setMode(next) {
     mode = next;
     localStorage.setItem(KEY, next);
     level = next === 'fast' ? 0 : 3;
+    sharp = 1; goodFor = tried = 0;
+    if (next === 'high') setCrisp(true);
     frames = spent = 0;
     apply();
   }
@@ -161,7 +240,7 @@ export function initStudio(app) {
     cam.updateProjectionMatrix();
     // Sharper maps need a smaller nudge against shadow speckles.
     sun.shadow.normalBias = 0.012 + r * 0.0012;
-    sun.shadow.bias = -0.0001 - r * 0.000006;
+    sun.shadow.bias = -0.0002;
     dustUniforms.uSunDir.value.copy(from);
     placeDust(c, r);
   }
@@ -267,7 +346,7 @@ export function initStudio(app) {
     const glow = bloom.enabled;
     if (picture) bloom.enabled = false;
     if (level === 0 && scale === 1) renderer.render(scene, camera);
-    else composer.render();
+    else drawFrame(picture);
     bloom.enabled = glow;
     if (!picture) watch();
   };
@@ -285,6 +364,8 @@ export function initStudio(app) {
     resize,                              // after changing the renderer's pixel ratio (4K pictures)
     get mode() { return mode; },
     get level() { return level; },
+    get sharp() { return scale; },
+    get merged() { return !!finish && !!app.peak?.on; },
     set: setMode,
     refresh: apply,          // after Blueprint turns on or off
     passes: { ao, bloom },

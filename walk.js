@@ -192,5 +192,8 @@ export function initWalk(app) {
     return { point, normal: new THREE.Vector3(0, 1, 0), support: null };
   };
 
-  Object.assign(app, { dive: { enter, leave } });
+  Object.assign(app, { dive: {
+    enter, leave,
+    stand(x, y, z) { floor = y; eye = 1.65; pitch = 0; camera.position.set(x, floor + eye, z); pose(); },      // put down somewhere exact (Enter Interior)
+  } });
 }

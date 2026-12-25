@@ -168,12 +168,22 @@ export function initSit(app) {
   let alive = localStorage.getItem('techsparxAlive') !== 'off';
 
   const centers = new WeakMap();           // person data -> middle of the figure
+  // Measuring means building the whole figure, so it is done once for each look, never while drawing.
+  const sizes = new WeakMap(), measured = new Map(), texts = new WeakMap();
   const centerOf = (person) => {
-    if (!centers.has(person)) centers.set(person, personCenter(person));
+    if (!centers.has(person)) {
+      const { persona: _, moves: __, attacks: ___, quest: ____, breeze: _____, detail: ______, muscle: _______, ...look } = person, key = JSON.stringify(look);
+      if (!measured.has(key)) { if (measured.size > 400) measured.clear(); measured.set(key, personCenter(person)); }
+      centers.set(person, measured.get(key));
+    }
     return centers.get(person);
   };
+  const textOf = (person) => texts.get(person) ?? texts.set(person, JSON.stringify(person)).get(person);
   const hipOffset = (person, size) => BODY.hip.clone().multiplyScalar(size).sub(centerOf(person));
-  const sizeOf = (person) => personParts(person).size;
+  const sizeOf = (person) => {
+    if (!sizes.has(person)) { const parts = personParts(person); [parts.lower, parts.upper, parts.head, parts.hair, parts.loose].flat().forEach((g) => g.dispose()); sizes.set(person, parts.size); }
+    return sizes.get(person);
+  };
   const hipWorld = (obj) => {
     obj.updateMatrixWorld();
     return hipOffset(obj.userData.person, sizeOf(obj.userData.person)).applyMatrix4(obj.matrixWorld);
@@ -325,12 +335,12 @@ export function initSit(app) {
         if (a.t >= 1) actor.anim = null;
       } else if (drive?.rig) {
         rig = drive.rig;
-        const key = `${JSON.stringify(person)}|${drive.key}`;
+        const key = `${textOf(person)}|${drive.key}`;
         if (actor.key !== key) { shapeActor(actor, person, rig, key); actor.key = key; }
         if (drive.bob && !app.livingBody) hip.y += drive.bob;
       } else {
         rig = rigOf(person);
-        const key = `${obj.geometry.uuid}|${JSON.stringify(person)}`;
+        const key = `${obj.geometry.uuid}|${textOf(person)}`;
         if (actor.key !== key) { shapeActor(actor, person, rig); actor.key = key; }
       }
       actor.rig = rig;

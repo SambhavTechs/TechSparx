@@ -46,7 +46,7 @@ const GESTURES = {
 
 export function initNpcAI(app) {
   const { $, state, world, camera, controls } = app;
-  const isPerson = (o) => !!o?.userData.person;
+  const isPerson = (o) => !!o?.userData.person && !o.userData.target;      // training dummies stay put
   const savedSpeed = localStorage.getItem('techsparxSimSpeed');
   let speed = savedSpeed !== null && [0, 1, 3].includes(+savedSpeed) ? +savedSpeed : 1;
   const brains = new Map();

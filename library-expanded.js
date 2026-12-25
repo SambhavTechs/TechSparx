@@ -966,5 +966,8 @@ export function buildProcedural(id) {
   return model;
 }
 
+// The same car with parts swapped (workshop-lab.js).
+export function buildCar(id, tune) { const car = forgeCar(id, { M, group, part, rb, cyl }, tune); car.updateMatrixWorld(true); return car; }
+
 export const packs = [...byPack.entries()].map(([label, files]) => ({ label, base: 'proc:', files }));
 export const total = registry.size;

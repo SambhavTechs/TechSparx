@@ -431,7 +431,7 @@ export async function buildCity(kit) {
   let nearest = [], beat = 0; const REACH = 150 + L.near * 2.2, MID = 6 + L.fine * 2.4, NEAR = 26 + L.near * 0.7;
   updates.push(() => {
     app.camera.getWorldDirection(ahead); if (Math.abs(ahead.y) > 0.8) ahead.set(0, 0, 0); else ahead.setY(0).normalize();
-    for (const c of all) c.far = Math.hypot(c.x - eye.x, c.z - eye.z, eye.y * 0.8);
+    for (const c of all) c.far = c.mind && !cars.length ? 1e9 : Math.hypot(c.x - eye.x, c.z - eye.z, eye.y * 0.8);      // no traffic: only parked cars
     wedge.copy(ahead); wide = ahead.lengthSq() ? Math.tan((app.camera.fov * PI) / 360) * app.camera.aspect * 1.12 : 1e6;
     if (beat > 90 && beat % 40 === 0 && !making && next_ < runs.length && group.parent) showroom();
     if (beat++ % 10 === 0) nearest = all.filter((c) => c.far < L.reach + 2 && (c.x - eye.x) * ahead.x + (c.z - eye.z) * ahead.z > -3).sort((a, b) => a.far - b.far).slice(0, HERO);
@@ -519,5 +519,10 @@ export async function buildCity(kit) {
     return null;
   }
   function partner(at, yaw) { let best = null, score = 0.35; for (const p of people) { const dx = p.x - at.x, dz = p.z - at.z, d = Math.hypot(dx, dz); if (d > 2.6) continue; const s = (dx * -Math.sin(yaw) + dz * -Math.cos(yaw)) / Math.max(d, 0.01) - d * 0.12; if (s > score && !p.cross) { score = s; best = p; } } return best; }
-  return { groundAt, cars, people, playerCar, bump, partner, stand: (p) => crowd.stand(p), light, crowd, get bonus() { return runs.reduce((n, q) => n + q.bonus, 0); } };
+  // Population off: moving cars and passers-by step out of the lists everything here works from, and back in again
+  const away = { cars: [], people: [] };
+  function populate(on) {
+    if (on) { cars.push(...away.cars.splice(0)); people.push(...away.people.splice(0)); } else { away.cars.push(...cars.splice(0)); away.people.push(...people.splice(0)); }
+  }
+  return { populate, groundAt, cars, people, playerCar, bump, partner, stand: (p) => crowd.stand(p), light, crowd, get bonus() { return runs.reduce((n, q) => n + q.bonus, 0); } };
 }

@@ -79,3 +79,4 @@ Online means TechSparx was open in the last minute and a half (the page checks i
 - Sign-ins last 30 days. Changing a password signs the account out everywhere else.
 - Forgot the recovery code and the password? There is no email reset by design; the account cannot be recovered.
 - If the database password ever leaks, reset it in Neon and update the `DATABASE_URL` secret. Nothing else needs to change.
+**Game Pack sync codes** need the Worker updated (run `cloud\deploy.ps1`). `packput` (signed in) keeps one build for each person for 30 minutes in the `packs` table, 4 MB at most, and `GET /pack/TX-XXXX` hands it to anyone with the code. An internet address gets 40 tries every ten minutes (`pack_reads`). Until the Worker is updated, the window says so and the `.glb` still works.

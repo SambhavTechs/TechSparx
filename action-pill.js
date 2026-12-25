@@ -39,7 +39,7 @@ export function initActionPill(app) {
     button('hole', 'Hole', 'Switches between Solid and Hole. Key: H'),
     button('group', 'Group', 'Joins the picked shapes into one. Pick more with Shift+click. Keys: Ctrl+G'),
     button('material', 'Material', 'Jumps to the material settings: metal, glass, clear coat, glow and more.'),
-    button('edit', 'Edit Shape', 'Move points, edges and faces. O turns soft falloff on. Key: Tab'),
+    button('edit', 'Edit by Hand', 'Move points, edges and faces. O turns soft falloff on. Key: Tab'),
     button('copy', 'Duplicate', 'Makes a copy. Keys: Ctrl+D'),
     button('remove', 'Delete', 'Deletes the picked shapes. Key: Delete'),
   ].join('');

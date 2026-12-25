@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import { initOpenWorld } from './open-world.js';
+import { COURTYARD, buildCourtyard } from './real-scapes.js';
 
 const TAU = Math.PI * 2;
 const FOG = 0.4;             // all fog is kept light: the far edge fades, the build stays crisp
@@ -21,6 +22,7 @@ const FOG = 0.4;             // all fog is kept light: the far edge fades, the b
 // thumb: [sky top, sky bottom, ground, ground shade, silhouette, accent]
 export const SCAPES = [
   { id: 'studio', name: 'Studio Default', group: 'Studio', tags: 'studio clean reset default plain cyclorama', thumb: ['#3d4a66', '#1b2233', '#2f3a52', '#3ee6ff', 'studio', null] },
+  COURTYARD,
   { id: 'bay', name: 'Sparx Bay', group: 'Open world', map: 'bay', mood: 'day', tags: 'open world map city coast beach drive traffic explore streets people', build: true, thumb: ['#2f6fc4', '#c4dcec', '#e2cda2', '#2a7f8a', 'sea', '#fff1dc'] },
   { id: 'bay-sunset', name: 'Sparx Bay, Sunset', group: 'Open world', map: 'bay', mood: 'sunset', tags: 'open world map city coast beach drive traffic explore evening golden hour', build: true, thumb: ['#33508f', '#ffb070', '#6d5648', '#4a3b4c', 'roof', '#ffa963'] },
   { id: 'bay-night', name: 'Sparx Bay, Night', group: 'Open world', map: 'bay', mood: 'night', tags: 'open world map city coast drive traffic explore night lights', build: true, thumb: ['#050a1c', '#25335c', '#15171f', '#ffb866', 'city', '#9db7ff'] },
@@ -121,6 +123,7 @@ export function initScapes(app) {
   // sky (config.rig): a volumetric sky that redraws itself and its reflections. Older ones
   // build at once and get the painted dome below.
   async function build(spec) {
+    if (spec.local) return buildCourtyard(app, spec, { time, renderer });
     if (spec.map) return (await import('./open-world.js')).buildMap(app, spec, { time, renderer });      // large maps are made here, not sent by the server
     const group = new THREE.Group();
     group.name = `scape:${spec.id}`;
@@ -173,7 +176,7 @@ export function initScapes(app) {
     if ((current?.id ?? 'studio') === id) return;
     const spec = SCAPES.find((s) => s.id === id);
     if (!spec) return;
-    if (spec.build && !spec.map && !pack) {
+    if (spec.build && !spec.map && !spec.local && !pack) {
       app.toast(`Getting ${spec.name}...`);
       try {
         await loadPack();

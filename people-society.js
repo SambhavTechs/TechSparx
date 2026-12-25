@@ -55,7 +55,7 @@ const ACTS = {
 };
 const FALLOUT = T(['Nah, you’re wrong about that one.', 'We are not agreeing on this.'], ['I must respectfully disagree.', 'I find that a rather poor argument.'], ['Hmm, I don’t think that’s fair.', 'Let’s just talk about something else.']);
 
-export const ACT_KEYS = { 1: 'compliment', 2: 'joke', 3: 'work', 4: 'sorry' };
+export const ACT_KEYS = { 5: 'compliment', 6: 'joke', 7: 'work', 8: 'sorry' };
 export const ACT_NAMES = { compliment: 'Compliment', joke: 'Joke', work: 'Ask about work', sorry: 'Say sorry' };
 
 export function initSociety(app) {

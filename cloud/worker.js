@@ -119,6 +119,9 @@ async function prepare(env) {
     { query: `CREATE TABLE IF NOT EXISTS user_images (
       uid text NOT NULL, kind text NOT NULL, mime text NOT NULL, data text NOT NULL, updated bigint NOT NULL,
       PRIMARY KEY (uid, kind))` },
+    // Game packs waiting to be picked up with a TX-XXXX code: one for each person, for half an hour.
+    { query: 'CREATE TABLE IF NOT EXISTS packs (code text PRIMARY KEY, owner text NOT NULL UNIQUE, body text NOT NULL, expires bigint NOT NULL)' },
+    { query: 'CREATE TABLE IF NOT EXISTS pack_reads (who text NOT NULL, at bigint NOT NULL)' },
     { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_v bigint NOT NULL DEFAULT 0' },
     { query: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS banner_v bigint NOT NULL DEFAULT 0' },
     { query: "ALTER TABLE users ADD COLUMN IF NOT EXISTS effect text NOT NULL DEFAULT ''" },
@@ -951,12 +954,46 @@ const ROUTES = {
     return { id, name, saved };
   },
 
+  // Keeps a build for half an hour under a short code (see GET /pack/ below).
+  async packput(body, env, request) {
+    const { user } = await signedIn(request, env);
+    const text = need(body, 'body');
+    if (text.length > MAX_PACK) throw new Problem('That build is too big to sync.', 413);
+    let data;
+    try { data = JSON.parse(text); } catch { throw new Problem('Missing or invalid body.'); }
+    if (!data || data.v !== 1 || !Array.isArray(data.parts)) throw new Problem('Missing or invalid body.');
+    const code = `TX-${[...crypto.getRandomValues(new Uint8Array(4))].map((n) => PACK_LETTERS[n % 32]).join('')}`, now = Date.now();
+    const [, [row]] = await sql(env, [
+      { query: 'DELETE FROM packs WHERE expires < $1 OR owner = $2', params: [now, user.key] },
+      { query: 'INSERT INTO packs (code, owner, body, expires) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING code', params: [code, user.key, text, now + PACK_MS] },
+    ]);
+    if (!row) throw new Problem('That code was taken. Please try again.', 409);
+    return { code: row.code };
+  },
+
   async erase(body, env, request) {
     const { user } = await signedIn(request, env);
     await sql(env, { query: 'DELETE FROM projects WHERE id = $1 AND owner = $2', params: [need(body, 'id'), user.key] });
     return {};
   },
 };
+
+const PACK_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', PACK_MS = 30 * 60 * 1000, MAX_PACK = 4 * 1024 * 1024;
+const PACK_READS = 40;                          // tries one internet address gets every ten minutes, so codes cannot be guessed
+
+// Another editor fetches a build by its code. It is not a browser page, so it carries no Origin.
+async function readPack(code, env, request) {
+  const now = Date.now(), who = await sha256(`${request.headers.get('CF-Connecting-IP') || 'unknown'} ${env.DATABASE_URL}`);
+  const [, , [tries]] = await sql(env, [
+    { query: 'DELETE FROM pack_reads WHERE at < $1', params: [now - 10 * 60 * 1000] },
+    { query: 'INSERT INTO pack_reads (who, at) VALUES ($1, $2)', params: [who, now] },
+    { query: 'SELECT count(*)::int AS n FROM pack_reads WHERE who = $1', params: [who] },
+  ]);
+  if (Number(tries.n) > PACK_READS) return new Response('Too many tries. Wait ten minutes.', { status: 429 });
+  const [row] = await sql(env, { query: 'SELECT body FROM packs WHERE code = $1 AND expires > $2', params: [code, now] });
+  if (!row) return new Response('That code has run out. Make a new one in TechSparx.', { status: 404 });
+  return new Response(row.body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+}
 
 export default {
   async fetch(request, env) {
@@ -991,6 +1028,10 @@ export default {
         console.error(error);
         return new Response('Could not load the picture.', { status: 500 });
       }
+    }
+    const packed = url.pathname.match(/^\/pack\/(TX-[A-HJ-NP-Z2-9]{4})$/);
+    if (packed && request.method === 'GET') {
+      try { await prepare(env); return await readPack(packed[1], env, request); } catch (error) { console.error(error); return new Response('Could not load that build.', { status: 500 }); }
     }
     // Live sharing: the browser opens a WebSocket with a one-minute pass from roomjoin.
     // A shared project's room, or a direct chat between two friends (dm_<uid>_<uid>).

@@ -171,11 +171,13 @@ function curve(rows, at) {
   }
   return rows.at(-1).slice(1);
 }
-const oval = (y, cx, cz, rx, rz, seg = 24, n = 2, bend = null) => Array.from({ length: seg }, (_, j) => {
+const oval = (y, cx, cz, rx, rz, count = 24, n = 2, bend = null) => Array.from({ length: Math.round(count * fine) }, (_, j, seg = Math.round(count * fine)) => {
   const a = (j / seg) * TAU, c = Math.cos(a), s = Math.sin(a), k = (Math.abs(c) ** n + Math.abs(s) ** n) ** (-1 / n) * (bend ? bend(a, y) : 1);
   return [cx + c * k * rx, y, cz + s * k * rz];
 });
-const steps = (a, b, n) => Array.from({ length: n + 1 }, (_, k) => a + ((b - a) * k) / n);
+let fine = 1;                                              // how finely the body being built is divided (Subdivide 1x / 2x)
+const FINE = [1, 1.05, 1.1];                             // the finest stays under 50,000 triangles
+const steps = (a, b, n) => { const m = Math.round(n * fine); return Array.from({ length: m + 1 }, (_, k) => a + ((b - a) * k) / m); };
 const between = (upper, lower, y, joint, soft) => { const t = smooth(joint + soft, joint - soft, y); return [[upper, 1 - t], [lower, t]]; };
 
 const TORSO = [[0.885, 0.152, 0.106], [0.93, 0.152, 0.106], [0.99, 0.145, 0.1], [1.05, 0.143, 0.1], [1.13, 0.153, 0.108], [1.21, 0.167, 0.116], [1.28, 0.177, 0.117], [1.325, 0.178, 0.108], [1.36, 0.164, 0.095], [1.387, 0.128, 0.083], [1.41, 0.086, 0.072], [1.428, 0.066, 0.062]];
@@ -184,7 +186,7 @@ const LEG = [[0.08, 0.035, 0], [0.13, 0.037, -0.002], [0.2, 0.045, -0.006], [0.3
 const ARM = [[0.815, 0.026, 0], [0.86, 0.029, 0], [0.93, 0.037, 0], [1.0, 0.04, 0], [1.06, 0.037, 0], [1.11, 0.039, 0], [1.19, 0.041, 0], [1.27, 0.044, 0], [1.325, 0.045, 0.006], [1.355, 0.04, 0.014], [1.375, 0.03, 0.026], [1.385, 0.012, 0.038]];
 
 function buildBody(person) {
-  const o = { ...defaultPerson(person.kind ?? 'adult'), ...person }, spec = PEOPLE[o.kind], M = BUILDS[o.build] ?? BUILDS.average, s = new Sculpt(true), L = M.limb;
+  const o = { ...defaultPerson(person.kind ?? 'adult'), ...person }, spec = PEOPLE[o.kind], build = BUILDS[o.build] ?? BUILDS.average, brawn = ((o.muscle ?? 0.5) - 0.5) * 2, M = { ...build, chest: build.chest * (1 + 0.15 * brawn), limb: build.limb * (1 + 0.3 * brawn), depth: build.depth * (1 + 0.1 * brawn), waist: build.waist * (1 + 0.03 * brawn) }, s = new Sculpt(true), L = M.limb;
   const paint = o.paint, tint = (c) => paint ?? c;
   const skin = tint(o.skin), shirt = tint(o.shirt), pants = tint(o.pants), outer = tint(o.outer ?? '#2b2d42'), shoe = tint(o.outfit === 'suit' ? '#1d1a19' : SHOE), sole = tint(o.outfit === 'suit' ? '#1d1a19' : SOLE);
   const open = ['jacket', 'labcoat', 'suit'].includes(o.outfit), bare = o.outfit === 'tee' || !['hoodie', 'jacket', 'labcoat', 'suit'].includes(o.outfit);
@@ -303,6 +305,16 @@ function face(dx, dy, dz, f) {
       z += front * (-0.05 * bell(a - 0.19, y - 0.045, 0.05, 0.06) + 0.034 * u * bell(x, y + 0.368, 0.16, 0.03) + 0.042 * bell(x, y + 0.452, 0.135, 0.04) - 0.034 * bell(x, y + 0.405 + 0.012 * Math.cos(x * 16), 0.2, 0.013) - 0.012 * bell(x, y + 0.31, 0.03, 0.05) - 0.012 * bell(a - 0.225, y + 0.405, 0.03, 0.03) - 0.03 * bell(a - 0.045, y + 0.222, 0.026, 0.016) - 0.012 * bell(a - 0.15 - (y + 0.3) * -0.25, y + 0.27, 0.025, 0.09));
     }
   }
+  if (f.length > 4) {                                              // the sculptor's own sliders (workshop-lab.js); 0.5 is untouched
+    const h = (i) => (f[i] ?? 0.5) - 0.5, a = Math.abs(x);
+    if (front > 0) {
+      z += front * (0.13 * h(4) * bell(a - 0.27, y - 0.24, 0.26, 0.08) + 0.17 * h(6) * bell(x, y - 0.0, 0.07, 0.13) + 0.13 * h(7) * bell(a - 0.46, y + 0.1, 0.15, 0.11) + 0.2 * h(9) * bell(x, y + 0.79, 0.2, 0.13) + 0.05 * h(10) * bell(x, y + 0.41, 0.17, 0.07));
+      x += Math.sign(x) * front * (0.1 * h(7) * bell(a - 0.52, y + 0.1, 0.17, 0.12) + 0.09 * h(0) * bell(a - 0.42, y + 0.62, 0.18, 0.16));
+      y += front * (0.13 * h(5) * bell(a - 0.3, y - 0.055, 0.17, 0.11) * clamp((a - 0.3) / 0.14, -1, 1) - 0.13 * h(9) * bell(x, y + 0.86, 0.26, 0.17));
+    }
+    const top = 1 + 0.26 * h(11) * smooth(0.12, 0.8, y);
+    x *= 1 + (top - 1) * 0.6; y *= top; z *= 1 + (top - 1) * 0.6;
+  }
   return [x, y, z];
 }
 // A round grid that is finest over the nose, eyes and mouth.
@@ -326,19 +338,19 @@ const HAIRLINE_LONG = [[0, 0.58], [0.45, 0.52], [0.8, 0.3], [1.05, -0.1], [1.3, 
 function buildHead(person, feat) {
   const o = { ...defaultPerson(person.kind ?? 'adult'), ...person }, spec = PEOPLE[o.kind], r = HEAD.r, s = new Sculpt(false), tail = new Sculpt(false);
   const tint = (c) => o.paint ?? c, skin = tint(o.skin), hair = tint(o.hairColor), P = ([x, y, z]) => [x * r, HEAD.y + y * r, z * r];
-  const [pts, faces] = globe(feat.fine ? 150 : 84, feat.fine ? 132 : 70, (x, y, z) => P(face(x, y, z, feat)));
+  const [pts, faces] = globe(feat.fine ? 150 : [84, 98, 110][o.detail ?? 0] ?? 84, feat.fine ? 132 : [70, 80, 88][o.detail ?? 0] ?? 70, (x, y, z) => P(face(x, y, z, feat)));
   s.piece(pts, faces, skin);
-  const L = (BUILDS[o.build] ?? BUILDS.average).limb;
+  const L = (BUILDS[o.build] ?? BUILDS.average).limb * (1 + 0.22 * ((o.muscle ?? 0.5) - 0.5) * 2), big = 1 + 0.9 * ((feat[12] ?? 0.5) - 0.5);
   s.loft(steps(-0.045, 0.15, 8).map((y) => { const t = smooth(0.02, -0.045, y); return oval(y, 0, lerp(-0.012, -0.004, t), (0.05 + t * 0.012) * L, (0.052 + t * 0.008) * L, 24, 2, (a) => 1 + 0.04 * bell(a - PI / 2 - 0.6, y - 0.03, 0.25, 0.06) + 0.04 * bell(a - PI / 2 + 0.6, y - 0.03, 0.25, 0.06)); }), skin);
   if (feat.ears) feat.ears(s, r, HEAD.y, skin); else for (const side of [-1, 1]) {
-    s.add(new THREE.SphereGeometry(1, 18, 14).scale(0.05 * r, 0.17 * r, 0.1 * r).rotateX(-0.18).rotateY(side * 0.4).translate(side * 0.745 * r, HEAD.y - 0.03 * r, -0.03 * r), skin);
-    s.add(new THREE.TorusGeometry(0.105 * r, 0.026 * r, 8, 22).scale(0.85, 1.35, 1).rotateY(side * (PI / 2 - 0.35)).rotateX(-0.18).translate(side * 0.77 * r, HEAD.y - 0.01 * r, -0.035 * r), skin);
+    s.add(new THREE.SphereGeometry(1, 18, 14).scale(0.05 * r * big, 0.17 * r * big, 0.1 * r * big).rotateX(-0.18).rotateY(side * 0.4).translate(side * 0.745 * r, HEAD.y - 0.03 * r, -0.03 * r), skin);
+    s.add(new THREE.TorusGeometry(0.105 * r, 0.026 * r, 8, 22).scale(0.85 * big, 1.35 * big, big).rotateY(side * (PI / 2 - 0.35)).rotateX(-0.18).translate(side * 0.77 * r, HEAD.y - 0.01 * r, -0.035 * r), skin);
   }
 
   const style = o.hair, hat = spec.extra === 'hardhat';
   if (style !== 'none') {
     const T = { short: 0.05, buzz: 0.022, long: 0.085, bun: 0.05, ponytail: 0.05, curly: 0.12, afro: 0.36, locs: 0.08, bob: 0.11 }[style] ?? 0.07, line = ['long', 'bob', 'locs'].includes(style) ? HAIRLINE_LONG : HAIRLINE;
-    const [hp, hf] = globe(feat.fine ? 120 : 64, feat.fine ? 84 : 44, (x, y, z) => {
+    const [hp, hf] = globe(feat.fine ? 120 : [64, 70, 76][o.detail ?? 0] ?? 64, feat.fine ? 84 : [44, 48, 52][o.detail ?? 0] ?? 44, (x, y, z) => {
       const a = Math.atan2(x, z), edge = curve(line, Math.abs(a))[0] + 0.02 * Math.sin(a * 7 + 1) + 0.006 * Math.sin(a * 31), on = smooth(edge - 0.05, edge + (style === 'afro' ? 0.16 : 0.09), y), up = smooth(0.1, 0.9, y), q = face(x, y, z, feat);
       let t = T;
       if (style === 'short') t += 0.075 * up * (0.6 + 0.4 * Math.sin(a + 0.9)) + 0.012 * Math.sin(a * 22 + y * 9);
@@ -439,7 +451,7 @@ function init(app) {
     m.shadowSide = THREE.FrontSide;
     return m;
   }
-  const keyOf = (obj) => { const p = obj.userData.person; return JSON.stringify([p.kind, p.build, p.outfit, p.legs, p.skin, p.shirt, p.pants, p.outer, p.paint, p.hair, p.hairColor, personaOf(obj).face]); };
+  const keyOf = (obj) => { const p = obj.userData.person; return JSON.stringify([p.kind, p.build, p.outfit, p.legs, p.skin, p.shirt, p.pants, p.outer, p.paint, p.hair, p.hairColor, p.muscle, p.detail, personaOf(obj).face]); };
 
   function strip(actor) {
     const b = live.get(actor);
@@ -459,8 +471,9 @@ function init(app) {
     const motion = old?.motion;
     strip(actor);
     const full = { ...defaultPerson(person.kind ?? 'adult'), ...person }, feat = personaOf(obj).face;
-    const bodyKey = `b${JSON.stringify([full.kind, full.build, full.outfit, full.legs, full.skin, full.shirt, full.pants, full.outer, full.paint])}`, headKey = `h${JSON.stringify([full.kind, full.build, full.skin, full.hair, full.hairColor, full.paint, feat])}`;
-    const bg = kept(bodyKey, () => buildBody(full)), hg = kept(headKey, () => buildHead(full, feat));
+    const bodyKey = `b${JSON.stringify([full.kind, full.build, full.outfit, full.legs, full.skin, full.shirt, full.pants, full.outer, full.paint, full.muscle, full.detail])}`, headKey = `h${JSON.stringify([full.kind, full.build, full.skin, full.hair, full.hairColor, full.paint, full.muscle, full.detail, feat])}`;
+    const finely = (make) => { fine = FINE[full.detail] ?? 1; try { return make(); } finally { fine = 1; } };
+    const bg = kept(bodyKey, () => finely(() => buildBody(full))), hg = kept(headKey, () => buildHead(full, feat));
     bg.n++; hg.n++;
     const mat = material(full), quiet = (m) => { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.raycast = () => {}; return m; };
     const bones = REST.map(() => new THREE.Bone());
@@ -502,7 +515,7 @@ function init(app) {
 
   function pose(obj, actor, person, rig, { dt, live: alive, posing, animating, seated }) {
     const b = ensure(obj, actor), m = b.motion, { bones } = b, me = personaOf(obj), S = STYLE[me.up], unit = Math.abs(actor.root.matrix.elements[5]) || 1;
-    const fixed = posing || animating || seated || !!person.rig || (person.pose ?? 'stand') !== 'stand', gesture = app.sit.drives.get(obj)?.key ?? '';
+    const drive = app.sit.drives.get(obj), fixed = posing || animating || seated || !!drive?.full || ((!!person.rig || (person.pose ?? 'stand') !== 'stand') && !drive?.upper), gesture = drive?.key ?? '', crisp = !!drive?.full || !!drive?.upper;
     const step = clamp(dt, 1e-4, 0.05);
     m.t += step;
     // how fast they are really going
@@ -544,7 +557,7 @@ function init(app) {
     const lift = Math.max(legDrop(gR), legDrop(gL)) - (TH + SH + 0.092) + m.run * 0.05 * Math.sin(ph * 2 - 0.6) ** 2;
     m.hips.set(w * 0.024 * S.sway * s + still * 0.03 * S.sway * m.shift, w * lift - still * 0.008 * Math.abs(m.shift), 0);
     m.tilt.set(0.03 * w + 0.1 * m.run, -0.1 * S.sway * c * w, (-0.045 * S.sway * s * w) - 0.05 * S.sway * m.shift * still);
-    if (fixed) { m.hips.set(0, 0, 0); m.tilt.set(0, 0, 0); }
+    if (fixed) { m.hips.set(0, drive?.hop ?? 0, 0); m.tilt.set(0, 0, 0); }
     pelvisQ.setFromEuler(eu.set(m.tilt.x, m.tilt.y, m.tilt.z, 'YXZ'));
     bones[B.pelvis].position.copy(BODY.hip).add(m.hips);
     bones[B.pelvis].quaternion.copy(pelvisQ);
@@ -588,7 +601,7 @@ function init(app) {
     if (m.t > m.poseAt) { m.pose = Math.floor(Math.random() * IDLE[me.up].length); m.poseAt = m.t + rand(7, 15); }
     if (m.t > m.beatAt) { m.beat = Math.floor(Math.random() * TALK[me.up].length); m.beatAt = m.t + rand(0.75, 1.6); }
     const plain = !fixed && (!gesture || /^(walk|talk|listen|player)/.test(gesture));
-    const shape = react && !fixed ? REACT[react.type][me.up] : !plain ? [rig.armR, rig.armL] : talking ? TALK[me.up][m.beat] : alive && gesture !== 'player' ? IDLE[me.up][m.pose] : [RELAX, RELAX];
+    const shape = react && !fixed ? REACT[react.type][me.up] : !plain ? [rig.armR, rig.armL] : talking ? TALK[me.up][m.beat % TALK[me.up].length] : alive && gesture !== 'player' ? IDLE[me.up][m.pose % IDLE[me.up].length] : [RELAX, RELAX];
     const free = react ? 0 : talking ? w * 0.45 : plain ? w : 0;
     [[1, B.uaR, B.faR, B.haR, 0, PI], [-1, B.uaL, B.faL, B.haL, 1, 0]].forEach(([side, ua, fa, ha, k, off]) => {
       aim(shape[k][0], side, dirs[0]); aim(shape[k][1], side, dirs[1]);
@@ -603,7 +616,7 @@ function init(app) {
         qa.slerp(out.clone().multiply(turnX(-a, Q())), free);
         qb.slerp(Q().setFromAxisAngle(Z, side * -0.02).multiply(turnX(-(a + bend), Q())).multiply(Q().setFromAxisAngle(Y, side * -0.25)), free);
       }
-      const now = m.first || posing ? 1 : 0, U = m.arm[k * 2], F = m.arm[k * 2 + 1], H = m.hand[k];
+      const now = m.first || posing || crisp ? 1 : 0, U = m.arm[k * 2], F = m.arm[k * 2 + 1], H = m.hand[k];
       U.slerp(qa, now || ease(lerp(8, 16, free), step)); F.slerp(qb, now || ease(lerp(7, 12, free), step)); H.slerp(F, now || ease(11, step));
       bones[ua].quaternion.copy(U);
       bones[fa].quaternion.copy(U).invert().multiply(F);
@@ -618,6 +631,7 @@ function init(app) {
     face: { center: V3(0, BODY.neck.y + HEAD.y, 0), hs: HEAD.r, eyeX: 0.3, eyeY: 0.055, eyeZ: 0.692, eye: 0.138, browZ: 0.822 },
     react(obj, type, seconds) { const m = live.get(app.sit.actors.get(obj))?.motion; if (m) m.react = { type, from: m.t, until: m.t + seconds }; },
     motion: (obj) => live.get(app.sit.actors.get(obj))?.motion ?? null,
+    bones: (obj) => { const b = live.get(app.sit.actors.get(obj)); return b && { bones: b.bones, head: app.sit.actors.get(obj).head, triangles: [b.body, b.head, b.tail].reduce((s, m) => s + (m ? m.geometry.index.count / 3 : 0), 0) }; },
   };
 
   /* ================================================== sound, voice, subtitles */
@@ -771,6 +785,8 @@ function init(app) {
 
   /* ================================================== stepping into someone */
 
+  // Other files join in here (play-kit.js, workshop-lab.js, npc-quests.js): each hook gets the player.
+  const hooks = app.playHooks = { enter: [], leave: [], frame: [], key: [], press: [], talk: [] };
   let you = null, talk = null;
   const held = new Set(), KEYS = { w: 'f', arrowup: 'f', s: 'b', arrowdown: 'b', a: 'l', arrowleft: 'l', d: 'r', arrowright: 'r', shift: 'run' };
   const hud = document.createElement('div');
@@ -818,7 +834,8 @@ function init(app) {
     const me = personaOf(obj);
     $('#playName').replaceChildren(Object.assign(document.createElement('b'), { textContent: me.name }), Object.assign(document.createElement('span'), { textContent: `${me.role ? `${me.role} · ` : ''}${STATUS[me.status].name} · ${UPBRINGINGS[me.up].name} · ${ACCENTS[me.accent]} accent` }));
     grab();
-    app.toast('W A S D to walk, Shift to run, mouse to look, E to talk. Esc to stop.');
+    app.toast('W A S D to walk, Shift to run, Space to jump, mouse to look, E to talk, 1 2 3 or click to attack. Esc to stop.');
+    hooks.enter.forEach((h) => h(you));
   }
   function grab() {                                         // catch the mouse; if the browser says no, dragging looks around instead
     try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* drag to look */ }
@@ -834,6 +851,7 @@ function init(app) {
     held.clear();
     talk = null;
     app.cinema.stop();
+    hooks.leave.forEach((h) => h(was));
     app.sit.drives.delete(obj);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     camera.fov = saved.fov; camera.near = saved.near;
@@ -862,6 +880,7 @@ function init(app) {
   window.addEventListener('pointerdown', (e) => {
     if (!you || e.target !== canvas) return;
     e.stopPropagation(); e.preventDefault();
+    if (e.button === 0 && (you.locked || e.pointerType !== 'mouse')) hooks.press.forEach((h) => h(you));
     if (document.pointerLockElement !== canvas) { look = { id: e.pointerId, x: e.clientX, y: e.clientY }; if (e.pointerType === 'mouse') grab(); }
   }, true);
   window.addEventListener('pointermove', (e) => {
@@ -888,7 +907,9 @@ function init(app) {
     e.preventDefault(); e.stopPropagation();                // building shortcuts rest while you are someone
     if (KEYS[key]) held.add(KEYS[key]);
     else if (e.repeat) return;
-    else if (key === 'e') converse();
+    else if (hooks.key.some((h) => h(key, you))) return;
+    else if (key === ' ') { if (!you.air) { you.air = true; you.fall = -3.6; } }
+    else if (key === 'e') { const near = partner(); if (!near || !hooks.talk.some((h) => h(near, you))) converse(); }
     else if (ACT_KEYS[key]) converse(ACT_KEYS[key]);
     else if (key === 'm') setMuted(!muted);
     else if (key === 'p') leave();
@@ -898,7 +919,7 @@ function init(app) {
   function partner() {
     let best = null, score = 0.35;
     for (const o of world.children) {
-      if (!isPerson(o) || o === you.obj || !o.visible || o.userData.hole) continue;
+      if (!isPerson(o) || o.userData.target || o === you.obj || !o.visible || o.userData.hole) continue;
       const dx = o.position.x - you.obj.position.x, dz = o.position.z - you.obj.position.z, d = Math.hypot(dx, dz);
       if (d > 2.5 || Math.abs(o.position.y - you.obj.position.y) > 1.2) continue;
       const s = (dx * -Math.sin(you.yaw) + dz * -Math.cos(you.yaw)) / Math.max(d, 0.01) - d * 0.12;
@@ -939,7 +960,7 @@ function init(app) {
     ray.set(aimAt.set(x, y + 0.42, z), DOWN);
     ray.far = 1.4;
     for (const o of world.children) {                        // slabs, ramps and steps built from ordinary shapes
-      if (!o.visible || o.userData.hole || o.userData.person || o.userData.living || o === you.obj) continue;
+      if (!o.visible || o.userData.hole || o.userData.person || o.userData.living || o.userData.socket || o.userData.ground || o === you.obj) continue;
       const hit = ray.intersectObject(o, false)[0];
       if (hit && hit.point.y > g) g = hit.point.y;
     }
@@ -952,10 +973,11 @@ function init(app) {
     const { obj } = you;
     if (!isPerson(obj) || state.presenting) { leave(); return; }
     dt = Math.min(dt, 0.05);
-    app.sit.drives.set(obj, { rig: STANDING, key: 'player' });
+    app.sit.drives.set(obj, app.actions?.drive(obj, you.v.length() > 0.3) ?? { rig: STANDING, key: 'player' });
     const f = (held.has('f') ? 1 : 0) - (held.has('b') ? 1 : 0), s = (held.has('r') ? 1 : 0) - (held.has('l') ? 1 : 0), k = you.tall / 1.8, fast = held.has('run') && f > 0;
     wish.set(-Math.sin(you.yaw) * f + Math.cos(you.yaw) * s, 0, -Math.cos(you.yaw) * f - Math.sin(you.yaw) * s);
     if (wish.lengthSq()) wish.normalize().multiplyScalar((fast ? 3.7 : f < 0 ? 1.1 : 1.45) * k);
+    if (you.boost > 0) { you.boost -= dt; wish.addScaledVector(you.push, clamp(you.boost * 2, 0, 1)); }      // a boost pad carries you
     you.v.lerp(wish, ease(wish.lengthSq() ? 8 : 11, dt));
     const at = obj.position, going = you.v.length();
     if (going > 0.01) {
@@ -978,7 +1000,10 @@ function init(app) {
       for (const o of world.children) if (o.userData.fixture?.type === 'door' && o.userData.fixture.open < 0.5 && Math.hypot(o.position.x - at.x, o.position.z - at.z) < 1.15 * k && Math.abs(o.position.y - at.y) < 2) app.toggleFixture(o, 1);
     }
     const g = ground(at.x, at.z, you.feet);
-    if (you.feet > g + 0.03 && you.feet - g > 0.45) { you.fall += 9.8 * dt; you.feet = Math.max(g, you.feet - you.fall * dt); } else { you.fall = 0; you.feet = lerp(you.feet, g, ease(16, dt)); }
+    if (you.air || you.fall < 0 || (you.feet > g + 0.03 && you.feet - g > 0.45)) {
+      you.air = true; you.fall += 9.8 * dt; you.feet = Math.max(g, you.feet - you.fall * dt);
+      if (you.fall > 0 && you.feet <= g + 0.001) { you.air = false; you.fall = 0; }
+    } else { you.fall = 0; you.feet = lerp(you.feet, g, ease(16, dt)); }
     at.y = you.feet + you.off;
     // the body follows your eyes: at once when walking, after a while when you only look around
     const want = you.yaw + PI, diff = Math.atan2(Math.sin(want - you.body), Math.cos(want - you.body));
@@ -994,6 +1019,8 @@ function init(app) {
     camera.position.set(at.x - Math.sin(you.yaw) * ahead + Math.cos(you.yaw) * sway, you.feet + you.eye + you.bob, at.z - Math.cos(you.yaw) * ahead - Math.sin(you.yaw) * sway);
     camera.quaternion.setFromEuler(eul.set(you.pitch, you.yaw, sway * -0.12, 'YXZ'));
     controls.target.set(-Math.sin(you.yaw), 0, -Math.cos(you.yaw)).multiplyScalar(3).add(camera.position);
+    hooks.frame.forEach((h) => h(you, dt));
+    if (!you) return;
     notice(t1.set(at.x, you.feet, at.z).clone(), you.r);
     const passer = !talk && !line && !partner() ? app.openMap?.partner({ x: at.x, z: at.z }, you.yaw) : null, near = talk || line ? null : partner() ?? (passer && app.openMap.town.stand(passer));
     prompt.hidden = !near;
@@ -1082,4 +1109,4 @@ function portrait(kind, material) {
   return g;
 }
 
-window.TechSparxHumans = { init, portrait, newcomer, personaOf, UPBRINGINGS, ACCENTS, parts: { Sculpt, buildHead, buildBody, face, HEAD, REST, B, HIP, TH, SH, SX, WR, BODY }, sizeOf: (person) => (PEOPLE[person.kind ?? 'adult'].size ?? 1) * (BUILDS[person.build]?.size ?? 1) };
+window.TechSparxHumans = { init, portrait, newcomer, personaOf, UPBRINGINGS, ACCENTS, figure: (full, feat) => { fine = FINE[full.detail] ?? 1; try { return { body: buildBody(full), ...buildHead(full, feat) }; } finally { fine = 1; } }, parts: { Sculpt, buildHead, buildBody, face, HEAD, REST, B, HIP, TH, SH, SX, WR, BODY }, sizeOf: (person) => (PEOPLE[person.kind ?? 'adult'].size ?? 1) * (BUILDS[person.build]?.size ?? 1) };

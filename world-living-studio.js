@@ -562,7 +562,7 @@ function init(app) {
   const floorsOf = (o) => o.userData.living?.floors ?? window.TechSparxArchitecture?.floorsOf?.(o) ?? null;
   // The highest floor or stair under a point that is no more than a step up.
   function groundAt(x, z, y, reach = 0.45) {
-    let best = 0;
+    let best = app.terrain?.heightAt(x, z) ?? 0;             // hills made with the ground brush (play-kit.js)
     for (const o of world.children) {
       const list = o.visible && floorsOf(o);
       if (!list?.length) continue;
@@ -580,7 +580,7 @@ function init(app) {
   // Pushes an upright round body of radius r out of everything solid between y + 0.4 and y + tall. It slides along walls.
   function collide(at, y, r, tall, skip = null) {
     const near = world.children.filter((o) => {
-      if (o === skip || !o.visible || o.userData.hole || o.userData.person || o.userData.roof || (o.userData.fixture?.type === 'door' && o.userData.fixture.open > 0.5)) return false;
+      if (o === skip || !o.visible || o.userData.hole || o.userData.person || o.userData.socket || o.userData.ground || o.userData.play || o.userData.roof || (o.userData.fixture?.type === 'door' && o.userData.fixture.open > 0.5)) return false;
       const s = solidsOf(o);
       if (s && !s.length) return false;
       box.copy(app.worldBox(o));

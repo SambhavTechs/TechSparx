@@ -46,6 +46,8 @@ Build 3D models in your web browser. No coding and nothing to install. It needs 
 | Hands | Move and build by pointing and pinching at your webcam |
 | Motion | Run your machine: gears turn each other |
 | Dive In | Walk inside your room. **W A S D** to walk, drag to look |
+| Fluid | Pour water, honey, chrome or neon liquid that piles up, splashes and fills things. **Hold Still** pauses it and **Freeze & Convert to Solid Mesh** turns the splash into a shape you can export |
+| World | Raise and flatten hills, paint grass, sand and water, add a start pad, jump and boost pads, training targets, and a two-angle movie intro |
 | Circuit | Join batteries, lights, switches and more with wires, then press **Run** |
 
 While drawing, **right-drag** turns the view.
@@ -62,6 +64,11 @@ While drawing, **right-drag** turns the view.
 - **Quick-Action Pill:** pick a shape and a small bar appears under it: Gizmo (move arrows, rotation arcs, scale handles), Solid/Hole, Group, Material, Edit Shape, Duplicate and Delete. Dragged shapes glide into place and settle with a tiny bounce.
 - **Scapes:** open **Scapes** to put your build in a desert, forest, city or on the Moon. They are open to everyone. **Scan** and **Hands** (computer vision) are in **beta**, so only beta testers can use those for now.
 - **Open world maps:** in **Scapes**, pick **Sparx Bay** (day, sunset or night) or **Highland Lake**. **Walk Here** explores as one of your people, **E** talks to passers-by, and **Drive** takes a car around Sparx Bay. **Detail** goes from Balanced to Maximum; Maximum needs a strong graphics card. The people have their own temper, walk and habits: they stop to chat, sit, check their phones, look into shop windows, notice you, and jump back from a car that comes too close.
+- **Studio or Real World:** the switch at the top changes between the dark studio floor and a sunlit courtyard with puddles, grass and mountains. **Population** turns people and traffic on or off.
+- **Hero Lab:** pick a person to make them an Anime Fighter, Street Boss, Cyber Shadow, Estate VIP or Athlete, shape their face and muscles, record moves by dragging joints, and build attacks from up to five effect layers. Drag a sword, shield, crown or cape onto a green dot and they wear it.
+- **Play your game:** press **P** to be the picked person. **1 2 3** or a click attacks, **Space** jumps, **E** talks. Give anyone a quest under **Quest and Dialogue**.
+- **Car panels:** pick a car from the library to change its bumper, hood, roof, spoiler, rims, height, headlights and paint.
+- **Export Game Pack:** a `.glb` with skeletons and moves, or a sync code with a Luau script for other editors (sign in needed).
 - **Cars, traffic and buildings:** Sparx Bay has seven car designs of our own, with cabins, drivers, working lamps, and wheels that roll and steer. Drivers have their own tempers: they keep their distance, signal, brake for lights and people, and give way when turning. Buildings have rooms behind the windows, stocked shopfronts, fire escapes and balconies. You cannot go inside the buildings yet.
 - **Moving panels:** drag any floating panel by its dotted grip and it glides after you. The two side panels pull off the edge and dock back when you bring them home.
 - **Part Workshop:** in **Parts**, add an editable part or machine, click a face and drag it. Opens STEP, STL, 3MF, OBJ and GLB files, and exports 3MF.

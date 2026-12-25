@@ -180,7 +180,7 @@ export function finishName(obj) {
 }
 
 
-const FLOOR_COLOR = 0x2f3a52;
+const FLOOR_COLOR = 0x1c1e22;
 
 export function initLook(app) {
   const { $, scene, camera, controls, renderer, world } = app;

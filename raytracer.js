@@ -3,25 +3,25 @@
 //   Clay               one soft clay color, to judge the shape
 //   Material preview   colors and finishes, no camera effects
 //   Studio             the normal TechSparx look
-//   Spark Trace        a real path tracer: reflections, see-through glass, soft area
+//   Studio Ray Trace   a real path tracer: reflections, see-through glass, soft area
 //                      shadows and light bouncing between things. While the view moves
 //                      it shows the normal look; when everything is still it refines,
-//                      1 to 64 samples, shown on the badge.
+//                      1 to 128 samples, shown on the badge.
 //
 // The ray tracer is an open-source GPU path tracer pinned to 0.0.23 (the last version that
-// works with the 3D engine release used here), loaded only the first time Spark Trace is switched on.
+// works with the 3D engine release used here), loaded only the first time Studio Ray Trace is switched on.
 
 import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 
 const TRACER_URL = 'https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/build/index.module.js';
-const MAX_SAMPLES = 64;
+const MAX_SAMPLES = 128;
 const MODES = [
   { id: 'wire', label: 'Wireframe', key: '1' },
   { id: 'clay', label: 'Clay', key: '2' },
   { id: 'material', label: 'Material preview', key: '3' },
   { id: 'studio', label: 'Studio', key: '4' },
-  { id: 'spark', label: 'Spark Trace ray tracing', key: '5' },
+  { id: 'spark', label: 'Studio Ray Trace', key: '5' },
 ];
 
 // A soft clay ball, drawn in code, for the Clay mode's matcap.
@@ -79,7 +79,7 @@ export function initRaytracer(app) {
       if (y > 0) color.copy(middle).lerp(top, y); else color.copy(middle).lerp(bottom, Math.min(1, -y * 2));
       for (const p of panels) {
         const a = dir.angleTo(p.dir);
-        if (a < p.r) color.addScaledVector(p.color, THREE.MathUtils.smoothstep(p.r, p.r * 0.75, a));
+        if (a < p.r) { const k = 1 - THREE.MathUtils.smoothstep(a, p.r * 0.75, p.r); color.r += p.color.r * k; color.g += p.color.g * k; color.b += p.color.b * k; }
       }
     };
     t.update();
@@ -120,7 +120,8 @@ export function initRaytracer(app) {
     app.overlays.forEach(hide);
     app.hiddenInPictures.forEach((list) => list().forEach(hide));
     world.children.forEach((o) => { if (o.userData.hole) hide(o); });
-    app.sit?.actors.forEach((a) => hide(a.root));           // the tracer draws people's solid shapes
+    // people are traced as they look on screen; without a living body, their solid shape stands in
+    app.sit?.actors.forEach((a, o) => hide(app.livingBody && a.root.visible ? o : a.root));
     hide(app.look?.contactPlane);
     hide(app.grid);
     return () => out.forEach((o) => { o.visible = true; });
@@ -140,11 +141,19 @@ export function initRaytracer(app) {
   }
 
   function buildScene() {
-    const show = hideHelpers();
+    const show = hideHelpers(), swapped = [];
+    // The tracer joins every shape into one and needs the same kind of color on each: red, green, blue and see-through.
+    scene.traverse((o) => {
+      const c = o.isMesh && o.geometry?.attributes?.color;
+      if (!c || c.itemSize !== 3) return;
+      const four = new Float32Array(c.count * 4);
+      for (let i = 0; i < c.count; i++) { four[i * 4] = c.getX(i); four[i * 4 + 1] = c.getY(i); four[i * 4 + 2] = c.getZ(i); four[i * 4 + 3] = 1; }
+      o.geometry.setAttribute('color', new THREE.BufferAttribute(four, 4)); swapped.push([o.geometry, c]);
+    });
     try {
       placeAreaLight();
       tracer.setScene(scene, camera);
-    } finally { show(); }
+    } finally { swapped.forEach(([g, c]) => g.setAttribute('color', c)); show(); }
     built = true;
     done = false;
   }
@@ -159,6 +168,7 @@ export function initRaytracer(app) {
     sceneSig = '';
   }
   function leaveTrace() {
+    app.holdStill = false;
     if (saved.environment !== undefined) scene.environment = saved.environment;
     if (saved.sun !== undefined) sun.visible = saved.sun;
     if (area) area.visible = false;
@@ -176,7 +186,8 @@ export function initRaytracer(app) {
     return s;
   };
 
-  let shotWanted = false;
+  app.rayTrace = { get samples() { return tracer?.samples ?? 0; }, get compiling() { return !!tracer?.isCompiling; } };
+  let shotWanted = false, lastCam = '', camAt = 0;
   function traceFrame() {
     if (!tracer) { baseRender(false); return; }
     const now = performance.now();
@@ -185,6 +196,9 @@ export function initRaytracer(app) {
     if (sig !== sceneSig) { sceneSig = sig; built = false; lastChange = now; }
     if (cam !== camSig) { camSig = cam; lastChange = now; if (built) tracer.updateCamera(); done = false; }
     // while anything moves: the normal look, so building stays quick
+    // with the camera at rest, people and everything they carry stop too, or the picture could never sharpen
+    if (cam !== lastCam) { lastCam = cam; camAt = now; }
+    app.holdStill = now - camAt > 280 && !app.isBusy() && !app.modalActive?.() && !app.possessed;
     const still = now - lastChange > 280 && !app.isBusy() && !app.modalActive?.();
     if (!still) { baseRender(false); badge(`moving · ${MAX_SAMPLES} samples when still`); return; }
     if (!built) {
@@ -201,6 +215,7 @@ export function initRaytracer(app) {
     tracer.renderSample();
     const n = Math.min(MAX_SAMPLES, Math.floor(tracer.samples));
     done = n >= MAX_SAMPLES;
+    if (tracer.isCompiling) { badge('getting your graphics ready · the first time can take minutes'); return; }
     badge(done ? `${MAX_SAMPLES}/${MAX_SAMPLES} samples · done` : `${n}/${MAX_SAMPLES} samples`, done);
     if (shotWanted && done) {
       shotWanted = false;
@@ -236,7 +251,7 @@ export function initRaytracer(app) {
   const badgeEl = document.createElement('div');
   badgeEl.className = 'rt-badge';
   badgeEl.hidden = true;
-  badgeEl.innerHTML = '<b>Spark Trace</b><span></span><button type="button" hidden>Save picture</button>';
+  badgeEl.innerHTML = '<b>Studio Ray Trace</b><span></span><button type="button" hidden>Save picture</button>';
   $('#stage').append(badgeEl);
   const badgeText = badgeEl.querySelector('span'), saveBtn = badgeEl.querySelector('button');
   let lastBadge = '';
@@ -260,7 +275,7 @@ export function initRaytracer(app) {
   shadeBtn.type = 'button';
   shadeBtn.id = 'shadeBtn';
   shadeBtn.setAttribute('aria-label', 'Shading mode');
-  shadeBtn.dataset.tip = 'Shading: wireframe, clay, material preview, studio, or Spark Trace ray tracing. Key: Z';
+  shadeBtn.dataset.tip = 'Shading: wireframe, clay, material preview, studio, or Studio Ray Trace. Key: Z';
   shadeBtn.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none" opacity=".55"/></svg>';
   $('#viewButtons')?.append(shadeBtn);
 
@@ -294,7 +309,7 @@ export function initRaytracer(app) {
       if (mode !== 'spark') return;           // switched away while it loaded
       if (!ok) { fail(); return; }
       enterTrace();
-      app.toast('Spark Trace: hold still and the picture sharpens. Moving shows the normal view.');
+      app.toast('Studio Ray Trace: hold still and the picture sharpens. Moving shows the normal view.');
     } else {
       app.toast(`Shading: ${MODES.find((m) => m.id === next).label}`);
     }
@@ -315,7 +330,7 @@ export function initRaytracer(app) {
   app.commands.push(
     { name: 'Shading menu', keys: 'Z', run: () => openMenu(innerWidth / 2, innerHeight / 3) },
     ...MODES.map((m) => ({ name: `Shading: ${m.label}`, run: () => setMode(m.id) })),
-    { name: 'Save a ray-traced picture (Spark Trace)', run: async () => { await setMode('spark'); shotWanted = true; app.toast('Hold still: the picture saves when all samples are done.'); } },
+    { name: 'Save a ray-traced picture (Studio Ray Trace)', run: async () => { await setMode('spark'); shotWanted = true; app.toast('Hold still: the picture saves when all samples are done.'); } },
   );
   app.shading = { get mode() { return mode; }, set: setMode, get samples() { return tracer ? Math.floor(tracer.samples) : 0; } };
 }

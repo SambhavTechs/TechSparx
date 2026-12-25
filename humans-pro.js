@@ -97,6 +97,7 @@ export function initHumansPro(app) {
     }
     const live = app.livingBody?.face;                 // a sculpted face (humans-living.js) has its own eye sockets and lips
     const { center, hs } = live ?? faceLayout(person), eyeAt = live ? [live.eyeX, live.eyeY, live.eyeZ] : [0.34, 0.06, 0.8], es = live ? live.eye / 0.13 : 1;
+    const shape = person.persona?.face ?? [];             // the sculptor's sliders move brows, eyes and lips along
     const group = new THREE.Group();
     group.position.copy(center).sub(BODY.neck);       // the head group's origin is the neck
     actor.head.add(group);
@@ -119,6 +120,7 @@ export function initHumansPro(app) {
       const socket = new THREE.Group();
       socket.position.set(side * hs * eyeAt[0], hs * eyeAt[1], hs * eyeAt[2]);
       socket.scale.setScalar(es);
+      if (live) socket.rotation.z = side * ((shape[5] ?? 0.5) - 0.5) * 0.5;
       group.add(socket);
       const eye = new THREE.Group();          // turns to look
       socket.add(eye);
@@ -130,12 +132,12 @@ export function initHumansPro(app) {
       eyes.push(eye);
       lids.push(mesh(LID, skin, socket, V(0, 0, 0), hs * (live ? 0.139 : 0.145)));
       if (live) mesh(LID, skin, socket, V(0, 0, 0), hs * 0.137).rotation.x = Math.PI + 0.36;            // the lower lid
-      brows.push(mesh(BROW, brow, group, V(side * hs * 0.34, hs * 0.27, hs * (live ? live.browZ : 0.86)), live ? V(hs * 0.024, hs * 0.024, hs * 0.017) : hs * 0.016));
+      brows.push(mesh(BROW, brow, group, V(side * hs * 0.34, hs * 0.27, hs * (live ? live.browZ + 0.1 * ((shape[4] ?? 0.5) - 0.5) : 0.86)), live ? V(hs * 0.024, hs * 0.024, hs * 0.017) : hs * 0.016));
       brows[brows.length - 1].userData.side = side;
       if (live) brows[brows.length - 1].rotation.y = side * 0.36;                                       // follows the curve of the forehead
     }
     const lips = live ? makeLips(hs) : null;
-    if (lips) { lips.set(0.5, 0, 0); lip.color.set(paint ?? new THREE.Color(person.skin).lerp(new THREE.Color('#8e2f33'), 0.42)); mesh(lips.geo, lip, group, V(0, 0, 0), 1); }
+    if (lips) { lips.set(0.5, 0, 0); lip.color.set(paint ?? new THREE.Color(person.skin).lerp(new THREE.Color('#8e2f33'), 0.42)); const full = 1 + 1.1 * ((shape[10] ?? 0.5) - 0.5); mesh(lips.geo, lip, group, V(0, hs * -0.4 * (1 - full), hs * 0.05 * (full - 1)), V(1 + (full - 1) * 0.15, full, 1)); }
     const mouth = mesh(ARC, lip, group, V(0, -hs * 0.4, hs * 0.845), V(hs * 0.15, hs * 0.1, hs * 0.15));
     const open = mesh(SPHERE, shared.inside, group, V(0, -hs * 0.45, hs * 0.8), V(hs * 0.1, hs * 0.02, hs * 0.05));
     mouth.visible = !live;
@@ -144,7 +146,7 @@ export function initHumansPro(app) {
     faces.set(actor, face);
     return face;
   }
-  const faceKey = (p) => `${p.kind}|${p.skin}|${p.hairColor}|${p.paint ?? ''}|${!!app.livingBody}`;
+  const faceKey = (p) => `${p.kind}|${p.skin}|${p.hairColor}|${p.paint ?? ''}|${!!app.livingBody}|${p.persona?.face?.slice(4) ?? ''}`;
 
   /* ---------------------------------------------------------------- moods */
 

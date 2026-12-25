@@ -83,6 +83,7 @@
   </style>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="retro.css">
+  <link rel="stylesheet" href="studio-tools.css">
   <script type="importmap">
   {
     "imports": {
@@ -90,6 +91,7 @@
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
       "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
       "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js",
+      "postprocessing": "https://cdn.jsdelivr.net/npm/postprocessing@6.36.4/build/index.js",
       "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.17/build/index.module.js"
     }
   }
@@ -218,6 +220,8 @@
         <button class="tool" data-tool="build" data-tip="Draw walls, floors, rooms and glass straight onto the scene."><i data-icon="build"></i>Build</button>
         <button class="tool" data-tool="sculpt" data-tip="Shape it like clay, or cut it with the knife."><i data-icon="sculpt"></i>Sculpt</button>
         <button class="tool" data-tool="hole" data-tip="Click any side of a shape to punch a round hole in it."><i data-icon="hole"></i>Hole</button>
+        <button class="tool" data-tool="fluid" data-tip="Fluid Sim: pour water, honey, chrome or coolant. It fills cups and rooms, and a splash can be frozen into a shape."><i data-icon="fluid"></i>Fluid</button>
+        <button class="tool" data-tool="ground" data-tip="Raise hills, flatten and paint the ground, and place spawn pads, jump pads, training targets and a movie camera."><i data-icon="ground"></i>World</button>
         <span class="divider"></span>
         <button class="action" id="scanBtn" data-beta-only data-tip="Draw on paper and the camera turns it into a 3D part or walls."><i data-icon="scan"></i>Scan</button>
         <button class="action" id="handBtn" data-beta-only data-tip="Point and pinch in front of the camera to move and build."><i data-icon="hand"></i>Hands</button>
@@ -986,6 +990,7 @@
       }
     })();
   </script>
+  <script type="module" src="accel-bvh.js"></script>
   <script type="module" src="shaders-aaa.js"></script>
   <script type="module" src="engine-peak-glsl.js"></script>
   <script type="module" src="architecture-ultra.js"></script>

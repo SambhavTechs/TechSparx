@@ -272,6 +272,7 @@ function initPasses(app) {
     if (app.floor) setGloss(app.floor, app.floor.visible && !app.blueprint?.on ? (app.wetFloor ? 0.85 : 0.2) : 0);
     any = !!app.floor?.visible && !app.blueprint?.on;
     for (const o of world.children) { const k = glossOf(o); setGloss(o, k); any ||= k > 0; }
+    for (const o of app.wetThings ?? []) { setGloss(o, 0.9); any = true; }        // puddles of a scape (real-scapes.js)
   }
   function drawGloss() {
     renderer.setRenderTarget(gloss);

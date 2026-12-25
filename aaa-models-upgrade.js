@@ -113,25 +113,25 @@ function enhance(mat, cat, { textures: useTextures = false, wind = 0, ymin = 0, 
   const before = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     before?.call(mat, shader, renderer);
-    Object.assign(shader.uniforms, clock, { uAqCat: { value: cat }, uAqWind: { value: wind }, uAqYmin: { value: ymin }, uAqYh: { value: yh } });
+    Object.assign(shader.uniforms, clock, mat.userData.aqPaint ??= { uAqMetal: { value: 0.85 }, uAqRough: { value: 0.26 } }, { uAqCat: { value: cat }, uAqWind: { value: wind }, uAqYmin: { value: ymin }, uAqYh: { value: yh } });
     shader.vertexShader = `uniform float uAqTime, uAqWind, uAqYmin, uAqYh; varying vec3 vAqPos;\n${shader.vertexShader}`.replace('#include <begin_vertex>',
       `#include <begin_vertex>
       vAqPos = position;
       float aqH = clamp((position.y - uAqYmin) / max(uAqYh, 0.001), 0.0, 1.0); aqH *= aqH;
       transformed.x += sin(uAqTime * 1.7 + position.y * 1.3 + position.z * 0.9) * uAqWind * aqH;
       transformed.z += cos(uAqTime * 1.3 + position.y * 1.1 + position.x * 0.8) * uAqWind * 0.6 * aqH;`);
-    shader.fragmentShader = `${FRAGMENT_HEAD}\n${shader.fragmentShader}`
+    shader.fragmentShader = `uniform float uAqMetal, uAqRough;\n${FRAGMENT_HEAD}\n${shader.fragmentShader}`
       .replace('#include <color_fragment>', `#include <color_fragment>\n${SURFACES}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         if (aqRubber > 0.5) roughnessFactor = 0.95;
         else if (aqGlass > 0.5) roughnessFactor = 0.04;
         else if (aqMetal > 0.5) roughnessFactor = clamp(0.32 + (aqHash(vec2(floor(vAqPos.y * 260.0), floor(vAqPos.x * 5.0))) - 0.5) * 0.2, 0.1, 0.6);
-        else if (aqPaint > 0.5) roughnessFactor = 0.26;
+        else if (aqPaint > 0.5) roughnessFactor = uAqRough;
         else if (aqLeaf > 0.5) roughnessFactor = 0.55;`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         if (aqRubber + aqGlass + aqLeaf > 0.5) metalnessFactor = 0.0;
         else if (aqMetal > 0.5) metalnessFactor = 0.9;
-        else if (aqPaint > 0.5) metalnessFactor = 0.85;`)
+        else if (aqPaint > 0.5) metalnessFactor = uAqMetal;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += diffuseColor.rgb * (aqLamp * 2.2 + aqLed * 3.0 + aqLeaf * 0.1);`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
@@ -266,4 +266,4 @@ function init(app) {
   } });
 }
 
-window.TechSparxModels = { init, upgrade, studioThumbs, prepareThumb, heroUrl, heroCredit: 'CC0 public-domain model' };
+window.TechSparxModels = { init, project, upgrade, studioThumbs, prepareThumb, heroUrl, heroCredit: 'CC0 public-domain model' };

@@ -48,6 +48,12 @@ import { initProfile } from './profile.js';
 import { initStudio } from './studio.js';
 import { initScapes } from './scapes.js';
 import { initMobile } from './mobile.js';
+import { initViewSwitch } from './real-scapes.js';
+import { initFluid } from './fluid-ssfr.js';
+import { initPlayKit } from './play-kit.js';
+import { initWorkshopLab } from './workshop-lab.js';
+import { initQuests } from './npc-quests.js';
+import { CARS } from './car-forge.js';
 import { detailUniform } from './detail.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -90,6 +96,8 @@ const ICONS = {
   resize: '<path d="M4 4h16v16H4zM9 15l6-6M10 9h5v5"/>',
   rotate: '<path d="M20 12a8 8 0 1 1-2.500-5.800M19 2v5h-5"/>',
   sculpt: '<path d="M14 3l7 7-9 9c-2 2-5 2-8 2 0-3 0-6 2-8zM11 6l7 7"/>',
+  fluid: '<path d="M12 3c3.6 4.6 6 7.7 6 11a6 6 0 0 1-12 0c0-3.3 2.400-6.400 6-11z"/><path d="M9 14.500a3 3 0 0 0 3 3"/>',
+  ground: '<path d="M2 19 8.500 8l4 6.500L15 11l7 8z"/><path d="M2 21.500h20"/>',
   hole: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',
   pull: '<path d="M3 20c6 0 6-16 9-16s3 16 9 16"/>',
   puff: '<path d="M3 18h4c1-9 9-9 10 0h4M12 8V2M9 5l3-3 3 3"/>',
@@ -182,7 +190,7 @@ sun.shadow.camera.near = 0.5;
 sun.shadow.camera.far = 80;
 sun.shadow.camera.left = sun.shadow.camera.bottom = -15;
 sun.shadow.camera.right = sun.shadow.camera.top = 15;
-sun.shadow.bias = -0.00025;
+sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.028;
 scene.add(sun, sun.target);
 const rim = new THREE.DirectionalLight(0xa9c8ff, 1.35);     // cool rim, from behind
@@ -301,6 +309,12 @@ function makeMaterial() {
           if (dLayer < -0.5 && dEye < 0.5 && dot(d, d) < 4e-4) {
             if (uPalL[i] > 4.5) dEye = 1.0; else dLayer = uPalL[i];
           }
+        }
+        // blushing cheeks and shaded eyelids are still skin, though a little off its color
+        if (dLayer < -0.5 && dEye < 0.5) for (int i = 0; i < 8; i++) if (abs(uPalL[i] - 1.0) < 0.1) {
+          vec3 q = vColor.rgb / max(uPalC[i], vec3(1e-3));
+          float qh = max(q.r, max(q.g, q.b)), ql = min(q.r, min(q.g, q.b));
+          if (qh < 1.08 && ql > 0.45 && qh - ql < 0.24) dLayer = 1.0;
         }
       } else if (uSurf == 4) {
         dLayer = 2.0;                                   // made of wood all through
@@ -1086,9 +1100,10 @@ async function addModelFromUrl(url, name, credit = '') {
     const city = window.TechSparxArchitecture?.libraryBuilding(url);        // city buildings A to H are rebuilt in code (architecture-ultra.js)
     if (city) { spawn(city.geometry, name, { credit, archBuilding: city.spec }); return; }
     const gltf = await loadModel(url);
-    let hero = null, heroSource = window.TechSparxModels?.heroUrl(name);       // real CC0 high-poly model when online
+    let hero = null, heroSource = url.startsWith('proc:') && CARS[url.slice(5)] ? null : window.TechSparxModels?.heroUrl(name);       // real CC0 high-poly model when online
     if (heroSource) hero = await Promise.race([loadModel(heroSource), new Promise((r) => setTimeout(r, 6000))]).catch(() => null);
-    spawn(bakeModel((hero ?? gltf).scene), name, { credit: hero ? "CC0 model (Khronos glTF Sample Assets)" : credit, jiggle: guessJiggle(name), aaa: true });
+    const car = url.startsWith('proc:') && CARS[url.slice(5)] ? url.slice(5) : null;       // our own cars keep their design, so the Panel Workshop can swap parts
+    spawn(bakeModel((hero ?? gltf).scene), name, { ...(car ? { car: { id: car } } : {}), credit: hero ? "CC0 model (Khronos glTF Sample Assets)" : credit, jiggle: guessJiggle(name), aaa: true });
   } catch (error) {
     console.error(error);
     toast(`Sorry, "${name}" could not be loaded.`);
@@ -1124,7 +1139,7 @@ function thumbnail(object) {
 
 // Library previews are drawn fresh each visit from the live model, never stored. The version key below is the one place to
 // bump when the models change: any older stored preview (techsparx_thumb_*) is cleared so no card shows a stale picture.
-const THUMB_VERSION = "techsparx_thumb_v15";
+const THUMB_VERSION = "techsparx_thumb_v19";
 try {
   for (const store of [localStorage, sessionStorage]) for (const key of Object.keys(store)) if (key.startsWith("techsparx_thumb") && key !== THUMB_VERSION) store.removeItem(key);
   localStorage.setItem(THUMB_VERSION, "1");
@@ -3361,7 +3376,7 @@ Object.assign(app, {
   rim, fill, overlays: [selectionBox, gizmoHelper, brushRing, preview],
   floor, grid, sun, pushUndo, snapshot, addObject, removeObject, applyLook, select, highlight, byId, colorOf, spawn, duplicate, clearWorld,
   place, dropDown, attach, followSupport, keepAboveFloor, worldBox, setRotation, reshape, replaceGeometry, setDimension,
-  currentSize, surfaceNormal, axisPair, aim, pick, working, toast, updateToolUI, refreshInspector,
+  currentSize, surfaceNormal, axisPair, aim, pick, working, toast, updateToolUI, setTool, refreshInspector,
   startWindow, finishWindow, fitPane, freeGaps, gapInWorld, newestFreeGap, saveFile, sceneThumbnail, press, moveAt,
   thumbnail, libraryButton, addModelFromUrl, bakeModel,
   makeMaterial, cut, applyCut, sizedGeometry, thicknessAt, undo, redo, rollback, lastPointer,
@@ -3415,6 +3430,8 @@ initSit(app);                 // after the studio: it wraps how a frame is drawn
 app.filterLibrary = filterLibrary;
 initScapes(app);
 initExportPro(app);
+initFluid(app);               // Fluid Sim: pour, hold still, freeze into a shape (fluid-ssfr.js)
+initViewSwitch(app);          // Studio CAD / Real World, and Population off / on (real-scapes.js)
 initGraphicsUltra(app);       // contact shadows, lighting, depth of field, materials
 window.TechSparxStudioDepth?.init(app);     // drill-down dimming and spring settle (studio-depth.js)
 window.TechSparxArchitecture?.init(app);   // hard-surface buildings (architecture-ultra.js, after shaders-aaa.js)
@@ -3422,7 +3439,7 @@ window.TechSparxLiving?.init(app);         // walk-in buildings and the material
 window.TechSparxModels?.init(app);         // studio surfaces for library models (aaa-models-upgrade.js)
 import('./lens.js').then((m) => m.initLens(app)).catch((e) => console.warn('lens.js did not load', e));   // f-stop camera, hover focus, haze, vignette and grain, Snap Grid
 import('./drilldown.js').then((m) => m.initDrillDown(app)).catch((e) => console.warn('drilldown.js did not load', e));   // double-click a group to open it; Origin commands
-initRaytracer(app);           // Z: shading modes and Spark Trace ray tracing
+initRaytracer(app);           // Z: shading modes and Studio Ray Trace
 initProKeys(app);             // after the studio and scapes: it draws the axis gizmo over each frame
 initModifiers(app);
 initMeshEdit(app);
@@ -3442,6 +3459,9 @@ initAccounts(app);
 initCollab(app);
 initFriends(app);
 initProfile(app);
+initPlayKit(app);             // the World tool: ground brush, spawn and jump pads, training targets, movie camera
+initWorkshopLab(app);         // Hero Lab: faces, bodies, moves, attacks, snap dots, car panels, Export Game Pack
+initQuests(app);              // quests, dialogue and rewards for people
 initMobile(app);
 rememberToolDefaults();
 resize();
@@ -3450,10 +3470,10 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 1 / 30);
   if (!app.walking) controls.update();
   updateWiggle(dt, clock.elapsedTime);
-  selectionBox.visible = !!state.selected;
+  selectionBox.visible = !!state.selected && !app.seamsShown;      // a picked shape shows its own seams instead (real-scapes.js)
   if (state.selected) selectionBox.box.copy(worldBox(state.selected));
   updateHandles();
-  app.frameHooks.forEach((hook) => hook(dt));
+  if (!app.holdStill) app.frameHooks.forEach((hook) => hook(dt));      // a ray-traced picture needs everyone to stand still
   if (app.renderFrame) app.renderFrame(); else renderer.render(scene, camera);
 });
 window.techSparxReady = true;

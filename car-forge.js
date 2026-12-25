@@ -54,13 +54,21 @@ export const CARS = {
     roof: [[0.4, 1.55], [0.45, 1.88], [0.6, 1.9], [0.7, 1.84], [0.78, 1.5], [0.85, 1.2], [1, 0.9]] },
 };
 
-export function forgeCar(id, kit) {
+// Parts anyone can swap in the Panel Workshop (workshop-lab.js). Missing values mean the car as designed.
+export const CAR_PARTS = {
+  bumper: { stock: 'As designed', sport: 'Sport splitter', wide: 'Wide race lip', guard: 'Bull guard' },
+  hood: { stock: 'As designed', vented: 'Twin vents', scoop: 'Air scoop', stripes: 'Racing stripes' },
+  roof: { stock: 'As designed', panorama: 'Glass roof', dark: 'Dark roof', rack: 'Roof rack' },
+  spoiler: { stock: 'As designed', none: 'None', lip: 'Lip', wing: 'Wing', tall: 'Tall race wing' },
+  rims: { stock: 'As designed', five: 'Five spoke', mesh: 'Fine mesh', disc: 'Closed disc', star: 'Star' },
+};
+export function forgeCar(id, kit, tune = {}) {
   const s = CARS[id], { M, group, part, rb, cyl } = kit;
   const { L, W, wr } = s, belt = curve(s.belt), roof = curve(s.roof);
   const [t0, t1] = s.range ?? [0, 1];
   const X = (t) => (t - 0.5) * L;
   const wheelX = s.wheels.map(X), ra = wr + 0.07, crown = s.crown;
-  const paint = M('paint', s.hex), glass = M('glass', 0x1a2330), dark = M('plastic', 0x0c0d0f), chrome = M('chrome', 0xe0e4ea), metal = M('metal', 0x2a2d33);
+  const paint = M('paint', tune.paint ? new THREE.Color(tune.paint).getHex() : s.hex), glass = M('glass', 0x1a2330), dark = M('plastic', 0x0c0d0f), chrome = M('chrome', 0xe0e4ea), metal = M('metal', 0x2a2d33);
   const kids = [];
   const halfW = (t) => (W / 2) * Math.sqrt(sstep(0, 0.06, t)) * Math.sqrt(sstep(0, 0.1, 1 - t));
   const bottom = (t) => {                                       // the lower edge lifts into a circular arch round each wheel
@@ -108,7 +116,7 @@ export function forgeCar(id, kit) {
   for (let i = 0; i <= 240; i++) { const t = lerp(t0, t1, i / 240); if (hh(t) > 0.02 && t >= ga && t <= gb) cab.push(t); }
   if (cab.length > 3) {
     const peak = Math.max(...cab.map(hh)), flat = cab.filter((t) => hh(t) >= peak - 0.05);
-    if (s.glass === undefined && flat.length > 3) skin(flat[0], flat.at(-1), roofPanel, 8, paint);
+    if (s.glass === undefined && flat.length > 3) skin(flat[0], flat.at(-1), roofPanel, 8, tune.roof === 'panorama' ? glass : tune.roof === 'dark' ? dark : paint);
     for (const side of [-1, 1]) {
       tube(cab.filter((_, i) => i % 6 === 0).map((t) => new THREE.Vector3(X(t), belt(t) + hh(t) + 0.006, side * halfW(t) * s.tumble * 0.99)), 0.022, paint, 60);   // roof rail with the A and C pillars
       tube(cab.filter((_, i) => i % 6 === 0).map((t) => new THREE.Vector3(X(t), belt(t) + 0.006, side * halfW(t) * 0.875)), 0.011, chrome, 60);                      // window trim along the shoulder
@@ -153,13 +161,17 @@ export function forgeCar(id, kit) {
     g.push(part(new THREE.LatheGeometry(prof, 40), M('rubber', 0x1b1c1f), 0, 0, 0, PI / 2, 0, 0));
     g.push(part(new THREE.TorusGeometry(rr * 0.97, 0.016, 8, 40), M('chrome', 0xdde1e8), 0, 0, tw * 0.44));
     g.push(part(cyl(rr * 0.96, rr * 0.96, 0.03, 32), dark, 0, 0, tw * 0.3, PI / 2, 0, 0));
-    const spokes = s.kind === 'super' ? 5 : 10;
-    for (let i = 0; i < spokes; i++) { const a = (i / spokes) * PI * 2 + 0.2; g.push(part(rb(rr * 0.82, spokes === 5 ? 0.075 : 0.036, 0.024, 0.008), M('chrome', 0xdde1e8), Math.cos(a) * rr * 0.46, Math.sin(a) * rr * 0.46, tw * 0.4, 0, 0, a)); }
+    const rims = tune.rims ?? 'stock', spokes = { five: 5, mesh: 20, disc: 0, star: 6 }[rims] ?? (s.kind === 'super' ? 5 : 10);
+    if (rims === 'disc') g.push(part(cyl(rr * 0.9, rr * 0.93, 0.03, 40), M('chrome', 0xdde1e8), 0, 0, tw * 0.4, PI / 2, 0, 0));
+    if (rims === 'star') for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2 + 0.2; for (const d of [-0.16, 0.16]) g.push(part(rb(rr * 0.8, 0.026, 0.024, 0.008), M('chrome', 0xdde1e8), Math.cos(a + d * 0.7) * rr * 0.47, Math.sin(a + d * 0.7) * rr * 0.47, tw * 0.41, 0, 0, a - d)); }
+    else for (let i = 0; i < spokes; i++) { const a = (i / spokes) * PI * 2 + 0.2; g.push(part(rb(rr * 0.82, spokes === 5 ? 0.075 : 0.036, 0.024, 0.008), M('chrome', 0xdde1e8), Math.cos(a) * rr * 0.46, Math.sin(a) * rr * 0.46, tw * 0.4, 0, 0, a)); }
     g.push(part(cyl(rr * 0.17, rr * 0.17, 0.05, 20), M('chrome', 0xdde1e8), 0, 0, tw * 0.42, PI / 2, 0, 0));
     g.push(part(cyl(rr * 0.78, rr * 0.78, 0.025, 36), M('metal', 0x8f949c), 0, 0, tw * 0.1, PI / 2, 0, 0), part(rb(rr * 0.34, rr * 0.4, 0.07, 0.02), M('paint', 0xc8283a), rr * 0.5, rr * 0.2, tw * 0.1));
     const w = group(g);
     w.position.set(x, r, z);
     if (side < 0) w.rotation.y = PI;
+    w.rotation.order = 'YXZ'; w.rotation.x = (tune.camber ?? 0) * PI / 180;        // the top leans in, like a race car
+    w.userData.wheel = true;
     return w;
   }
 
@@ -175,10 +187,13 @@ export function forgeCar(id, kit) {
   const nz = belt(0.985), grilleY = (s.sill + nz) / 2 - 0.03;
   kids.push(part(rb(0.05, nz - s.sill - 0.17, W * 0.34, 0.02), dark, X(0.985), grilleY, 0), part(rb(0.1, 0.05, W * 0.7, 0.02), dark, X(0.99), s.sill + 0.03, 0));
   for (let i = 0; i < 4; i++) kids.push(part(rb(0.03, 0.012, W * 0.3, 0.004), chrome, X(0.99), grilleY - 0.06 + i * 0.05, 0));
-  if (s.kind === 'coupe') kids.push(part(rb(0.4, 0.04, W * 0.88, 0.015), paint, -L / 2 + 0.2, s.belt[1][1] + 0.1, 0), part(rb(0.8, 0.02, 0.5, 0.01), dark, X(0.8), belt(0.8) + crown + 0.004, 0));                          // ducktail and bonnet vent
+  const spoiler = tune.spoiler ?? 'stock';
+  if (s.kind === 'coupe' && spoiler === 'stock') kids.push(part(rb(0.4, 0.04, W * 0.88, 0.015), paint, -L / 2 + 0.2, s.belt[1][1] + 0.1, 0));
+  if (s.kind === 'coupe') kids.push(part(rb(0.8, 0.02, 0.5, 0.01), dark, X(0.8), belt(0.8) + crown + 0.004, 0));                          // ducktail and bonnet vent
   if (s.kind === 'super') {
-    for (const side of [-1, 1]) kids.push(part(rb(0.8, 0.22, 0.12, 0.04), dark, X(0.3), 0.55, side * (W / 2 - 0.02)), part(rb(0.04, 0.3, 0.014, 0.004), dark, -L / 2 + 0.2, 1.12, side * W * 0.42), part(rb(0.04, 0.3, 0.014, 0.004), paint, -L / 2 + 0.2, 1.12, side * W * 0.46));       // side intakes and wing end plates
-    kids.push(part(rb(0.46, 0.035, W * 0.92, 0.012), paint, -L / 2 + 0.18, 1.2, 0), part(rb(0.1, 0.3, 0.08, 0.02), dark, -L / 2 + 0.2, 1.0, 0), part(rb(0.5, 0.05, W * 0.6, 0.02), dark, -L / 2 + 0.2, s.sill + 0.04, 0));
+    for (const side of [-1, 1]) kids.push(part(rb(0.8, 0.22, 0.12, 0.04), dark, X(0.3), 0.55, side * (W / 2 - 0.02)), ...(spoiler === 'stock' ? [part(rb(0.04, 0.3, 0.014, 0.004), dark, -L / 2 + 0.2, 1.12, side * W * 0.42), part(rb(0.04, 0.3, 0.014, 0.004), paint, -L / 2 + 0.2, 1.12, side * W * 0.46)] : []));       // side intakes and wing end plates
+    if (spoiler === 'stock') kids.push(part(rb(0.46, 0.035, W * 0.92, 0.012), paint, -L / 2 + 0.18, 1.2, 0), part(rb(0.1, 0.3, 0.08, 0.02), dark, -L / 2 + 0.2, 1.0, 0));
+    kids.push(part(rb(0.5, 0.05, W * 0.6, 0.02), dark, -L / 2 + 0.2, s.sill + 0.04, 0));
   }
   if (s.kind === 'suv') for (const side of [-1, 1]) { tube([new THREE.Vector3(X(0.1), belt(0.1) + hh(0.1) + 0.04, side * halfW(0.1) * 0.85), new THREE.Vector3(X(0.62), belt(0.62) + hh(0.62) + 0.04, side * halfW(0.62) * 0.85)], 0.016, chrome, 8); kids.push(part(rb(2.4, 0.06, 0.12, 0.02), dark, 0, s.sill + 0.06, side * (W / 2 + 0.02))); }
   if (s.kind === 'van') kids.push(part(rb(0.4, 0.1, 0.5, 0.03), dark, -0.5, 2.18, 0), part(rb(0.04, 0.9, W * 0.7, 0.01), dark, -L / 2 - 0.005, 1.1, 0));
@@ -192,5 +207,49 @@ export function forgeCar(id, kit) {
     kids.push(part(rb(bx1 - bx0, 0.05, W - 0.1, 0.01), dark, (bx0 + bx1) / 2, s.sill + 0.6, 0), part(rb(0.06, top - s.sill - 0.4, W - 0.1, 0.02), paint, bx0 + 0.03, (top + s.sill + 0.4) / 2, 0),
       part(rb(0.05, 0.7, W - 0.12, 0.02), paint, bx1 - 0.02, 1.2, 0), part(rb(0.04, 0.7, W * 0.7, 0.01), glass, bx1 + 0.01, 1.55, 0));
   }
-  return group(kids);
+
+  /* ---- swapped parts from the Panel Workshop ---- */
+  const deck = Math.max(t0, 0.06), deckY = Math.max(belt(deck), hh(deck) > 0.3 ? belt(deck) + hh(deck) : 0) + crown, tailX = X(t0);
+  if (spoiler === 'lip') kids.push(part(rb(0.16, 0.035, W * 0.8, 0.014), paint, tailX + 0.14, deckY + 0.03, 0, 0, 0, -0.18));
+  if (spoiler === 'wing' || spoiler === 'tall') {
+    const up = spoiler === 'tall' ? 0.42 : 0.22, deep = spoiler === 'tall' ? 0.42 : 0.3;
+    kids.push(part(rb(deep, 0.035, W * 0.94, 0.014), paint, tailX + 0.2, deckY + up, 0, 0, 0, -0.1));
+    if (spoiler === 'tall') kids.push(part(rb(deep * 0.5, 0.026, W * 0.94, 0.01), dark, tailX + 0.08, deckY + up + 0.08, 0, 0, 0, -0.35));
+    for (const sd of [-1, 1]) kids.push(part(rb(0.09, up + 0.05, 0.03, 0.01), dark, tailX + 0.22, deckY + up / 2 - 0.02, sd * W * 0.26), part(rb(deep + 0.06, 0.16, 0.018, 0.006), paint, tailX + 0.2, deckY + up, sd * W * 0.47));
+  }
+  const bumper = tune.bumper ?? 'stock', frontX = X(0.985), hoodT = (s.hood ?? 0.76) + 0.07;
+  if (bumper === 'sport' || bumper === 'wide') {
+    const w = bumper === 'wide' ? 1.04 : 0.92;
+    kids.push(part(rb(0.34, 0.03, W * w, 0.012), dark, frontX - 0.02, s.sill - 0.005, 0));
+    for (const sd of [-1, 1]) kids.push(part(rb(0.26, 0.12, 0.02, 0.006), dark, frontX - 0.05, s.sill + 0.06, sd * W * w * 0.49), part(rb(0.06, 0.13, W * 0.16, 0.02), dark, X(0.965), s.sill + 0.2, sd * W * 0.32));
+    if (bumper === 'wide') for (const sd of [-1, 1]) kids.push(part(rb(0.2, 0.02, 0.16, 0.006), paint, X(0.95), s.sill + 0.28, sd * W * 0.5, 0, 0, 0.3));
+  }
+  if (bumper === 'guard') {
+    for (const y of [s.sill + 0.12, s.sill + 0.38, s.sill + 0.58]) tube([-1, -0.6, 0, 0.6, 1].map((k) => new THREE.Vector3(frontX + 0.16 - Math.abs(k) ** 3 * 0.16, y, k * W * 0.4)), 0.028, chrome, 20);
+    for (const sd of [-1, 1]) tube([new THREE.Vector3(frontX + 0.13, s.sill + 0.05, sd * W * 0.2), new THREE.Vector3(frontX + 0.13, s.sill + 0.62, sd * W * 0.2)], 0.028, chrome, 6);
+  }
+  const hoodY = (t) => belt(t) + crown + 0.006;
+  if (tune.hood === 'vented') for (const sd of [-1, 1]) for (let i = 0; i < 4; i++) kids.push(part(rb(0.05, 0.022, W * 0.17, 0.008), dark, X(hoodT) + i * 0.09, hoodY(hoodT + (i * 0.09) / L) + 0.004, sd * W * 0.2, 0, 0, 0.35));
+  if (tune.hood === 'scoop') kids.push(part(rb(0.62, 0.13, 0.52, 0.055, 4), paint, X(hoodT) + 0.05, hoodY(hoodT) + 0.035, 0, 0, 0, -0.05), part(rb(0.03, 0.075, 0.42, 0.01), dark, X(hoodT) + 0.362, hoodY(hoodT + 0.07) + 0.05, 0));
+  if (tune.hood === 'stripes') {                                  // two bands that follow the bonnet, the roof and the tail
+    const white = M('paint', 0xf1f2f5), h = (t) => belt(t) + crown + (hh(t) > 0.02 ? hh(t) + 0.03 : 0.004);
+    for (const [a, b] of [[s.hood ?? 0.76, 0.96], ...(cab.length > 3 && !s.glass ? [[cab.find((t) => hh(t) > Math.max(...cab.map(hh)) - 0.05), cab.filter((t) => hh(t) > Math.max(...cab.map(hh)) - 0.05).at(-1)]] : [])]) for (const sd of [-1, 1]) {
+      const g = new THREE.PlaneGeometry(1, 0.2, 30, 1), p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) { const t = lerp(a, b, p.getX(i) + 0.5); p.setXYZ(i, X(t), h(t) + 0.004, sd * 0.17 + p.getY(i) * -1); }
+      g.computeVertexNormals(); kids.push(part(g, white));
+    }
+  }
+  if (tune.roof === 'rack' && cab.length > 3) {
+    const top = Math.max(...cab.map((t) => belt(t) + hh(t))), at = cab.filter((t) => hh(t) > Math.max(...cab.map(hh)) - 0.06), a = X(at[0]), b = X(at.at(-1));
+    for (const sd of [-1, 1]) kids.push(part(rb(b - a, 0.03, 0.04, 0.012), dark, (a + b) / 2, top + 0.1, sd * W * 0.3));
+    for (let i = 0; i <= 4; i++) kids.push(part(rb(0.035, 0.022, W * 0.62, 0.008), dark, lerp(a, b, i / 4), top + 0.115, 0));
+    for (const sd of [-1, 1]) for (const x of [a + 0.08, b - 0.08]) kids.push(part(cyl(0.014, 0.014, 0.1, 10), dark, x, top + 0.05, sd * W * 0.3));
+  }
+  // ride height: the wheels stay on the road, everything else goes up or down
+  const lift = (tune.ride ?? 0) / 100;
+  if (lift) for (const k of kids) if (!k.userData.wheel) k.position.y += lift;
+  const all = group(kids);
+  // where the headlights are, for their glow
+  all.userData.lamps = [-1, 1].map((side) => { const p = onBody(nose, 0.68, side); return [p.x, p.y + lift, p.z * 0.98]; });
+  return all;
 }
