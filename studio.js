@@ -2,8 +2,10 @@
 // (ambient occlusion), a gentle glow on bright highlights (bloom), and crisp
 // shadows that follow the model.
 //
-// It watches the frame rate and steps the effects down on slower computers, so
-// building always stays smooth. Settings → Graphics can pin it to Studio or Fast.
+// The view is always drawn at the screen's own resolution. On slower computers it steps down
+// the effects, how often shadows are redrawn and how far away detail goes, never the sharpness:
+// drawing fewer pixels only blurred the picture and saved next to nothing.
+// Settings → Graphics can pin it to Studio or Fast.
 
 import * as THREE from 'three';
 import { buildDetail } from './detail.js';
@@ -88,8 +90,8 @@ export function initStudio(app) {
           }`, { uniforms: new Map([['uVig', new THREE.Uniform(0)], ['uGrain', new THREE.Uniform(0)], ['uTick', new THREE.Uniform(0)]]) });
       }
     }
-    const make = (glow, smooth) => {
-      const film = new Film(), effects = smooth ? [new P.FXAAEffect()] : [];
+    const make = (glow) => {
+      const film = new Film(), effects = [];
       const light = glow && new P.BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.6, luminanceSmoothing: 0.2, intensity: 0.3, radius: 0.6, levels: 5 });
       if (light) effects.push(light);
       const inner = new P.EffectPass(camera, ...effects, new P.ToneMappingEffect({ mode: P.ToneMappingMode.ACES_FILMIC }), film);
@@ -101,7 +103,7 @@ export function initStudio(app) {
         dispose() { inner.dispose(); },
       };
     };
-    finish = [make(false, false), make(true, false), make(false, true), make(true, true)];
+    finish = [make(false), make(true)];
     finish.forEach((p) => composer.addPass(p));
     resize();
   }).catch((error) => { finish = null; console.warn('studio.js: keeps the separate finishing passes', error); });
@@ -109,9 +111,9 @@ export function initStudio(app) {
   // Draws one frame, through the merged pass when it can.
   function drawFrame(picture) {
     const lens = composer.passes.find((p) => p.uniforms?.uVig);
-    const merged = finish && !picture && app.peak?.on ? finish[(bloom.enabled ? 1 : 0) + (crisp ? 0 : 2)] : null;
+    const merged = finish && !picture && app.peak?.on ? finish[bloom.enabled ? 1 : 0] : null;
     if (!merged) { composer.render(); return; }
-    if (composer.passes.at(-1) !== finish[3]) for (const p of finish) { composer.passes.splice(composer.passes.indexOf(p), 1); composer.passes.push(p); }   // always last
+    if (composer.passes.at(-1) !== finish[1]) for (const p of finish) { composer.passes.splice(composer.passes.indexOf(p), 1); composer.passes.push(p); }   // always last
     const was = [bloom.enabled, output.enabled, lens?.enabled], film = merged.film.uniforms;
     if (merged.light) { merged.light.intensity = bloom.strength * 2.1; merged.light.luminanceMaterial.threshold = bloom.threshold; merged.light.mipmapBlurPass.radius = 0.45 + bloom.radius * 0.6; }
     film.get('uVig').value = lens?.enabled ? lens.uniforms.uVig.value : 0;
@@ -129,10 +131,9 @@ export function initStudio(app) {
 
   /* ---------------------------------------------------------- sizes */
 
-  let scale = 1;                         // how sharp the 3D picture is drawn; Automatic lowers it a little to stay smooth
   function resize() {
     const size = renderer.getSize(new THREE.Vector2());
-    composer.setPixelRatio(renderer.getPixelRatio() * scale);
+    composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(size.x, size.y);
     bloom.resolution.set(size.x / 2, size.y / 2);
   }
@@ -142,51 +143,60 @@ export function initStudio(app) {
   /* -------------------------------------------------------- quality */
 
   let mode = localStorage.getItem(KEY) || 'auto';
-  let level = mode === 'fast' ? 0 : 3;    // 3 all effects, 2 no AO, 1 no bloom, 0 plain
-  // Edges are smoothed by drawing four samples a pixel, or, to save time, inside the merged finishing pass.
-  let crisp = true;
-  function setCrisp(on) {
-    if (crisp === on || (!on && !(finish && app.peak?.on))) return false;
-    crisp = on;
-    for (const t of [composer.renderTarget1, composer.renderTarget2]) { t.samples = on ? 4 : 0; t.dispose(); }
-    return true;
-  }
-  let sharp = 1, goodFor = 0, tried = 0;  // Automatic: how sharp, how long it has been smooth, when sharper was last tried
+  // Steps from the full look to the lightest. level: 3 all effects, 2 no AO or reflections, 1 no bloom, 0 plain.
+  // samples: edge smoothing. shadow: frames between shadow redraws on an open map, map: how finely they are drawn. detail: how far away its fine versions go.
+  const STEPS = [
+    { level: 3, samples: 4, shadow: 2, map: 2048, detail: 1 },
+    { level: 3, samples: 2, shadow: 3, map: 2048, detail: 0.8 },
+    { level: 2, samples: 2, shadow: 4, map: 2048, detail: 0.6 },
+    { level: 1, samples: 2, shadow: 5, map: 1024, detail: 0.45 },
+    { level: 0, samples: 2, shadow: 6, map: 1024, detail: 0.3 },
+  ];
+  const LIGHTEST = STEPS.length - 1;
+  let step = mode === 'fast' ? LIGHTEST : 0, level = STEPS[step].level;
+  let goodFor = 0, tried = 0, onMap = null;      // Automatic: how long it has been smooth, when a richer step may be tried again, and the map it was judged on
+  let shadowBeat = 0;
+  // The lightest step draws straight to the screen, and the first change to it makes the browser prepare every material
+  // again (seconds, on a city). So the step an open map settled on is remembered for a day and the next one starts there.
+  const MAP_KEY = 'techsparxMapStep', DAY = 864e5;
+  const mapStep = () => { const [at, when] = (localStorage.getItem(MAP_KEY) || '').split('@').map(Number); return Date.now() - when < DAY && at > 0 ? Math.min(LIGHTEST, at) : 0; };
   function apply() {
+    const now = STEPS[step];
+    level = now.level;
     ao.enabled = level >= 3;
     bloom.enabled = level >= 2 && !app.blueprint?.on;
-    const nextScale = level >= 1 ? sharp : 0.75;
-    if (nextScale !== scale) { scale = nextScale; resize(); }
+    for (const t of [composer.renderTarget1, composer.renderTarget2]) if (t.samples !== now.samples) { t.samples = now.samples; t.dispose(); }
+    const size = app.openMap ? now.map : 2048;
+    if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; shadowBeat = 0; }
   }
   apply();
 
-  // Average frame time. Too slow for 60 pictures a second: draw the 3D view a little less sharp, in small steps. Only
-  // when that is not enough is the most expensive effect taken away. After ten smooth seconds it tries sharper again,
-  // and waits a minute before the next try if that was too much.
+  // Average frame time. Too slow for 60 pictures a second: go one step lighter (two when it is far off). After ten
+  // smooth seconds it tries a richer step again, and waits a minute before the next try if that was too much.
   let frames = 0, spent = 0, last = performance.now();
   function watch() {
     const now = performance.now();
     const dt = now - last;
     last = now;
     if (mode !== 'auto' || document.hidden || dt > 250) return;   // a hidden tab or a pause is not slowness
+    if (onMap !== app.openMap) { onMap = app.openMap; frames = spent = goodFor = tried = 0; step = onMap ? mapStep() : 0; apply(); return; }     // a new place is judged afresh
     frames++;
     spent += dt;
     if (frames < 45) return;
     const average = spent / frames;
     frames = spent = 0;
     if (average > 18.5) {
-      if (goodFor < 3 && sharp > 0.65 && tried) tried = now + 60000;
+      if (goodFor < 3 && tried) tried = now + 60000;
       goodFor = 0;
-      if (setCrisp(false)) { /* first: cheaper edges */ } else if (sharp > 0.6) { sharp = Math.max(0.6, sharp - (average > 28 ? 0.2 : 0.1)); apply(); } else if (average > 30 && level > 0) { level--; apply(); }
-    } else if (++goodFor > 13 && sharp < 1 && now > tried) { sharp = Math.min(1, sharp + 0.1); tried = 1; goodFor = 0; apply(); }
+      if (step < LIGHTEST) { step = Math.min(LIGHTEST, step + (average > 28 ? 2 : 1)); apply(); if (onMap) localStorage.setItem(MAP_KEY, `${step}@${Date.now()}`); }
+    } else if (++goodFor > 13 && step > (onMap && step === LIGHTEST ? LIGHTEST : 0) && now > tried) { step--; tried = 1; goodFor = 0; apply(); }
   }
 
   function setMode(next) {
     mode = next;
-    localStorage.setItem(KEY, next);
-    level = next === 'fast' ? 0 : 3;
-    sharp = 1; goodFor = tried = 0;
-    if (next === 'high') setCrisp(true);
+    localStorage.setItem(KEY, next); localStorage.removeItem(MAP_KEY);
+    step = next === 'fast' ? LIGHTEST : 0;
+    goodFor = tried = 0;
     frames = spent = 0;
     apply();
   }
@@ -199,12 +209,11 @@ export function initStudio(app) {
   const dir = new THREE.Vector3(7, 13, 6).normalize();
   let fitted = -1, wait = 0, litFrom = null;
   // On an open world map the shadow follows whoever is looking, in whole shadow pixels so edges never crawl.
-  let shadowBeat = 0;
   const eye = new THREE.Vector3(), turnTo = new THREE.Matrix4(), turnBack = new THREE.Matrix4(), ORIGIN = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   function followShadow(from) {
     // drawing a whole city into the shadow is costly: once every few frames is enough, and never again for the later screen passes
     sun.shadow.autoUpdate = false;
-    if (shadowBeat++ % (level > 1 ? 2 : 3)) return;
+    if (shadowBeat++ % STEPS[step].shadow) return;
     sun.shadow.needsUpdate = true;
     const on = app.openMap, close = app.walking || on.driving, r = close ? (on.driving ? 60 : 38) : THREE.MathUtils.clamp(camera.position.distanceTo(app.controls.target) * 0.95, 30, 170), cam = sun.shadow.camera, pixel = (r * 2) / sun.shadow.mapSize.x;
     eye.copy(on.focus);
@@ -345,7 +354,7 @@ export function initStudio(app) {
     dustUniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
     const glow = bloom.enabled;
     if (picture) bloom.enabled = false;
-    if (level === 0 && scale === 1) renderer.render(scene, camera);
+    if (level === 0) renderer.render(scene, camera);
     else drawFrame(picture);
     bloom.enabled = glow;
     if (!picture) watch();
@@ -364,7 +373,7 @@ export function initStudio(app) {
     resize,                              // after changing the renderer's pixel ratio (4K pictures)
     get mode() { return mode; },
     get level() { return level; },
-    get sharp() { return scale; },
+    get detail() { return STEPS[step].detail; },      // open-world.js, open-world-city.js and crowd.js bring their fine versions closer by this much
     get merged() { return !!finish && !!app.peak?.on; },
     set: setMode,
     refresh: apply,          // after Blueprint turns on or off

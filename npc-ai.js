@@ -242,6 +242,7 @@ export function initNpcAI(app) {
   function blockedReason(obj) {
     const p = obj.userData.person;
     if (app.possessed === obj) return 'You are playing as them.';
+    if (app.workshop?.person === obj) return 'In the Workshop.';
     if (obj.userData.hole) return 'A hole shape does not move.';
     if (p.rig && !p.seat) return 'Posed by hand, so they hold still.';
     if ((p.pose ?? 'stand') !== 'stand' && !p.seat) return 'Holding the pose you gave them. Choose Standing to set them free.';

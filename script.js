@@ -329,6 +329,7 @@ function makeMaterial() {
         else if (uSurf == 2 && !(sat < 0.12 && hi < 0.32)) dLayer = 0.0;
       }
       #endif
+      vec3 dWide = fwidth(vMicroPos);
       if (dLayer > -0.5) {
         // tiles per unit: threads, pores and strands are small; wood rings are long
         // Clothes are woven much finer than upholstery.
@@ -338,6 +339,12 @@ function makeMaterial() {
         dX = texture(uDetail, vec3(at.zy, dLayer));
         dY = texture(uDetail, vec3(at.xz, dLayer));
         dZ = texture(uDetail, vec3(at.xy, dLayer));
+        if (dLayer < 0.5) {
+          // threads thinner than a pixel would shimmer and turn into stripes: from further away cloth is smooth
+          float threads = max(dWide.x, max(dWide.y, dWide.z)) * scale * 36.0;          // how many fit in one pixel
+          float seen = 1.0 - smoothstep(0.16, 0.36, threads);
+          dX = mix(vec4(0.5), dX, seen); dY = mix(vec4(0.5), dY, seen); dZ = mix(vec4(0.5), dZ, seen);
+        }
         dTex = dX * microBlend.x + dY * microBlend.y + dZ * microBlend.z;
         float colorDepth = dLayer < 0.5 ? mix(0.45, 0.3, clothes) : dLayer < 1.5 ? 0.16 : dLayer < 2.5 ? 0.85 : dLayer < 3.5 ? 0.6 : 0.22;
         diffuseColor.rgb *= 1.0 + (dTex.a - 0.5) * colorDepth;

@@ -16,23 +16,13 @@
 #movieBars i:nth-child(2) { bottom: 0; transform: translateY(100%); }
 #movieBars.on i { transform: none; }
 #movieBars button { position: absolute; right: 18px; bottom: 14px; pointer-events: auto; z-index: 1; }
-#heroLab, #carLab { margin-top: 14px; }
+#carLab { margin-top: 14px; }
 .lab-chips, .lab-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 7px 0; font-size: 12px; }
-.lab-row input[type="text"] { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: rgba(0, 0, 0, .25); color: var(--text); font: inherit; }
 .chip { padding: 5px 9px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
 .chip:hover { border-color: var(--cyan); }
 .chip.active { border-color: var(--cyan); background: var(--cyan-soft); color: var(--cyan); }
-.pair { display: inline-flex; }
-.pair .chip:first-child { border-radius: 8px 0 0 8px; }
-.pair .chip:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
 .lab-slider { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; }
 .lab-slider input { width: 100%; }
-.tone { width: 20px; height: 20px; padding: 0; border: 1px solid rgba(255, 255, 255, .3); border-radius: 50%; cursor: pointer; }
-.tone.active { outline: 2px solid var(--cyan); outline-offset: 2px; }
-.fx-layer { position: relative; margin: 8px 0; padding: 9px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
-.fx-layer > .chip { position: absolute; top: 6px; right: 6px; }
-.fx-layer select { width: 100%; margin-top: 6px; }
-.fx-layer .check { display: inline-flex; margin-right: 12px; }
 .pack-card { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow-y: auto; }
 .pack-card .export-format { margin-top: 12px; }
 #packCode { display: block; margin: 12px 0; font: 700 28px/1 ui-monospace, monospace; letter-spacing: .08em; color: var(--cyan); }
@@ -50,3 +40,55 @@
 #cinemaSubs[data-theme="neon"] b { color: #ff7ae0; }
 #cinemaSubs[data-theme="clean"] p { background: rgba(255, 255, 255, .92); color: #15181d; text-shadow: none; }
 #cinemaSubs[data-theme="clean"] b { color: #8a5a00; }
+
+/* ---------- the Workshop (workshop-studio.js): a character on a lit pedestal and three controls ---------- */
+#personBox .btn.wide { margin: 8px 0 4px; }
+.in-workshop #topbar, .in-workshop main > aside, .in-workshop #stage > :not(#viewport):not(#workshop):not(#busy) { display: none !important; }
+.in-workshop main { grid-template-columns: 1fr !important; }
+.in-workshop #stage { grid-column: 1 / -1; }
+#workshop { position: absolute; inset: 0; z-index: 30; overflow: hidden; color: #e8eef6; font-size: 14px; user-select: none; -webkit-user-select: none; }
+#workshop[hidden], .ws-tag[hidden] { display: none; }
+.ws-pad { position: absolute; inset: 0; touch-action: none; cursor: move; }
+.ws-pad.over { cursor: grab; }
+.ws-pad.held { cursor: grabbing; }
+.ws-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ws-lines path { fill: none; stroke: rgba(111, 233, 255, .4); stroke-width: 1; }
+.ws-lines path.hot { stroke: #ffdf9c; }
+.ws-tag { position: absolute; top: 0; left: 0; min-width: 68px; padding: 7px 12px; border: 1px solid rgba(111, 233, 255, .45); border-radius: 8px; background: rgba(10, 14, 19, .86); color: #c9f5ff; font: inherit; font-size: 13px; line-height: 1.1; cursor: grab; touch-action: none; }
+.ws-tag.hot, .ws-tag:active { border-color: #ffdf9c; color: #ffe9bd; }
+.ws-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 12px 16px; pointer-events: none; }
+.ws-top > div { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin-right: auto; }
+.ws-top b { font-size: 16px; }
+.ws-top span { white-space: nowrap; }
+#wsName { overflow: hidden; color: #93a1b3; text-overflow: ellipsis; }
+.ws-top button { pointer-events: auto; }
+.ws-swatches { position: absolute; top: 50%; right: 16px; display: grid; gap: 18px; transform: translateY(-50%); }
+.ws-swatches > div { display: grid; grid-template-columns: repeat(2, 30px); gap: 9px; }
+.ws-swatches button { width: 30px; height: 30px; padding: 0; border: 1px solid rgba(255, 255, 255, .28); border-radius: 50%; background: linear-gradient(180deg, var(--a) 0 55%, var(--b) 55%); cursor: pointer; }
+.ws-swatches > div:last-child button { border-radius: 8px; }
+.ws-swatches button:hover { border-color: #fff; }
+.ws-swatches button[aria-pressed="true"] { outline: 2px solid #6fe9ff; outline-offset: 2px; }
+.ws-foot { position: absolute; left: 50%; bottom: 16px; width: min(680px, calc(100% - 32px)); transform: translateX(-50%); }
+.ws-foot p { width: fit-content; max-width: 100%; margin: 0 auto 8px; padding: 4px 12px; box-sizing: border-box; border-radius: 8px; background: rgba(10, 14, 19, .86); color: #b6c2d1; font-size: 13px; line-height: 18px; text-align: center; }
+.ws-foot p:empty { display: none; }
+#wsPrompt { display: flex; gap: 6px; padding: 6px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 12px; background: rgba(10, 14, 19, .92); }
+#wsPrompt:focus-within { border-color: #6fe9ff; }
+#wsText { flex: 1; min-width: 0; padding: 0 10px; border: 0; outline: 0; background: transparent; box-shadow: none; color: #fff; font: inherit; user-select: text; -webkit-user-select: text; }
+#wsText::placeholder { color: #8290a1; }
+@media (max-width: 700px) {
+  .ws-top { padding: 10px; }
+  #wsExport { padding-inline: 10px; font-size: 12px; }
+  .ws-foot { bottom: 10px; width: calc(100% - 20px); }
+}
+/* a phone held upright: swatches in two rows above the prompt */
+@media (max-width: 699.9px) and (min-height: 640.1px) {
+  .ws-swatches { top: auto; right: 10px; bottom: calc(var(--foot, 88px) + 20px); left: 10px; gap: 8px; transform: none; }
+  .ws-swatches > div { display: flex; justify-content: space-between; gap: 4px; }
+  .ws-swatches button { width: 25px; height: 25px; }
+}
+/* a short window or a phone on its side: the same swatches, smaller, in four columns */
+@media (max-height: 640px) {
+  .ws-swatches { top: 62px; right: 12px; gap: 12px; transform: none; }
+  .ws-swatches > div { grid-template-columns: repeat(4, 24px); gap: 6px; }
+  .ws-swatches button { width: 24px; height: 24px; }
+}

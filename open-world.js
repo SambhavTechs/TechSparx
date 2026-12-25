@@ -244,7 +244,7 @@ function boulder(k) {
 
 const MOODS = {
   day: { sun: [0.45, 0.75, 0.5], sunColor: 0xfff1dc, power: 3.3, zenith: '#2f6fc4', horizon: '#c4dcec', cloud: '#ffffff', shade: '#a9b9cb', fill: ['#cfe2ff', '#7c7566', 0.5], fog: '#c6d9e6', exposure: 0.95, env: 0.8, night: 0 },
-  sunset: { sun: [-0.72, 0.2, 0.6], sunColor: 0xffa963, power: 3.6, zenith: '#33508f', horizon: '#ffb070', cloud: '#ffc795', shade: '#8a6f8e', fill: ['#c3b1d6', '#6d5648', 0.5], fog: '#e2ab88', exposure: 1.0, env: 0.8, night: 0.5 },
+  sunset: { sun: [-0.62, 0.42, 0.66], sunColor: 0xffb877, power: 4.6, zenith: '#3f66a8', horizon: '#ffc083', cloud: '#ffd9b0', shade: '#a08a94', fill: ['#d9d3d0', '#8a6d52', 0.55], fog: '#e8c3a0', exposure: 1.1, env: 0.8, night: 0.5 },
   night: { sun: [-0.4, 0.62, 0.55], sunColor: 0x9db7ff, power: 0.7, zenith: '#050a1c', horizon: '#25335c', cloud: '#2c3a60', shade: '#141c36', fill: ['#4a5c94', '#22222c', 0.5], fog: '#18213d', exposure: 1.15, env: 0.75, night: 1 },
 };
 const SEA = -0.9;
@@ -441,13 +441,14 @@ export async function buildMap(app, spec, { time, renderer }) {
     }
   }
   const mm = new THREE.Matrix4(), cc = new THREE.Color();
+  const detail = () => app.graphics?.detail ?? 1;            // on slower computers the fine versions stay closer to you (studio.js)
   function choose() {
-    const e = app.camera.position;
+    const e = app.camera.position, reach = L.reach * detail();
     for (const g of closest) {
       const found = [];
       for (const { near, list } of g.lists) {
-        if (!near.visible || Math.hypot(near.boundingSphere.center.x - e.x, near.boundingSphere.center.z - e.z) - near.boundingSphere.radius > L.reach) continue;
-        list.forEach((s, i) => { const d = Math.hypot(s[0] - e.x, s[2] - e.z, (s[1] - e.y) * 0.5) - (g.held.some((h) => h.near === near && h.i === i) ? 1.5 : 0); if (d < L.reach) found.push({ d, near, i, s }); });
+        if (!near.visible || Math.hypot(near.boundingSphere.center.x - e.x, near.boundingSphere.center.z - e.z) - near.boundingSphere.radius > reach) continue;
+        list.forEach((s, i) => { const d = Math.hypot(s[0] - e.x, s[2] - e.z, (s[1] - e.y) * 0.5) - (g.held.some((h) => h.near === near && h.i === i) ? 1.5 : 0); if (d < reach) found.push({ d, near, i, s }); });
       }
       found.sort((a, b) => a.d - b.d); found.length = Math.min(found.length, L.close);
       if (found.length === g.held.length && found.every((x) => g.held.some((h) => h.near === x.near && h.i === x.i))) continue;
@@ -589,7 +590,8 @@ export async function buildMap(app, spec, { time, renderer }) {
   function update(dt) {
     kit.focus.copy(app.walking || api.driving ? c.position : app.controls.target);
     dome.position.copy(c.position);
-    if (tick++ % 12 === 0) for (const l of lods) { const d = Math.hypot(l.x - c.position.x, l.z - c.position.z) - l.r; if (l.only) { l.near.visible = d < l.only; continue; } l.near.visible = d < l.reach; if (l.far) l.far.visible = !l.near.visible && d < (l.limit ?? Infinity); }
+    const k = detail();
+    if (tick++ % 12 === 0) for (const l of lods) { const d = Math.hypot(l.x - c.position.x, l.z - c.position.z) - l.r; if (l.only) { l.near.visible = d < l.only * k; continue; } l.near.visible = d < l.reach * k; if (l.far) l.far.visible = !l.near.visible && d < (l.limit ?? Infinity); }
     if (tick % 12 === 1) choose();
     for (const u of updates) u(dt);
     if (kit.mirrors.length && tick === 4) mirror();

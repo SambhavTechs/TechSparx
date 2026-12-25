@@ -1,11 +1,10 @@
 // Camera and atmosphere, kept calm:
-//   Lens          real wide-aperture depth of field. The f-stop (f/1.8 to f/8, default f/2.2)
-//                 sets the blur, and the focus glides onto the picked shape, or onto
+//   Lens          wide-aperture depth of field, off until asked for (Look panel, or an f-stop command).
+//                 The f-stop (f/1.8 to f/8, default f/2.2) sets the blur, and the focus glides onto the picked shape, or onto
 //                 whatever the pointer rests on. (The blur pass itself lives in graphics-ultra.js.)
 //   Atmosphere    a sun-tinted haze that thickens with distance, a low ground mist that
 //                 fades with height, and a few faint light shafts along the sun's direction
-//   Finish        a gentle lens vignette, a hint of colour fringing at the edges and 1.5%
-//                 sensor grain, drawn after tone mapping
+//   Finish        a gentle lens vignette, drawn after tone mapping
 //   Snap Grid     bottom right: Free, 0.1, 0.5, 1, 5 (floor squares) for moving things
 //   Studio grid   F3: baseplate size and an infinite studio grid from 0.05 mm to 100 m
 // Everything steps down by itself: Automatic keeps the lens finish and haze, Fast mode (no
@@ -162,8 +161,7 @@ export function initLens(app) {
     const size = renderer.getSize(new THREE.Vector2());
     LensShader.uniforms.uRes.value.set(size.x, size.y);
     lens.enabled = prefs.finish && !flat() && level() >= 1 && !!graphics?.composer;
-    LensShader.uniforms.uGrain.value = level() >= 2 ? 0.015 : 0.008;
-    LensShader.uniforms.uFringe.value = level() >= 2 ? 0.0014 : 0;
+    LensShader.uniforms.uGrain.value = LensShader.uniforms.uFringe.value = 0;        // no grain and no colour fringing: both soften the picture
   });
   // saved pictures are plain: no vignette, no grain over a see-through background
   const baseRender = app.renderFrame;

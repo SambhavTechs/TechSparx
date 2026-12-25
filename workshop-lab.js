@@ -1,18 +1,17 @@
-// The Hero Lab: faces, bodies, moves, attacks, things to hold, and cars.
+// What characters can do and hold, and cars. The Workshop screen itself is in workshop-studio.js.
 //
-//   Archetypes     one click makes a whole character: body, face, clothes, attacks.
-//   Face and body  sliders for brow, eyes, nose, cheeks, jaw, chin, lips, head and ears, muscle, and finer skin (up to 50k triangles).
+//   Archetypes     whole characters the Workshop's prompt builds on: body, face, clothes, attacks.
 //   Snap dots      drag a sword, shield, hat or cape near someone and green dots light up. Let go on one and it stays there.
-//   Moves          ready-made combat moves, and a recorder: drag the joints, press + Keyframe, play it back at any speed.
+//   Moves          ready-made combat moves. Moves recorded in older projects still play and export.
 //   Attacks        up to five effect layers each, on the keys 1, 2, 3 and the mouse button while you play (P).
 //   Cars           swap bumper, hood, roof, spoiler and rims; ride height, camber, headlight glow and paint.
 //
 // Everything is kept inside the shape's own saved data, so Undo, saving and sharing work without extra code.
 
 import * as THREE from 'three';
-import { BODY, HAIR, OUTFITS, LEGS, rigOf } from './people.js';
 import { CARS, CAR_PARTS } from './car-forge.js';
 import { initGamePack } from './game-pack.js';
+import { initWorkshopStudio } from './workshop-studio.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Y = V3(0, 1, 0);
@@ -58,8 +57,6 @@ export const LOOPS = {
 
 /* ============================================================== attacks */
 
-export const SHAPES = { slash: 'Slash Ribbon', burst: 'Particle Burst', vortex: 'Spiral Vortex', beam: 'Energy Beam', ring: 'Shockwave Ring' };
-export const MOTIONS = { shoot: 'Shoot Forward', expand: 'Expand', orbit: 'Orbit', rise: 'Rise', spiral: 'Spiral' };
 const layer = (shape, motion, core, edge, more = {}) => ({ shape, motion, speed: 1, noise: 0.4, core, edge, glow: 1.6, ...more });
 export const EFFECTS = {
   ember: { name: 'Ember Slash', move: 'slash', layers: [layer('slash', 'expand', '#fff2c0', '#ff5a1c', { noise: 0.6 }), layer('burst', 'shoot', '#ffd27a', '#ff3a10', { speed: 1.2 })] },
@@ -112,9 +109,7 @@ const ARCHETYPES = {
   vip: { name: 'Estate VIP', person: { build: 'tall', muscle: 0.5, outfit: 'suit', legs: 'jeans', shirt: '#eef0f2', pants: '#1c2231', outer: '#1d2433', hair: 'short', hairColor: '#4a2f20', skin: '#5f3424' }, up: 'presidential', face: [0.55, 0.45, 0.5, 0.65, 0.5, 0.5, 0.7, 0.75, 0.5, 0.6, 0.55, 0.5, 0.45], attacks: ['frost', 'storm', 'tide'] },
   athlete: { name: 'Athlete', person: { build: 'athletic', muscle: 0.85, outfit: 'tee', legs: 'shorts', shirt: '#e9edf2', pants: '#c9302c', hair: 'ponytail', hairColor: '#2f2320', skin: '#b98a5a' }, up: 'local', face: [0.55, 0.45, 0.5, 0.6, 0.5, 0.6, 0.5, 0.65, 0.5, 0.55, 0.55, 0.5, 0.5], attacks: ['ember', 'frost', 'storm'] },
 };
-const FACE = [[4, 'Brow Ridge'], [5, 'Eye Tilt'], [6, 'Nose Bridge'], [1, 'Nose Width'], [7, 'Cheekbones'], [0, 'Jawline'], [9, 'Chin'], [10, 'Lip Fullness'], [11, 'Cranium'], [12, 'Ears']];
 const TONES = ['#2f1a13', '#3b2219', '#5f3424', '#7a4a2e', '#8a5533', '#a8743f', '#b98a5a', '#cf9f74', '#e0b28a', '#f0c8aa', '#f6d8c2'];
-const fullFace = (f = []) => Array.from({ length: 13 }, (_, i) => f[i] ?? 0.5);
 
 export function initWorkshopLab(app) {
   const { $, state, world, scene, camera, renderer } = app;
@@ -128,14 +123,14 @@ export function initWorkshopLab(app) {
   function act(o, keys, { speed = 1, loop = false, from = 0 } = {}) { acts.set(o, { keys, speed, loop, t: from, rig: keys[0][1], start: performance.now() }); }
   const moveOf = (o, id) => (id?.startsWith?.('own:') ? o.userData.person.moves?.[+id.slice(4)]?.keys : MOVES[id]?.keys) ?? MOVES.jab.keys;
   app.actions = {
-    act, stop: (o) => { acts.delete(o); app.sit.drives.delete(o); },
+    act, busy: (o) => acts.has(o), stop: (o) => { acts.delete(o); app.sit.drives.delete(o); },
     drive(o, moving) { const a = acts.get(o); return a ? { rig: a.rig, key: `act${a.t.toFixed(3)}`, full: !moving, upper: moving, hop: a.rig.hop ?? 0 } : null; },
   };
   app.frameHooks.unshift((dt) => {
     for (const [o, a] of acts) {
       const end = a.keys.at(-1)[0];
       a.t += Math.min(dt, 0.05) * a.speed;
-      if (a.t > end) { if (a.loop) a.t %= Math.max(end, 0.05); else { acts.delete(o); if (o !== app.possessed) app.sit.drives.delete(o); if (rec.preview === o) stopPreview(); continue; } }
+      if (a.t > end) { if (a.loop) a.t %= Math.max(end, 0.05); else { acts.delete(o); if (o !== app.possessed) app.sit.drives.delete(o); continue; } }
       if (o.parent !== world) { acts.delete(o); continue; }
       a.rig = poseAt(a.keys, a.t);
       if (o !== app.possessed) app.sit.drives.set(o, app.actions.drive(o, false));
@@ -308,9 +303,9 @@ export function initWorkshopLab(app) {
     out.computeBoundingBox(); const c = out.boundingBox.getCenter(V3()); return out.translate(-c.x, -c.y, -c.z);
   }
   const GEAR = { sword: ['Sword', 'hand', { preset: '', metalness: 0.9, roughness: 0.22, clearcoat: 0.4 }], shield: ['Shield', 'left', { preset: '', metalness: 0.6, roughness: 0.3, clearcoat: 0.6 }], cape: ['Cape', 'back', null], crown: ['Crown', 'head', { preset: '', metalness: 1, roughness: 0.18, clearcoat: 0.5 }] };
-  function give(kind, to = state.selected) {
+  function give(kind, to = state.selected, quiet = false) {
     const [name, place, look] = GEAR[kind];
-    app.pushUndo();
+    if (!quiet) app.pushUndo();
     if (isPerson(to)) for (const x of world.children.filter((x) => x.userData.socket?.to === to.userData.id && x.userData.socket.at === place)) app.removeObject(x);
     const o = app.addObject(gear(kind), name, { free: true, ...(look ? { pbr: { transmission: 0, emission: 0, wear: 0, wet: 0, ...look } } : {}), ...(kind === 'cape' ? { flow: 1 } : {}) });
     if (isPerson(to)) attach(o, to, place); else { o.position.set(0, app.currentSize(o).y / 2 + 0.02, 0); o.updateMatrixWorld(true); }
@@ -365,56 +360,10 @@ export function initWorkshopLab(app) {
     for (const [o, a] of app.sit.actors) if (o.userData.person?.breeze) { const t = wind.uWind.value + a.phase; a.hairPivot.rotation.x += 0.12 + 0.07 * Math.sin(t * 2.6); a.hairPivot.rotation.z += 0.08 * Math.sin(t * 1.9 + 1); }
   });
 
-  /* =========================================================== recorder */
-
-  const rec = { keys: [], gap: 0.3, speed: 1, preview: null, who: null };
-  const plain = (r) => JSON.parse(JSON.stringify(r));
-  function addKey() {
-    const o = state.selected;
-    if (!isPerson(o)) return;
-    if (rec.who !== o) { rec.who = o; rec.keys = []; }
-    stopPreview();
-    rec.keys.push([rec.keys.length ? +(rec.keys.at(-1)[0] + rec.gap).toFixed(3) : 0, plain(rigOf(o.userData.person))]);
-    drawKeys();
-    app.toast(rec.keys.length === 1 ? 'First pose kept. Drag the joints, then add the next one.' : `Pose ${rec.keys.length} kept`);
-  }
-  function stopPreview() { if (rec.preview) { const o = rec.preview; rec.preview = null; acts.delete(o); app.sit.drives.delete(o); $('#recPlay').textContent = 'Preview'; } }
-  function preview(keys, speed, loop) {
-    const o = state.selected;
-    if (!isPerson(o)) return;
-    if (rec.preview) { stopPreview(); return; }
-    if (app.sit.posing(o)) $('#jointsBtn').click();
-    rec.preview = o; act(o, keys, { speed, loop }); $('#recPlay').textContent = 'Stop';
-  }
-  function keepMove() {
-    const o = state.selected;
-    if (!isPerson(o) || rec.keys.length < 2) { app.toast('Add at least two poses first.'); return; }
-    const p = o.userData.person, moves = [...(p.moves ?? []), { name: ($('#recName').value.trim() || `My Move ${(p.moves?.length ?? 0) + 1}`).slice(0, 40), speed: rec.speed, keys: plain(rec.keys) }].slice(-12);
-    app.pushUndo(); stopPreview();
-    o.userData.person = { ...p, moves }; rec.keys = []; $('#recName').value = ''; app.revision++; refresh();
-    app.toast(`Saved. Put it on an attack below, or export it with the character.`);
-  }
-
   /* ============================================================= panels */
 
   const range = (id, label, value = 0.5, min = 0, max = 1, step = 0.01) => `<label class="lab-slider"><span>${label}</span><input type="range" data-lab="${id}" min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
   const options = (list) => Object.entries(list).map(([k, l]) => `<option value="${k}">${l.name ?? l}</option>`).join('');
-  const lab = el(`<div id="heroLab">
-    <h3>Hero Lab</h3>
-    <div class="lab-chips" id="archetypes">${Object.entries(ARCHETYPES).map(([k, a]) => `<button type="button" class="chip" data-arch="${k}">${a.name}</button>`).join('')}</div>
-    <details><summary>Face</summary>${FACE.map(([i, l]) => range(`face${i}`, l)).join('')}</details>
-    <details><summary>Body and skin</summary>${range('muscle', 'Muscle Build')}<div class="lab-row">Smoothness <button type="button" class="chip" data-detail="0">Normal</button><button type="button" class="chip" data-detail="1">Subdivide 1x</button><button type="button" class="chip" data-detail="2">Subdivide 2x</button></div><p class="note" id="labTris"></p><div class="lab-row lab-tones" id="labTones">${TONES.map((t) => `<button type="button" class="tone" data-tone="${t}" style="background:${t}" aria-label="Skin tone ${t}"></button>`).join('')}</div></details>
-    <details><summary>Things to hold and wear</summary><div class="lab-chips">${Object.entries(GEAR).map(([k, g]) => `<button type="button" class="chip" data-gear="${k}">+ ${g[0]}</button>`).join('')}</div><p class="note">Or drag anything small near them and let go on a green dot.</p><button type="button" class="btn wide" data-flow><span>Flowing Hair</span></button></details>
-    <details id="labMoves"><summary>Moves and Joint Recorder</summary><div class="lab-chips">${Object.entries(MOVES).map(([k, m]) => `<button type="button" class="chip" data-move="${k}">${m.name}</button>`).join('')}</div>
-      <p class="note">Record your own: show the joints, drag them, press + Keyframe, repeat.</p>
-      <div class="lab-row"><button type="button" class="btn" id="recJoints"><span>Show Joints</span></button><button type="button" class="btn primary" id="recAdd"><span>+ Keyframe</span></button></div>
-      <div id="recKeys"></div>${range('gap', 'Time between poses', 0.3, 0.05, 1.5, 0.05)}
-      <div class="lab-row">${[0.5, 1, 1.5, 2].map((s) => `<button type="button" class="chip" data-speed="${s}">${s}x</button>`).join('')}<button type="button" class="btn" id="recPlay">Preview</button></div>
-      <div class="lab-row"><input type="text" id="recName" maxlength="40" placeholder="Name this move"><button type="button" class="btn" id="recSave"><span>Save Move</span></button></div><div class="lab-chips" id="ownMoves"></div></details>
-    <details id="labFx"><summary>VFX and Attacks</summary><div class="lab-row" id="fxSlots">${[1, 2, 3].map((n) => `<button type="button" class="chip" data-slot="${n}">Attack ${n}</button>`).join('')}<button type="button" class="btn primary" id="fxTry"><span>Try It</span></button></div>
-      <div class="lab-chips">${Object.entries(EFFECTS).map(([k, e]) => `<button type="button" class="chip" data-effect="${k}">${e.name}</button>`).join('')}</div>
-      <label class="picker">Move <select id="fxMove"></select></label><div id="fxLayers"></div><button type="button" class="btn wide" id="fxAdd"><span>+ Add Layer</span></button><p class="note">While playing (P): keys 1, 2, 3, or click for Attack 1.</p></details></div>`);
-  $('#personBox').append(lab);
   const carBox = el(`<div id="carLab" hidden><h3>Panel Workshop</h3>${Object.entries({ bumper: 'Front Bumper', hood: 'Hood', roof: 'Roof', spoiler: 'Spoiler', rims: 'Rims' }).map(([k, l]) => `<label class="picker">${l} <select data-part="${k}">${options(CAR_PARTS[k])}</select></label>`).join('')}
     ${range('ride', 'Ride Height', 0, -9, 16, 1)}${range('camber', 'Wheel Camber', 0, 0, 12, 0.5)}${range('glow', 'Headlight Glow', 0)}${range('gloss', 'Clearcoat Shine', 0.7)}${range('metal', 'Metallic Flake', 0.85)}
     <label class="check">Paint <input type="color" id="carPaint"></label></div>`);
@@ -422,96 +371,28 @@ export function initWorkshopLab(app) {
   const flowBtn = el('<button type="button" class="btn wide" id="flowBtn" data-tip="Makes it wave like cloth in the wind, hanging from its top edge."><span>Flowing Cloth</span></button>');
   carBox.after(flowBtn); flowBtn.addEventListener('click', () => { if (state.selected) flow(state.selected); });
 
-  // people: sliders change the live figure while you drag; one Undo step per drag
-  let sliding = false;
-  const begin = () => { if (!sliding) { sliding = true; app.pushUndo(); } };
-  const patch = (o, more) => { o.userData.person = { ...o.userData.person, ...more }; };
-  let queued = null;
-  lab.addEventListener('input', (e) => {
-    const id = e.target.dataset?.lab, o = state.selected, v = +e.target.value;
-    if (!id || !isPerson(o)) return;
-    if (id === 'gap') { rec.gap = v; return; }
-    begin(); cancelAnimationFrame(queued);
-    queued = requestAnimationFrame(() => { if (id === 'muscle') patch(o, { muscle: v }); else { const me = personaOf(o), face = fullFace(me.face); face[+id.slice(4)] = v; patch(o, { persona: { ...me, face } }); } });
-  });
-  lab.addEventListener('change', (e) => { if (e.target.dataset?.lab) { sliding = false; app.revision++; e.target.blur(); } });
-  let slot = 1;
-  const saveAttack = (o, next) => { patch(o, { attacks: { ...(o.userData.person.attacks ?? {}), [slot]: next } }); app.revision++; };
   function become(o, id) {
     const a = ARCHETYPES[id], { rig: _, paint: __, ...was } = o.userData.person, me = personaOf(o);
     app.pushUndo();
     app.sit.rebuild(o, { ...was, pose: was.seat ? was.pose : 'stand', ...a.person, detail: Math.max(1, was.detail ?? 0), persona: { ...me, up: a.up, face: [...a.face] }, attacks: Object.fromEntries(a.attacks.map((k, i) => [i + 1, structuredClone(EFFECTS[k])])) });
     app.refreshInspector(); app.toast(`${me.name} is now: ${a.name}`);
   }
-  lab.addEventListener('click', (e) => {
-    const b = e.target.closest('button'), o = state.selected, d = b?.dataset;
-    if (!b || !isPerson(o) || !free()) return;
-    if (d.arch) become(o, d.arch);
-    else if (d.detail) { app.pushUndo(); patch(o, { detail: +d.detail }); app.revision++; setTimeout(refresh, 120); refresh(); }
-    else if (d.tone) { app.pushUndo(); const { paint: _, ...p } = o.userData.person; app.sit.rebuild(o, { ...p, skin: d.tone }); app.refreshInspector(); }
-    else if (d.gear) give(d.gear, o);
-    else if ('flow' in d) flow(o);
-    else if (d.move) { stopPreview(); act(o, moveOf(o, d.move), { speed: rec.speed }); }
-    else if (d.speed) { rec.speed = +d.speed; if (rec.preview) acts.get(rec.preview) && (acts.get(rec.preview).speed = rec.speed); refresh(); }
-    else if (b.id === 'recJoints') $('#jointsBtn').click();
-    else if (b.id === 'recAdd') addKey();
-    else if (b.id === 'recPlay') { if (rec.preview) stopPreview(); else if (rec.keys.length > 1) preview(rec.keys, rec.speed, true); else app.toast('Add at least two poses first.'); }
-    else if (b.id === 'recSave') keepMove();
-    else if (d.dropkey) { rec.keys.splice(+d.dropkey, 1); const g = rec.gap; rec.keys.forEach((k, i) => { k[0] = +(i * g).toFixed(3); }); drawKeys(); }
-    else if (d.own) { const m = o.userData.person.moves[+d.own]; stopPreview(); act(o, m.keys, { speed: m.speed ?? 1 }); }
-    else if (d.dropown) { app.pushUndo(); patch(o, { moves: o.userData.person.moves.filter((_, i) => i !== +d.dropown) }); app.revision++; refresh(); }
-    else if (d.slot) { slot = +d.slot; refresh(); }
-    else if (d.effect) { app.pushUndo(); saveAttack(o, structuredClone(EFFECTS[d.effect])); refresh(); attack(o, slot); }
-    else if (b.id === 'fxTry') attack(o, slot);
-    else if (b.id === 'fxAdd') { const A = structuredClone(attacksOf(o)[slot]); if (A.layers.length >= 5) { app.toast('Five layers is the most one attack can have.'); return; } app.pushUndo(); A.layers.push(layer('ring', 'expand', '#ffffff', '#40e0ff')); saveAttack(o, A); refresh(); }
-    else if (d.droplayer) { const A = structuredClone(attacksOf(o)[slot]); if (A.layers.length < 2) return; app.pushUndo(); A.layers.splice(+d.droplayer, 1); saveAttack(o, A); refresh(); }
-  });
-  lab.addEventListener('change', (e) => {
-    const o = state.selected, f = e.target.dataset?.fx;
-    if (!isPerson(o) || (!f && e.target.id !== 'fxMove')) return;
-    const A = structuredClone(attacksOf(o)[slot]);
-    if (f) { const [i, k] = f.split('.'); A.layers[+i][k] = ['speed', 'noise', 'glow'].includes(k) ? +e.target.value : e.target.value; } else A.move = e.target.value;
-    app.pushUndo(); saveAttack(o, A); attack(o, slot);
-  });
-  lab.addEventListener('keydown', (e) => e.stopPropagation());
   carBox.addEventListener('change', (e) => {
     const o = state.selected, k = e.target.dataset?.part ?? e.target.dataset?.lab ?? (e.target.id === 'carPaint' ? 'paint' : null);
     if (!k || !o?.userData.car || !free()) return;
     tune(o, { [k]: e.target.type === 'range' ? +e.target.value : e.target.value }); e.target.blur();
   });
 
-  function drawKeys() {
-    $('#recKeys').innerHTML = rec.who === state.selected && rec.keys.length ? rec.keys.map(([t], i) => `<button type="button" class="chip" data-dropkey="${i}" title="Remove this pose">${i + 1} <small>${t.toFixed(2)}s ×</small></button>`).join('') : '';
-  }
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   function refresh() {
     const o = state.selected, person = isPerson(o);
     carBox.hidden = !o?.userData.car;
     flowBtn.hidden = !o || person || !!o.userData.car || !!o.userData.living || !!o.userData.ground || !!o.userData.play;
     flowBtn.firstElementChild.textContent = o?.userData.flow ? 'Stop Flowing' : 'Flowing Cloth';
     if (o?.userData.car) { const T = o.userData.car.tune ?? {}; carBox.querySelectorAll('[data-part]').forEach((s) => { s.value = T[s.dataset.part] ?? 'stock'; }); for (const [k, d] of [['ride', 0], ['camber', 0], ['glow', 0], ['gloss', 0.7], ['metal', 0.85]]) carBox.querySelector(`[data-lab="${k}"]`).value = T[k] ?? d; $('#carPaint').value = T.paint ?? `#${CARS[o.userData.car.id].hex.toString(16).padStart(6, '0')}`; }
-    if (!person) return;
-    const p = o.userData.person, face = fullFace(personaOf(o).face);
-    for (const [i] of FACE) lab.querySelector(`[data-lab="face${i}"]`).value = face[i];
-    lab.querySelector('[data-lab="muscle"]').value = p.muscle ?? 0.5;
-    lab.querySelectorAll('[data-detail]').forEach((b) => b.classList.toggle('active', +b.dataset.detail === (p.detail ?? 0)));
-    lab.querySelectorAll('[data-tone]').forEach((b) => b.classList.toggle('active', b.dataset.tone === p.skin));
-    lab.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', +b.dataset.speed === rec.speed));
-    lab.querySelectorAll('[data-slot]').forEach((b) => b.classList.toggle('active', +b.dataset.slot === slot));
-    lab.querySelector('[data-flow] span').textContent = p.breeze ? 'Stop Flowing Hair' : 'Flowing Hair';
-    const tris = app.livingBody.bones(o)?.triangles; $('#labTris').textContent = tris ? `${Math.round(tris).toLocaleString()} triangles` : '';
-    $('#ownMoves').innerHTML = (p.moves ?? []).map((m, i) => `<span class="pair"><button type="button" class="chip" data-own="${i}">${esc(m.name)}</button><button type="button" class="chip" data-dropown="${i}" aria-label="Delete ${esc(m.name)}">×</button></span>`).join('');
-    drawKeys();
-    const A = attacksOf(o)[slot];
-    $('#fxMove').innerHTML = options(MOVES) + (p.moves ?? []).map((m, i) => `<option value="own:${i}">${esc(m.name)}</option>`).join(''); $('#fxMove').value = A.move;
-    $('#fxLayers').innerHTML = A.layers.map((L, i) => `<div class="fx-layer"><b>Layer ${i + 1}</b><button type="button" class="chip" data-droplayer="${i}" aria-label="Remove layer ${i + 1}">×</button>
-      <select data-fx="${i}.shape" aria-label="Layer shape">${options(SHAPES)}</select><select data-fx="${i}.motion" aria-label="Motion">${options(MOTIONS)}</select>
-      <label class="lab-slider"><span>Speed</span><input type="range" data-fx="${i}.speed" min="0.5" max="2" step="0.05" value="${+L.speed}"></label><label class="lab-slider"><span>Turbulence</span><input type="range" data-fx="${i}.noise" min="0" max="1" step="0.05" value="${+L.noise}"></label><label class="lab-slider"><span>Bloom</span><input type="range" data-fx="${i}.glow" min="0" max="4" step="0.1" value="${+L.glow}"></label>
-      <label class="check">Core <input type="color" data-fx="${i}.core" value="${esc(L.core)}"></label><label class="check">Edge <input type="color" data-fx="${i}.edge" value="${esc(L.edge)}"></label></div>`).join('');
-    A.layers.forEach((L, i) => { lab.querySelector(`[data-fx="${i}.shape"]`).value = L.shape; lab.querySelector(`[data-fx="${i}.motion"]`).value = L.motion; });
   }
   app.refreshHooks.push(refresh);
-  app.lab = { become, give, tune, attack, cast, act, addKey, keepMove, rec, attacksOf, moveOf, ARCHETYPES, refresh };
+  app.lab = { become, give, tune, attack, cast, act, attacksOf, moveOf, ARCHETYPES, refresh };
   initGamePack(app);
-  app.commands?.push(...Object.keys(GEAR).map((k) => ({ name: `Add a ${GEAR[k][0].toLowerCase()}`, run: () => give(k) })), ...Object.entries(ARCHETYPES).map(([k, a]) => ({ name: `Hero Lab: ${a.name}`, run: () => { if (isPerson(state.selected)) become(state.selected, k); else app.toast('Pick a person first.'); } })));
+  initWorkshopStudio(app, { act, idle: LOOPS.Idle, victory: MOVES.victory.keys, give, ARCHETYPES, EFFECTS, TONES });
+  app.commands?.push(...Object.keys(GEAR).map((k) => ({ name: `Add a ${GEAR[k][0].toLowerCase()}`, run: () => give(k) })), ...Object.entries(ARCHETYPES).map(([k, a]) => ({ name: `Character: ${a.name}`, run: () => { if (isPerson(state.selected)) become(state.selected, k); else app.toast('Pick a person first.'); } })));
 }

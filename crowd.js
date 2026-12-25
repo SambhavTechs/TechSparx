@@ -355,7 +355,7 @@ export async function buildCrowd(kit, ctx) {
   const { app, add, level: L, time, updates, focus, pause, shared } = kit, { people, clear, greenFor, groundAt, seats, PX, PZ, BX, BZ } = ctx, H = window.TechSparxHumans, parts = H.parts, night = kit.mood.night;
   const clip = motionClips(parts), skin = surface(clip, shared.uNoise, time, parts), eyeAt = app.camera.position, looks = [], N = clip.frames;
   skin.lit.userData.extraTextures = [skin.tex];
-  const per = Math.ceil(L.people / L.looks) + 1, MID = 18 + L.fine * 2, FAR = 80 + L.near;
+  const per = Math.ceil(L.people / L.looks) + 1, mid = 18 + L.fine * 2, far = 80 + L.near;
   let finest = 0;
   for (let k = 0; k < L.looks; k++) {
     const kid = k % 7 === 6, person = H.newcomer(kid ? 'child' : 'adult'), full = figure(person, { ...parts, adult: !kid }), C = full.attributes.color.array, T = full.attributes.aStuff.array, sort = (i) => T[i] * 1000 + Math.round(C[i * 3] * 5) * 10 + Math.round(C[i * 3 + 2] * 5);
@@ -442,6 +442,7 @@ export async function buildCrowd(kit, ctx) {
   updates.push((dt) => {
     dt = Math.min(dt, 0.05);
     const you = app.walking && focus.y < 5 ? focus : null, ride = app.openMap?.driving ? app.openMap.rider : null;
+    const near_ = app.graphics?.detail ?? 1;                       // on slower computers the fine versions stay closer to you (studio.js)
     app.camera.getWorldDirection(ahead);
     if (you) { youWas.still = Math.hypot(you.x - youWas.x, you.z - youWas.z) < 0.3 * dt ? youWas.still + dt : 0; youWas.x = you.x; youWas.z = you.z; }
     const flat = Math.abs(ahead.y) > 0.8 ? 0 : 1;
@@ -517,8 +518,8 @@ export async function buildCrowd(kit, ctx) {
       p.headY = lerp(p.headY, hy, 1 - Math.exp(-5 * dt)); p.headP = lerp(p.headP, hp, 1 - Math.exp(-5 * dt)); p.sat = lerp(p.sat, sit ? 1 : 0, 1 - Math.exp(-6 * dt)); if (p.sat < 0.01) p.sat = 0;
       const y = groundAt(p.x, p.z), ex = p.x - eyeAt.x, ez = p.z - eyeAt.z, away = Math.hypot(ex, ez, y + 1 - eyeAt.y);
       p.y = lerp(p.y ?? y, y, 1 - Math.exp(-14 * dt));
-      if (away > FAR || (flat && ex * ahead.x + ez * ahead.z < -9)) continue;
-      const m = p.look.tiers[away < L.fine ? 0 : away < MID ? 1 : 2], slot = m.count++, back = p.sat * 0.62, g = m.geometry.attributes, soft = smooth(0, 1, p.blend), seat = p.spot?.sit ?? null;
+      if (away > far * (0.5 + 0.5 * near_) || (flat && ex * ahead.x + ez * ahead.z < -9)) continue;
+      const m = p.look.tiers[away < L.fine * near_ ? 0 : away < mid * near_ ? 1 : 2], slot = m.count++, back = p.sat * 0.62, g = m.geometry.attributes, soft = smooth(0, 1, p.blend), seat = p.spot?.sit ?? null;
       m.setMatrixAt(slot, m4.compose(p4.set(p.x - Math.sin(p.yaw) * back, p.y + (seat ? seat.y : 0), p.z - Math.cos(p.yaw) * back), q4.setFromAxisAngle(UP, p.yaw), sc.setScalar(p.size)));
       if (p.blend < 1) g.aGait.setXYZW(slot, p.from, c.row + a, soft, c.prop); else g.aGait.setXYZW(slot, c.row + a, c.row + b, at - Math.floor(at), c.prop);
       g.aLook.setXYZW(slot, clamp(p.headY, -1.15, 1.15), p.headP, p.seed, shut);

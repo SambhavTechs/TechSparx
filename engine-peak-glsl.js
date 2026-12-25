@@ -92,7 +92,7 @@ const COMMON = `
 // Half size. r: distance from the camera, g: how open the spot is (1 = open, 0 = deep crevice).
 const CREVICE = `${COMMON}
   uniform sampler2D tDepth; uniform vec2 uTexel; uniform float uOn;
-  vec3 at(vec2 uv) { vec4 v = uInv * vec4(vec3(uv, texture2D(tDepth, uv).x) * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
+  vec3 at(vec2 uv) { vec4 v = uInv * vec4(vec3(uv, textureLod(tDepth, uv, 0.0).x) * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
   void main() {
     float d = texture2D(tDepth, vUv).x;
     vec3 p = at(vUv);

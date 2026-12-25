@@ -213,6 +213,20 @@ export function initPlayKit(app) {
     });
   }
 
+  // Several dummies at once, facing someone (the Workshop's prompt). They share one shape, so it only has to be made once.
+  function addDummies(spots, facing, makePerson) {
+    const person = { ...window.TechSparxHumans.newcomer('adult'), ...LOOK.dummy, pose: 'stand' }, shape = makePerson(person), feet = app.worldBox(facing).min.y;
+    const out = spots.map((p) => {
+      const mine = { ...person, persona: { ...person.persona, name: 'Training Dummy' } }, o = app.addObject(shape.clone(), 'Training Dummy', { person: mine, target: { max: 100, kind: 'dummy', by: 'workshop' }, free: true });
+      app.setRotation(o, new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(facing.position.x - p.x, facing.position.z - p.z)));
+      put(o, p);
+      const ground = app.openMap?.groundAt(p.x, p.z, feet + 0.5) ?? 0; if (ground > app.worldBox(o).min.y) { o.position.y += ground - app.worldBox(o).min.y; o.updateMatrixWorld(true); }      // open maps have their own ground
+      return o;
+    });
+    shape.dispose(); app.revision++;
+    return out;
+  }
+
   const foes = new Map();                                           // object -> what is happening to it right now (never saved)
   const barTexture = () => { const c = document.createElement('canvas'); c.width = 256; c.height = 40; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return [c, t]; };
   function foe(o) {
@@ -471,6 +485,6 @@ export function initPlayKit(app) {
   $('#moviePlay').addEventListener('click', () => playMovie());
   $('#movieIntro').addEventListener('change', (e) => { set.intro = e.target.checked; localStorage.setItem('techsparxIntro', set.intro ? 'on' : 'off'); });
   sync();
-  app.playKit = { set, sync, addPad, addTarget, saveAngle, playMovie, foe };
+  app.playKit = { set, sync, addPad, addTarget, addDummies, saveAngle, playMovie, foe };
   app.commands?.push({ name: 'Enter Interior: walk inside the nearest building (V)', run: enterInterior }, { name: 'Play the movie intro', run: () => playMovie() }, ...Object.entries(MODES).map(([k, l]) => ({ name: `World: ${l}`, run: () => { app.setTool('ground'); set.mode = k; sync(); } })));
 }

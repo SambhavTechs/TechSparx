@@ -289,7 +289,7 @@ export function initFluid(app) {
       else { for (const c of message.commands) core.command(c); core.step(message.dt, out); arrive(out); }
     }
     if (count && (soakAt += step) > 0.1 || wet && !count) { soakAt = 0; wet = soak(); }
-    const surface = screen && app.peak.on && !((app.graphics.level ?? 3) === 0 && (app.graphics.sharp ?? 1) === 1);
+    const surface = screen && app.peak.on && (app.graphics.level ?? 3) > 0;
     pass.enabled = surface && (count > 0 || wet);
     plain.visible = !surface && count > 0;
     if (plain.visible) { const n = Math.min(count, 2400), jump = Math.max(1, Math.floor(count / n)); for (let i = 0; i < n; i++) { const q = HEAD + i * jump * STRIDE; plain.setMatrixAt(i, M.makeTranslation(shown[q], shown[q + 1], shown[q + 2])); } plain.count = n; plain.instanceMatrix.needsUpdate = true; plain.material.color.set(LIQUIDS[kind].color); plain.material.metalness = LIQUIDS[kind].metal; }

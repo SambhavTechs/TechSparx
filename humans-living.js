@@ -631,6 +631,7 @@ function init(app) {
     face: { center: V3(0, BODY.neck.y + HEAD.y, 0), hs: HEAD.r, eyeX: 0.3, eyeY: 0.055, eyeZ: 0.692, eye: 0.138, browZ: 0.822 },
     react(obj, type, seconds) { const m = live.get(app.sit.actors.get(obj))?.motion; if (m) m.react = { type, from: m.t, until: m.t + seconds }; },
     motion: (obj) => live.get(app.sit.actors.get(obj))?.motion ?? null,
+    parts: (obj) => live.get(app.sit.actors.get(obj)) ?? null,      // the meshes themselves, for the Workshop
     bones: (obj) => { const b = live.get(app.sit.actors.get(obj)); return b && { bones: b.bones, head: app.sit.actors.get(obj).head, triangles: [b.body, b.head, b.tail].reduce((s, m) => s + (m ? m.geometry.index.count / 3 : 0), 0) }; },
   };
 

@@ -1,12 +1,13 @@
 // Export Game Pack: one window with two ways to take a build into a game.
 //   1. A game-ready .GLB: people come out as one skinned figure with a 15-bone skeleton, their moves as animation
-//      clips, and whatever they hold fixed to the right bone. Feet are at 0 and one unit is one metre.
+//      clips, and whatever they hold fixed to the right bone. Skin, hair and each piece of clothing is its own mesh
+//      with its own named material. Feet are at 0, one unit is one metre, and no mesh is over 20,000 triangles.
 //   2. A sync code (TX-XXXX) with a small Luau script that builds the same shapes inside another editor.
 
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BODY, defaultPerson } from './people.js';
+import { BODY, SHOE, SOLE, SCLERA, LIP, TIE, VEST, BACKPACK, defaultPerson } from './people.js';
 import { CARS } from './car-forge.js';
 import { MOVES, LOOPS, poseAt } from './workshop-lab.js';
 
@@ -31,12 +32,16 @@ function turns(rig) {
   return out;
 }
 
-export function clipFrom(name, keys, prefix, hip) {
+// rest: where every bone stands, already at this person's size. The hips drop as the knees bend, so whichever foot is
+// lower stays on the ground, and only a real jump lifts both: hops up to 5 cm are the bob of a step, which this already gives.
+export function clipFrom(name, keys, prefix, rest, k = 1) {
+  const hip = rest[0], reach = (q, a) => { const at = (n, turn) => V3(...rest[a + n]).sub(V3(...rest[a + n - 1])).applyQuaternion(turn).y; return at(1, q[a]) + at(2, q[a].clone().multiply(q[a + 1])); }, still = Math.min(rest[10][1] - rest[8][1], rest[13][1] - rest[11][1]);
   const end = keys.at(-1)[0], n = Math.max(2, Math.ceil(end * FPS) + 1), times = Float32Array.from({ length: n }, (_, i) => (i / (n - 1)) * end), rot = BONES.map(() => new Float32Array(n * 4)), pos = new Float32Array(n * 3), last = [];
   for (let f = 0; f < n; f++) {
     const rig = poseAt(keys, times[f]);
-    turns(rig).forEach((q, b) => { if (last[b] && last[b].dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w); last[b] = q; q.toArray(rot[b], f * 4); });
-    pos.set([hip[0], hip[1] + (rig.hop ?? 0), hip[2]], f * 3);
+    const pose = turns(rig), sink = still - Math.min(reach(pose, 8), reach(pose, 11));
+    pose.forEach((q, b) => { if (last[b] && last[b].dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w); last[b] = q; q.toArray(rot[b], f * 4); });
+    pos.set([hip[0], hip[1] + sink + Math.max(0, (rig.hop ?? 0) - 0.05) * k, hip[2]], f * 3);
   }
   return new THREE.AnimationClip(name, end, [new THREE.VectorKeyframeTrack(`${prefix}_Pelvis.position`, times, pos), ...BONES.map((b, i) => new THREE.QuaternionKeyframeTrack(`${prefix}_${b}.quaternion`, times, rot[i]))]);
 }
@@ -65,6 +70,24 @@ function plainMaterial(o) {
   return new THREE.MeshStandardMaterial({ name: clean(look?.preset || o.userData.name), vertexColors: !!o.geometry.attributes.color, color: m.color?.clone() ?? 0xffffff, roughness: look?.roughness ?? m.roughness ?? 0.55, metalness: look?.metalness ?? (o.userData.car ? 0.4 : m.metalness ?? 0), transparent: (o.userData.opacity ?? 1) < 1, opacity: o.userData.opacity ?? 1 });
 }
 
+// One coloured body as separate meshes: a list of [name, geometry, colour]. Triangles go to the colour they are nearest
+// to; the fine shading painted over it (warm lips, soft creases) stays in the point colours.
+function byColor(g, names) {
+  const color = g.attributes.color, index = g.index.array, groups = names.map(() => []), rgb = names.map(([, hex]) => new THREE.Color(hex)), near = new Uint8Array(color.count);
+  for (let i = 0; i < color.count; i++) { let best = 1e9; rgb.forEach((c, k) => { const d = (c.r - color.getX(i)) ** 2 + (c.g - color.getY(i)) ** 2 + (c.b - color.getZ(i)) ** 2; if (d < best - 1e-9) { best = d; near[i] = k; } }); }
+  for (let t = 0; t < index.length; t += 3) { const [a, b, c] = [near[index[t]], near[index[t + 1]], near[index[t + 2]]]; groups[b === c ? b : a].push(index[t], index[t + 1], index[t + 2]); }
+  const out = [];
+  groups.forEach((list, k) => {
+    for (let start = 0, n = 1; start < list.length; start += MAX_TRIANGLES * 3, n++) {
+      const part = list.slice(start, start + MAX_TRIANGLES * 3), to = new Map(), from = [], next = part.map((i) => { if (!to.has(i)) { to.set(i, from.length); from.push(i); } return to.get(i); }), geometry = new THREE.BufferGeometry();
+      for (const [name, a] of Object.entries(g.attributes)) { const w = a.itemSize, arr = new a.array.constructor(from.length * w); from.forEach((v, i) => { for (let j = 0; j < w; j++) arr[i * w + j] = a.array[v * w + j]; }); geometry.setAttribute(name, new THREE.BufferAttribute(arr, w, a.normalized)); }
+      const tint = geometry.attributes.color, base = rgb[k].toArray(); for (let i = 0; i < tint.array.length; i++) tint.array[i] = Math.min(1, tint.array[i] / Math.max(base[i % 3], 0.002));
+      geometry.setIndex(next); out.push([n > 1 ? `${names[k][0]}_${n}` : names[k][0], geometry, rgb[k]]);
+    }
+  });
+  return out;
+}
+
 export function initGamePack(app) {
   const { state, world } = app, isPerson = (o) => !!o?.userData.person;
   const heldBy = (o) => world.children.filter((x) => x.userData.socket?.to === o.userData.id);
@@ -79,27 +102,31 @@ export function initGamePack(app) {
     const r = HEAD.r, dot = (x, y, z, sx, sy, sz, color) => { const s = new Sculpt(false); s.add(new THREE.SphereGeometry(1, 16, 12).scale(sx * r, sy * r, sz * r).translate(x * r, HEAD.y + y * r, z * r), color); pieces.push(onHead(s.done())); };
     for (const s of [-1, 1]) { dot(s * 0.32, 0.055, 0.735, 0.12, 0.075, 0.1, '#f4efe8'); dot(s * 0.32, 0.055, 0.81, 0.055, 0.06, 0.035, '#2a1a12'); dot(s * 0.33, 0.26, 0.83, 0.15, 0.025, 0.03, person.hairColor); }
     dot(0, -0.4, 0.885, 0.18, 0.045, 0.05, '#a8544e');
-    const geometry = await optimise(mergeGeometries(pieces), keep);
-    const rest = [...REST, BODY.neck.toArray()], bones = BONES.map((n) => Object.assign(new THREE.Bone(), { name: `${prefix}_${n}` }));
+    const geometry = await optimise(mergeGeometries(pieces), keep), k = app.sockets.at(o, 'back').k;      // k: how tall they are next to an ordinary adult
+    // real size and feet at 0 go into the points and bones themselves, so no part is left with a scale or an offset to undo
+    geometry.scale(k, k, k); geometry.computeBoundingBox(); const lift = -geometry.boundingBox.min.y; geometry.translate(0, lift, 0);
+    const rest = [...REST, BODY.neck.toArray()].map(([x, y, z]) => [x * k, y * k + lift, z * k]), bones = BONES.map((n) => Object.assign(new THREE.Bone(), { name: `${prefix}_${n}` }));
     bones.forEach((b, i) => { const p = PARENT[i]; b.position.fromArray(rest[i]); if (p != null) { b.position.sub(V3().fromArray(rest[p])); bones[p].add(b); } });
-    const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial({ name: `${prefix}_Skin`, vertexColors: true, roughness: 0.62 })); mesh.name = `${prefix}_Body`;
-    const root = new THREE.Group(); root.name = prefix; root.add(bones[0], mesh); root.updateMatrixWorld(true);
-    mesh.bind(new THREE.Skeleton(bones), new THREE.Matrix4());
-    const k = app.sockets.at(o, 'back').k;                                     // how tall they are next to an ordinary adult
-    geometry.computeBoundingBox(); root.userData.low = geometry.boundingBox.min.y * k; root.scale.setScalar(k);
+    const root = new THREE.Group(); root.name = prefix; root.add(bones[0]); root.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(bones), suit = person.outfit === 'suit', names = person.paint ? [['Body', person.paint]] : [['Skin', person.skin], ['Hair', person.hairColor], ['Top', person.shirt], ['Bottoms', person.pants], ['Jacket', person.outer], ['Shoes', suit ? '#1d1a19' : SHOE], ['Soles', suit ? '#1d1a19' : SOLE], ['Eyes', SCLERA], ['Pupils', '#2a1a12'], ['Lips', LIP], ['Tie', TIE], ['Trim', VEST], ['Backpack', BACKPACK]].filter(([, hex]) => hex);
+    const ROUGH = { Skin: 0.55, Hair: 0.5, Shoes: 0.5, Eyes: 0.15, Pupils: 0.1, Lips: 0.4 };
+    for (const [name, g, color] of byColor(geometry, names)) {
+      const mesh = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial({ name: `${prefix}_${name}`, color, vertexColors: true, roughness: ROUGH[name.replace(/_\d+$/, '')] ?? 0.8, metalness: 0 }));
+      mesh.name = `${prefix}_${name}`; root.add(mesh); mesh.updateMatrixWorld(true); mesh.bind(skeleton, new THREE.Matrix4());
+    }
     for (const x of heldBy(o)) {
       const s = x.userData.socket, [bone, off] = SOCKET[s.at] ?? [], g = x.geometry.clone(); if (bone == null) continue;
       const item = new THREE.Mesh(await optimise(g, keep), plainMaterial(x)); item.name = `${prefix}_${clean(x.userData.name)}`;
-      item.position.set(...s.p).divideScalar(k).add(off); item.quaternion.set(...s.q); item.scale.copy(x.scale).divideScalar(k); bones[bone].add(item);
+      item.position.set(...s.p).addScaledVector(off, k); item.quaternion.set(...s.q); item.scale.copy(x.scale); bones[bone].add(item);
     }
     const clips = [...Object.entries(LOOPS), ...Object.values(MOVES).map((m) => [m.name, m.keys]), ...(o.userData.person.moves ?? []).map((m) => [m.name, m.keys, m.speed])]
-      .map(([n, keys, speed = 1]) => clipFrom(`${prefix}_${clean(n)}`, speed === 1 ? keys : keys.map(([t, p]) => [t / speed, p]), prefix, rest[0]));
+      .map(([n, keys, speed = 1]) => clipFrom(`${prefix}_${clean(n)}`, speed === 1 ? keys : keys.map(([t, p]) => [t / speed, p]), prefix, rest, k));
     return { root, clips };
   }
 
   // The chosen shapes as one plain tree of meshes, with real sizes.
-  async function build({ all = true, keep = 1, clips: want = true } = {}) {
-    const picked = state.selected, list = (all || !picked ? world.children.filter(solid) : [picked]).filter((o) => all || !picked || o === picked);
+  async function build({ all = true, keep = 1, clips: want = true, only = null } = {}) {
+    const picked = only ?? state.selected, list = (all || !picked ? world.children.filter(solid) : [picked]).filter((o) => all || !picked || o === picked);
     const skip = new Set(list.filter(isPerson).flatMap(heldBy)), one = !all && picked, root = new THREE.Group(), clips = [], used = new Set(); root.name = 'TechSparx_Pack';
     for (const o of list) {
       if (skip.has(o)) continue;
@@ -107,8 +134,7 @@ export function initGamePack(app) {
       const low = app.worldBox(o).min.y;
       if (isPerson(o)) {
         const f = await figure(o, keep, name);
-        if (one) f.root.position.y = -f.root.userData.low; else { f.root.position.set(o.position.x, low - f.root.userData.low, o.position.z); f.root.quaternion.copy(o.quaternion); }
-        delete f.root.userData.low;
+        if (!one) { f.root.position.set(o.position.x, low, o.position.z); f.root.quaternion.copy(o.quaternion); }
         root.add(f.root); if (want) clips.push(...f.clips);
       } else {
         const m = new THREE.Mesh(await optimise(o.geometry.clone(), keep), plainMaterial(o)); m.name = name;
@@ -122,7 +148,7 @@ export function initGamePack(app) {
     return { root, clips };
   }
   const triangles = (root) => { let n = 0; root.traverse((m) => { if (m.isMesh) n += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3; }); return Math.round(n); };
-  const glb = async (options) => { const { root, clips } = await build(options), data = await new GLTFExporter().parseAsync(root, { binary: true, animations: clips, onlyVisible: false }); return { data, clips: clips.length, triangles: triangles(root) }; };
+  const glb = async (options) => { const { root, clips } = await build(options), data = await new GLTFExporter().parseAsync(root, { binary: true, animations: clips, onlyVisible: false }); let meshes = 0; root.traverse((m) => { if (m.isMesh) meshes++; }); return { data, clips: clips.length, triangles: triangles(root), meshes }; };
 
   // The same shapes as plain numbers: millimetres, standing still, with one short list of colours for each part.
   async function pack(options) {

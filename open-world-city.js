@@ -428,13 +428,14 @@ export async function buildCity(kit) {
     run.best = share(best.body, n, skins.near); run.bestPane = share(best.glass, n, skins.glass); run.bestPane.renderOrder = 3; run.bestPane.receiveShadow = false; app.overlays.push(run.bestPane); forge[kinds[run.k]] = best; run.bonus = run.list.length * (faces(best.body) + faces(best.glass)); making = false;
   };
   const wedge = new THREE.Vector3(), seen = (c) => { const x = c.x - eye.x, z = c.z - eye.z, f = x * wedge.x + z * wedge.z; return f > -9 && Math.abs(x * wedge.z - z * wedge.x) < f * wide + 9; }; let wide = 1;
-  let nearest = [], beat = 0; const REACH = 150 + L.near * 2.2, MID = 6 + L.fine * 2.4, NEAR = 26 + L.near * 0.7;
+  let nearest = [], beat = 0;
   updates.push(() => {
+    const k = app.graphics?.detail ?? 1, REACH = (150 + L.near * 2.2) * (0.5 + 0.5 * k), MID = (6 + L.fine * 2.4) * k, NEAR = (26 + L.near * 0.7) * k;
     app.camera.getWorldDirection(ahead); if (Math.abs(ahead.y) > 0.8) ahead.set(0, 0, 0); else ahead.setY(0).normalize();
     for (const c of all) c.far = c.mind && !cars.length ? 1e9 : Math.hypot(c.x - eye.x, c.z - eye.z, eye.y * 0.8);      // no traffic: only parked cars
     wedge.copy(ahead); wide = ahead.lengthSq() ? Math.tan((app.camera.fov * PI) / 360) * app.camera.aspect * 1.12 : 1e6;
     if (beat > 90 && beat % 40 === 0 && !making && next_ < runs.length && group.parent) showroom();
-    if (beat++ % 10 === 0) nearest = all.filter((c) => c.far < L.reach + 2 && (c.x - eye.x) * ahead.x + (c.z - eye.z) * ahead.z > -3).sort((a, b) => a.far - b.far).slice(0, HERO);
+    if (beat++ % 10 === 0) nearest = all.filter((c) => c.far < (L.reach + 2) * k && (c.x - eye.x) * ahead.x + (c.z - eye.z) * ahead.z > -3).sort((a, b) => a.far - b.far).slice(0, HERO);
     for (const run of runs) {
       const meshes = [run.best, run.bestPane, run.mid, run.midPane, run.far, run.tiny, run.shade].filter(Boolean); for (const m of meshes) m.count = 0;
       for (const c of run.list) {

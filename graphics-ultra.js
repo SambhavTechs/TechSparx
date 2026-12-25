@@ -2,7 +2,7 @@
 //   Contact shadows   a soft dark patch right under things that touch the floor
 //   Lighting presets  the three-point rig (key, rim, fill) as Studio, Dramatic, Soft or Sunset
 //   Glow              only very bright (glowing) surfaces bloom, so neon looks like neon
-//   Depth of field    camera blur that focuses on the picked shape by itself
+//   Depth of field    off unless someone turns it on in the Look panel: the whole view stays sharp
 //   Material studio   presets (Brushed Metal, Frosted Glass, Car Paint, Clay, Neon, Carbon
 //                     Fiber, Matte Plastic) with sliders for metal, roughness, glass,
 //                     clear coat and glow, fine surface detail, and wear and wetness
@@ -125,7 +125,8 @@ const RIGS = {
 export function initGraphicsUltra(app) {
   const { $, state, world, scene, camera, renderer, sun, rim, fill } = app;
   const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
-  const prefs = { contact: true, contactStrength: 0.55, dof: true, blur: 0.4, glow: 0.14, rig: 'studio', exposure: 1, ...saved };
+  const prefs = { contact: true, contactStrength: 0.55, dof: false, blur: 0.4, glow: 0.14, rig: 'studio', exposure: 1, ...saved };
+  if (prefs.v !== 2) { prefs.dof = false; prefs.v = 2; }      // it used to start switched on, and was saved that way by any change in this panel
   const save = () => localStorage.setItem(STORE, JSON.stringify(prefs));
 
   /* ------------------------------------------------------ contact shadows */
