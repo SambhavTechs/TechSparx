@@ -1,6 +1,6 @@
 # TechSparx
 
-Build 3D models in your web browser. No coding and nothing to install. It needs an internet connection.
+Build 3D models, mechanics and scapes in your web browser. No coding and nothing to install. It needs an internet connection.
 
 ## Start building
 
