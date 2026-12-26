@@ -183,9 +183,8 @@ export function initGraphicsUltra(app) {
     plane.visible = on;
     if (!on) return;
     // only redrawn when something moved (or now and then, for things that animate)
-    let sig = `${world.children.length}`;
-    for (const o of world.children) { const e = o.matrixWorld.elements; sig += `${(e[12] + e[13] * 3 + e[14] * 7 + e[0] + e[5] + e[10] + e[1]).toFixed(3)}${+o.visible}`; }
-    sig += app.revision;
+    let sig = world.children.length * 7919 + (+app.revision || 0) * 104729;
+    for (const o of world.children) { const e = o.matrixWorld.elements; sig = (sig * 31 + Math.round((e[12] + e[13] * 3 + e[14] * 7 + e[0] + e[5] + e[10] + e[1]) * 1000) * 2 + +o.visible) % 9007199254740881; }
     if (sig === shadowSig && ++shadowFrame % 30) return;
     shadowSig = sig;
     area.makeEmpty();

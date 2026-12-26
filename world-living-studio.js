@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { standardize, centerGeometry } from './geometry.js';
+import { depthGLSL } from './surface-shaders.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = THREE.MathUtils.clamp;
@@ -137,24 +138,39 @@ function tileTexture() {
   return tiles;
 }
 
+const DEEP = { masonry: 0.02, plaster: 0.004, herringbone: 0.004, boucle: 0.009, shingle: 0.024, boards: 0.009 };
 const MAX = 6;                    // colour regions a shape can have changed
 const vecs = (Type) => ({ value: Array.from({ length: MAX }, () => new Type()) });
 const HEAD = `
   uniform sampler2DArray uTile; uniform int uSwN; uniform vec3 uSwFrom[${MAX}]; uniform vec3 uSwTint[${MAX}]; uniform vec3 uSwJoint[${MAX}];
-  uniform vec4 uSwA[${MAX}]; uniform vec4 uSwB[${MAX}]; uniform vec2 uSwC[${MAX}];`;
+  uniform vec4 uSwA[${MAX}]; uniform vec4 uSwB[${MAX}]; uniform vec2 uSwC[${MAX}];
+  const float SW_DEEP[9] = float[9](${Object.keys(LAYER).map((k) => (DEEP[k] ?? 0).toFixed(4)).join(', ')});      // how deep the joints go, in metres
+  ${depthGLSL('swDepth', 'float kind, ', 'textureGrad(uTile, vec3(q, kind), gx, gy).a')}`;
 const PICK = `
-  int swI = -1; vec3 swSlope = vec3(0.0); vec4 swB = vec4(0.0); vec3 swTint = vec3(0.0); float swRough = 0.5;
+  int swI = -1; vec3 swSlope = vec3(0.0); vec4 swB = vec4(0.0); vec3 swTint = vec3(0.0); float swRough = 0.5; float swSun = 1.0;
   #if defined( USE_COLOR )
   for (int i = 0; i < ${MAX}; i++) { vec3 d = vColor.rgb - uSwFrom[i]; if (i < uSwN && swI < 0 && dot(d, d) < uSwC[i].x) swI = i; }
   #endif
   vec3 swPx = dFdx(vMicroPos), swPy = dFdy(vMicroPos);
   if (swI >= 0) {
     vec4 A = uSwA[swI]; swB = uSwB[swI]; swTint = uSwTint[swI];
-    vec3 ax = abs(vMicroNormal); vec2 uv, gx, gy; vec3 U, V;
-    if (ax.y > ax.x && ax.y > ax.z) { uv = vMicroPos.xz; gx = swPx.xz; gy = swPy.xz; U = vMicroX; V = vMicroZ; }
-    else if (ax.x > ax.z) { uv = vMicroPos.zy; gx = swPx.zy; gy = swPy.zy; U = vMicroZ; V = vMicroY; }
-    else { uv = vMicroPos.xy; gx = swPx.xy; gy = swPy.xy; U = vMicroX; V = vMicroY; }
+    vec3 ax = abs(vMicroNormal); vec2 uv, gx, gy; vec3 U, V, W;
+    if (ax.y > ax.x && ax.y > ax.z) { uv = vMicroPos.xz; gx = swPx.xz; gy = swPy.xz; U = vMicroX; V = vMicroZ; W = vMicroY * sign(vMicroNormal.y); }
+    else if (ax.x > ax.z) { uv = vMicroPos.zy; gx = swPx.zy; gy = swPy.zy; U = vMicroZ; V = vMicroY; W = vMicroX * sign(vMicroNormal.x); }
+    else { uv = vMicroPos.xy; gx = swPx.xy; gy = swPy.xy; U = vMicroX; V = vMicroY; W = vMicroZ * sign(vMicroNormal.z); }
     uv *= A.z; gx *= A.z; gy *= A.z;
+    // real depth in the joints: look into the picture along the line of sight (surface-shaders.js)
+    float deep = SW_DEEP[int(A.w + 0.5)] * A.z;
+    if (deep > 0.0 && swB.z > 0.99) {
+      vec3 eye = normalize(vViewPosition); float slant = max(dot(eye, W), 0.0);
+      vec2 sun = vec2(0.0);
+      #if NUM_DIR_LIGHTS > 0
+      vec3 L = directionalLights[0].direction; float up = dot(L, W);
+      if (up > 0.05) sun = vec2(dot(L, U), dot(L, V)) / max(up, 0.3) * deep;
+      #endif
+      vec3 found = swDepth(A.w, uv, gx, gy, -vec2(dot(eye, U), dot(eye, V)) / max(slant, 0.28) * deep, slant, sun);
+      uv = found.xy; swSun = found.z;
+    }
     vec4 t = textureGrad(uTile, vec3(uv, A.w), gx, gy);
     float e = 1.0 / 512.0;
     float hu = textureGrad(uTile, vec3(uv + vec2(e, 0.0), A.w), gx, gy).a - t.a, hv = textureGrad(uTile, vec3(uv + vec2(0.0, e), A.w), gx, gy).a - t.a;
@@ -185,7 +201,8 @@ function layer(m) {
         material.sheenColor = mix(swTint, vec3(1.0), 0.3) * swB.y; material.sheenRoughness = 0.6;
         #endif
       }
-      #include <lights_fragment_begin>`);
+      #include <lights_fragment_begin>`)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nif (swI >= 0) { reflectedLight.directDiffuse *= mix(0.35, 1.0, swSun); reflectedLight.directSpecular *= swSun; }');
   };
   m.customProgramCacheKey = () => `living|${key}`;
   m.needsUpdate = true;

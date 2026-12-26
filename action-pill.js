@@ -105,12 +105,12 @@ export function initActionPill(app) {
   app.refreshHooks.push(refresh);
 
   // Fade while a drag is going on, so the pill never sits under the pointer's work.
-  let last = '';
+  let last = null, lastFlags = -1;
   app.frameHooks.push(() => {
     const type = app.gestureType?.();
     const busy = (type && type !== 'view') || app.gizmoDragging?.();
-    const key = `${!!state.selected}|${state.selected?.uuid}|${state.extra.size}|${!!app.editMode?.active}|${!!state.presenting}|${!!app.walking}|${!!state.selected?.userData.hole}`;
-    if (key !== last) { last = key; refresh(); }
+    const flags = state.extra.size * 16 + (app.editMode?.active ? 8 : 0) + (state.presenting ? 4 : 0) + (app.walking ? 2 : 0) + (state.selected?.userData.hole ? 1 : 0);
+    if (state.selected !== last || flags !== lastFlags) { last = state.selected; lastFlags = flags; refresh(); }
     pill.classList.toggle('busy', !!busy);
   });
 }

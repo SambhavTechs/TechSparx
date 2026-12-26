@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { BODY, faceLayout, SCLERA, LIP } from './people.js';
+import { facePool } from './face-pool.js';
 
 export const MOODS = {
   happy: { name: 'Happy', smile: 0.9, open: 0, brow: 0.15, tilt: 0.08, lid: -0.75 },
@@ -44,7 +45,15 @@ export function initHumansPro(app) {
     inside: physical({ color: 0x3a1418, roughness: 0.6 }),
   };
 
+  // samples for frame-loop.js: the parts of a face that are not shared
+  app.warmHooks?.push(() => [shared.inside, shared.white, shared.cornea, physical({ roughness: 0.45, clearcoat: 0.4, side: THREE.DoubleSide }), physical({ roughness: 0.55, sheen: 0.6, side: THREE.DoubleSide })].map((m) => new THREE.Mesh(SPHERE, m)));
+
   const faces = new WeakMap();       // actor -> face rig
+  const pool = facePool(app.scene, () => app.sit.actors);
+  pool.add('white', SPHERE, shared.white); pool.add('pupil', SPHERE, shared.pupil); pool.add('catch', SPHERE, shared.catch); pool.add('wet', SPHERE, shared.wet);
+  pool.add('iris', SPHERE, physical({ roughness: 0.3, clearcoat: 1 }), true);
+  pool.add('brow', BROW, physical({ roughness: 0.8 }), true);
+  pool.add('lid', LID, physical({ roughness: 0.55, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffc4a8), side: THREE.DoubleSide }), true);
   const minds = new WeakMap();       // person object -> { mood, look, talking, ... }
 
   function mindOf(obj) {
@@ -68,9 +77,11 @@ export function initHumansPro(app) {
       idx.push(a, a + M, b, b, a + M, b + M);
     }
     geo.setIndex(idx);
-    let last = '';
+    let last = -1;
+    const nor = new Float32Array(at.length);
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage));
     return { geo, set(smile, open, round) {
-      const key = `${smile.toFixed(2)}|${open.toFixed(2)}|${round.toFixed(2)}`;
+      const key = (Math.round(smile * 100) + 200) * 1e6 + (Math.round(open * 100) + 200) * 1e3 + Math.round(round * 100);
       if (key === last) return;
       last = key;
       const w = 0.2 * (1 + 0.14 * Math.max(smile, 0) - 0.34 * round);
@@ -81,10 +92,12 @@ export function initHumansPro(app) {
         for (let j = 0; j < M; j++) {
           const a = (j / M) * Math.PI * 2, k = (l * (N + 1) * M + i * M + j) * 3;
           at[k] = x * hs; at[k + 1] = (y + Math.sin(a) * thick) * hs; at[k + 2] = (z + Math.cos(a) * thick * 0.75) * hs;
+          const ny = Math.sin(a) * 0.75, nz = Math.cos(a), nx = u * 0.45 * (0.4 + Math.abs(nz)), nl = Math.sqrt(nx * nx + ny * ny + nz * nz);      // round across, turning with the curve of the mouth
+          nor[k] = nx / nl; nor[k + 1] = ny / nl; nor[k + 2] = nz / nl;
         }
       }
       geo.attributes.position.needsUpdate = true;
-      geo.computeVertexNormals();
+      geo.attributes.normal.needsUpdate = true;
     } };
   }
 
@@ -106,8 +119,10 @@ export function initHumansPro(app) {
     const brow = physical({ color: paint ?? person.hairColor, roughness: 0.8 });
     const lip = physical({ color: paint ?? LIP, roughness: 0.45, clearcoat: 0.4, side: THREE.DoubleSide });   // a frown is the smile flipped
     const iris = physical({ color: paint ?? IRIS[(obj.userData.id ?? 0) % IRIS.length], roughness: 0.3, clearcoat: 1 });
+    const shareAs = new Map([[iris, 'iris'], [brow, 'brow'], [skin, 'lid'], [shared.white, 'white'], [shared.pupil, 'pupil'], [shared.wet, 'wet'], [shared.catch, 'catch']]), pooled = [];
     const mesh = (geo, mat, parent, at, s) => {
       const m = new THREE.Mesh(geo, mat);
+      if (live && !paint && shareAs.has(mat)) { m.userData.pool = shareAs.get(mat); pooled.push(m); }      // drawn together with everyone else's (face-pool.js)
       m.position.copy(at);
       if (typeof s === 'number') m.scale.setScalar(s); else m.scale.copy(s);
       m.raycast = () => {};
@@ -142,8 +157,9 @@ export function initHumansPro(app) {
     const open = mesh(SPHERE, shared.inside, group, V(0, -hs * 0.45, hs * 0.8), V(hs * 0.1, hs * 0.02, hs * 0.05));
     mouth.visible = !live;
     if (live) open.position.set(0, -hs * 0.4, hs * 0.872);
-    const face = { group, eyes, lids, brows, mouth, open, hs, lips, live: !!live, own: [skin, brow, lip, iris], key: faceKey(person) };
+    const face = { group, eyes, lids, brows, mouth, open, hs, lips, pooled, none: [], live: !!live, own: [skin, brow, lip, iris], key: faceKey(person) };
     faces.set(actor, face);
+    actor.face = face;
     return face;
   }
   const faceKey = (p) => `${p.kind}|${p.skin}|${p.hairColor}|${p.paint ?? ''}|${!!app.livingBody}|${p.persona?.face?.slice(4) ?? ''}`;
@@ -164,7 +180,8 @@ export function initHumansPro(app) {
 
   /* ----------------------------------------------------------- each frame */
 
-  const tmp = { p: new THREE.Vector3(), q: new THREE.Quaternion(), inv: new THREE.Quaternion(), d: new THREE.Vector3(), e: new THREE.Euler(0, 0, 0, 'YXZ'), want: new THREE.Quaternion() };
+  const tmp = { acc: new THREE.Vector3(), turn: new THREE.Euler(), p: new THREE.Vector3(), q: new THREE.Quaternion(), inv: new THREE.Quaternion(), d: new THREE.Vector3(), e: new THREE.Euler(0, 0, 0, 'YXZ'), want: new THREE.Quaternion() };
+  const EASED = ['smile', 'open', 'brow', 'tilt', 'lid'];
   let time = 0;
 
   app.frameHooks.push((dt) => {
@@ -177,7 +194,8 @@ export function initHumansPro(app) {
       const person = obj.userData.person;
       if (!person) continue;
       let face = faces.get(actor);
-      if (!face || face.key !== faceKey(person)) face = buildFace(actor, person, obj);
+      if (!face || (face.of !== person || face.living !== !!app.livingBody) && face.key !== faceKey(person)) face = buildFace(actor, person, obj);
+      face.of = person; face.living = !!app.livingBody;
       const mind = mindOf(obj);
       const driven = app.sit.drives.has(obj);
       const posing = app.sit.posing(obj);
@@ -185,7 +203,7 @@ export function initHumansPro(app) {
       // mood: ease every feature toward the target mood
       const goal = MOODS[targetMood(mind, time)] ?? MOODS.happy;
       const k = 1 - Math.exp(-dt * 6);
-      for (const key of ['smile', 'open', 'brow', 'tilt', 'lid']) mind.cur[key] += (goal[key] - mind.cur[key]) * k;
+      for (const key of EASED) mind.cur[key] += (goal[key] - mind.cur[key]) * k;
       let open = mind.cur.open;
       if (goal.talk && !still) open = 0.12 + 0.45 * Math.abs(Math.sin(time * 10.5 + actor.phase)) * (0.6 + 0.4 * Math.sin(time * 3.1));
 
@@ -196,7 +214,7 @@ export function initHumansPro(app) {
       const shut = mind.blink > 0 ? Math.sin((1 - mind.blink / 0.13) * Math.PI) : 0;
       mind.blink = Math.max(0, mind.blink - dt);
       const lid = THREE.MathUtils.lerp(face.live ? mind.cur.lid * 0.3 + 0.03 : mind.cur.lid, face.live ? 0.52 : 1.55, shut);
-      face.lids.forEach((l) => { l.rotation.x = lid; });
+      for (const l of face.lids) l.rotation.x = lid;
 
       const hs = face.hs;
       for (const b of face.brows) {
@@ -250,12 +268,12 @@ export function initHumansPro(app) {
       const h = mind.hair;
       if (!still) {
         const vel = tmp.d.copy(tmp.p).sub(mind.lastPos ?? tmp.p).divideScalar(Math.max(dt, 1e-3));
-        const acc = vel.clone().sub(mind.lastVel).divideScalar(Math.max(dt, 1e-3));
+        const acc = tmp.acc.copy(vel).sub(mind.lastVel).divideScalar(Math.max(dt, 1e-3));
         mind.lastVel.copy(vel);
-        mind.lastPos = tmp.p.clone();
+        (mind.lastPos ??= new THREE.Vector3()).copy(tmp.p);
         actor.head.getWorldQuaternion(tmp.q);
         acc.applyQuaternion(tmp.inv.copy(tmp.q).invert());
-        const yaw = new THREE.Euler().setFromQuaternion(tmp.q, 'YXZ').y;
+        const yaw = tmp.turn.setFromQuaternion(tmp.q, 'YXZ').y;
         let spin = mind.lastYaw == null ? 0 : yaw - mind.lastYaw;
         if (spin > Math.PI) spin -= Math.PI * 2; else if (spin < -Math.PI) spin += Math.PI * 2;
         mind.lastYaw = yaw;
@@ -265,7 +283,9 @@ export function initHumansPro(app) {
         h.ax = clamp(h.ax + h.vx * dt, -0.3, 0.3);
         h.az = clamp(h.az + h.vz * dt, -0.3, 0.3);
       }
-      actor.hairPivot.rotation.set(h.ax, 0, h.az);
+      // hair that hangs has chains of its own (soft-motion.js), so its root only nods along
+      const loose = app.livingBody ? 0.35 : 1;
+      actor.hairPivot.rotation.set(h.ax * loose, 0, h.az * loose);
 
       // loose clothing (hoods, jacket hems, coat tails, backpacks): heavier and slower than
       // hair, it trails behind when walking and sways from side to side with each step
@@ -280,6 +300,7 @@ export function initHumansPro(app) {
         c.az = clamp(c.az + c.vz * dt, -0.22, 0.22);
       }
       actor.loosePivot.rotation.set(c.ax, 0, c.az);
+      app.livingBody?.settle?.(actor, dt, camera.position.distanceTo(tmp.p) / height * (camera.fov / 36), still);
 
     }
   });

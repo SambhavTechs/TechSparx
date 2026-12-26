@@ -2,13 +2,14 @@
 // (ambient occlusion), a gentle glow on bright highlights (bloom), and crisp
 // shadows that follow the model.
 //
-// The view is always drawn at the screen's own resolution. On slower computers it steps down
+// The view is never drawn below the screen's own resolution (frame-loop.js adds pixels when there is time to spare). On slower computers it steps down
 // the effects, how often shadows are redrawn and how far away detail goes, never the sharpness:
 // drawing fewer pixels only blurred the picture and saved next to nothing.
 // Settings → Graphics can pin it to Studio or Fast.
 
 import * as THREE from 'three';
 import { buildDetail } from './detail.js';
+import { warmPlain } from './frame-loop.js';
 
 // The screen effects are extras: if one cannot be downloaded, the app still opens and draws plainly.
 const [EffectComposer, RenderPass, GTAOPass, GlowPass, OutputPass] = await Promise.all(
@@ -173,22 +174,31 @@ export function initStudio(app) {
 
   // Average frame time. Too slow for 60 pictures a second: go one step lighter (two when it is far off). After ten
   // smooth seconds it tries a richer step again, and waits a minute before the next try if that was too much.
-  let frames = 0, spent = 0, last = performance.now();
+  let frames = 0, spent = 0, hiccups = 0, plain = '', last = performance.now();
   function watch() {
     const now = performance.now();
     const dt = now - last;
     last = now;
     if (mode !== 'auto' || document.hidden || dt > 250) return;   // a hidden tab or a pause is not slowness
     if (onMap !== app.openMap) { onMap = app.openMap; frames = spent = goodFor = tried = 0; step = onMap ? mapStep() : 0; apply(); return; }     // a new place is judged afresh
+    // building something new holds up a frame or two; that says nothing about the next ones
+    if (dt > 70 && frames && dt > (spent / frames) * 3 && ++hiccups < 6) return;
     frames++;
     spent += dt;
     if (frames < 45) return;
     const average = spent / frames;
-    frames = spent = 0;
+    frames = spent = hiccups = 0;
+    if ((average > 18.5 || app.frame?.watch.ms > 16.6) && app.frame?.sharp.relax(now)) return;      // extra pixels go before any effect does
     if (average > 18.5) {
       if (goodFor < 3 && tried) tried = now + 60000;
       goodFor = 0;
-      if (step < LIGHTEST) { step = Math.min(LIGHTEST, step + (average > 28 ? 2 : 1)); apply(); if (onMap) localStorage.setItem(MAP_KEY, `${step}@${Date.now()}`); }
+      const next = Math.min(LIGHTEST, step + (average > 28 ? 2 : 1));
+      if (next === LIGHTEST && plain !== 'ready') {                   // its shaders are built first, without holding up the view
+        if (step < LIGHTEST - 1) { step = LIGHTEST - 1; apply(); }
+        if (!plain) { plain = 'coming'; warmPlain(app).catch(() => {}).then(() => { plain = 'ready'; }); }
+        return;
+      }
+      if (step < LIGHTEST) { step = next; apply(); if (onMap) localStorage.setItem(MAP_KEY, `${step}@${Date.now()}`); }
     } else if (++goodFor > 13 && step > (onMap && step === LIGHTEST ? LIGHTEST : 0) && now > tried) { step--; tried = 1; goodFor = 0; apply(); }
   }
 
@@ -372,6 +382,7 @@ export function initStudio(app) {
     composer,                            // graphics-ultra.js adds depth of field to it
     resize,                              // after changing the renderer's pixel ratio (4K pictures)
     get mode() { return mode; },
+    get rich() { return step === 0; },     // nothing has been turned down
     get level() { return level; },
     get detail() { return STEPS[step].detail; },      // open-world.js, open-world-city.js and crowd.js bring their fine versions closer by this much
     get merged() { return !!finish && !!app.peak?.on; },

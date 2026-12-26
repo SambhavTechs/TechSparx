@@ -297,7 +297,7 @@ export function initSit(app) {
     turn: obj.quaternion.clone(), scale: obj.scale.clone(),
   });
 
-  const time = { t: 0 };
+  const time = { t: 0 }, rigs = new WeakMap(), spare = { scale: V(0, 0, 0), e: new THREE.Euler(0, 0, 0, 'YXZ'), q: new THREE.Quaternion() };
   app.frameHooks.push((dt) => {
     time.t += dt;
     const live = alive && !reduced.matches;
@@ -335,35 +335,32 @@ export function initSit(app) {
         if (a.t >= 1) actor.anim = null;
       } else if (drive?.rig) {
         rig = drive.rig;
-        const key = `${textOf(person)}|${drive.key}`;
-        if (actor.key !== key) { shapeActor(actor, person, rig, key); actor.key = key; }
+        if (!app.livingBody) { const key = `${textOf(person)}|${drive.key}`; if (actor.key !== key) { shapeActor(actor, person, rig, key); actor.key = key; } }
         if (drive.bob && !app.livingBody) hip.y += drive.bob;
       } else {
-        rig = rigOf(person);
-        const key = `${obj.geometry.uuid}|${textOf(person)}`;
-        if (actor.key !== key) { shapeActor(actor, person, rig); actor.key = key; }
+        rig = rigs.get(person) ?? rigs.set(person, rigOf(person)).get(person);
+        if (!app.livingBody) { const key = `${obj.geometry.uuid}|${textOf(person)}`; if (actor.key !== key) { shapeActor(actor, person, rig); actor.key = key; } }
       }
       actor.rig = rig;
 
       const size = sizeOf(person);
-      actor.root.matrix.compose(hip, turn, scale.clone().multiplyScalar(size));
+      actor.root.matrix.compose(hip, turn, spare.scale.copy(scale).multiplyScalar(size));
       actor.frame.position.copy(BODY.hip).negate();
-      actor.chest.quaternion.copy(spineTurn(rig));
-      actor.head.quaternion.copy(headTurn(rig));
+      actor.chest.quaternion.setFromEuler(spare.e.set(rig.spine[0], rig.spine[1], rig.spine[2], 'YXZ'));
+      actor.head.quaternion.setFromEuler(spare.e.set(rig.head[0], rig.head[1], 0, 'YXZ'));
       actor.chest.scale.setScalar(1);
       if (live && !posing && editing?.obj !== obj) {
         const t = time.t + actor.phase * 7, p = actor.phase;
         const breath = Math.sin(t * 1.7);
         actor.chest.scale.set(1 + breath * 0.008, 1 + breath * 0.006, 1 + breath * 0.022);
-        const e = new THREE.Euler(
+        const e = spare.e.set(
           Math.sin(t * 0.43 + p) * 0.018 + breath * 0.006, Math.sin(t * 0.29 + p * 2) * 0.035, Math.sin(t * 0.37 + p * 3) * 0.02, 'YXZ');
-        actor.chest.quaternion.multiply(new THREE.Quaternion().setFromEuler(e));
+        actor.chest.quaternion.multiply(spare.q.setFromEuler(e));
         // the head rests, then turns to something new, like someone looking about
         const beat = t / 3.6, n = Math.floor(beat), f = ease(clamp((beat - n) * 2.6, 0, 1));
-        const gaze = (i) => [Math.sin(i * 12.9898 + p) * 0.16, Math.sin(i * 78.233 + p * 1.7) * 0.6];
-        const from = gaze(n - 1), to = gaze(n);
-        e.set(from[0] + (to[0] - from[0]) * f, from[1] + (to[1] - from[1]) * f, Math.sin(t * 0.5 + p) * 0.03, 'YXZ');
-        actor.head.quaternion.multiply(new THREE.Quaternion().setFromEuler(e));
+        const x0 = Math.sin((n - 1) * 12.9898 + p) * 0.16, y0 = Math.sin((n - 1) * 78.233 + p * 1.7) * 0.6, x1 = Math.sin(n * 12.9898 + p) * 0.16, y1 = Math.sin(n * 78.233 + p * 1.7) * 0.6;
+        e.set(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, Math.sin(t * 0.5 + p) * 0.03, 'YXZ');
+        actor.head.quaternion.multiply(spare.q.setFromEuler(e));
       }
       app.livingBody?.pose(obj, actor, person, rig, { dt, live, posing: posing || editing?.obj === obj, animating: !!actor.anim, seated: !!person.seat });
       actor.root.matrixWorldNeedsUpdate = true;
@@ -372,9 +369,9 @@ export function initSit(app) {
   });
 
   // While a person is drawn live, their still shape is left out of the picture on screen.
-  const render = app.renderFrame;
+  const render = app.renderFrame, hidden = [];
   app.renderFrame = (picture = false) => {
-    const hidden = [];
+    hidden.length = 0;
     for (const [obj, actor] of actors) {
       if (!actor.root.visible) continue;
       if (picture && !app.livingBody) { actor.root.visible = false; continue; }

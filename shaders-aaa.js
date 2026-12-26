@@ -2,6 +2,7 @@
 // Exposed as window.TechSparxShaders = { applyHardArchitecturePBR, createParallaxInteriorGlass }.
 
 import * as THREE from 'three';
+import { depthGLSL } from './surface-shaders.js';
 
 const rng = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const cache = {};
@@ -47,6 +48,35 @@ function surfaceTexture(type) {
   return (cache[type] = t);
 }
 
+// How deep each wall goes, in metres. The picture shifts with your view so joints and gaps have real depth (surface-shaders.js).
+const DEEP = { brick: 0.016, stone: 0.03, slate: 0.02, timber: 0.005 };
+const chunk = (name) => THREE.ShaderChunk[name].replace(/v(BumpMap|RoughnessMap)Uv/g, 'deepUv');
+function addDepth(shader, metres) {
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <bumpmap_pars_fragment>', `vec2 deepUv; float deepSun = 1.0;
+      ${chunk('bumpmap_pars_fragment')}
+      ${depthGLSL('wallDepth', '', 'textureGrad(bumpMap, q, gx, gy).g')}`)
+    .replace('#include <roughnessmap_fragment>', chunk('roughnessmap_fragment'))
+    .replace('#include <color_fragment>', `deepUv = vBumpMapUv;
+      {
+        vec2 gx = dFdx(vBumpMapUv), gy = dFdy(vBumpMapUv);
+        vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0), eye = normalize(vViewPosition);
+        vec3 a = cross(py, n), b = cross(n, px); float det = dot(px, a);
+        if (abs(det) > 1e-12) {
+          vec3 U = (a * gx.x + b * gy.x) / det, V = (a * gx.y + b * gy.y) / det;       // how the picture runs along the wall
+          float slant = max(dot(eye, n), 0.0); vec2 sun = vec2(0.0);
+          #if NUM_DIR_LIGHTS > 0
+          vec3 L = directionalLights[0].direction; float up = dot(L, n);
+          if (up > 0.05) sun = vec2(dot(L, U), dot(L, V)) / max(up, 0.3) * ${metres.toFixed(4)};
+          #endif
+          vec3 found = wallDepth(vBumpMapUv, gx, gy, -vec2(dot(eye, U), dot(eye, V)) / max(slant, 0.28) * ${metres.toFixed(4)}, slant, sun);
+          deepUv = found.xy; deepSun = found.z;
+        }
+      }
+      #include <color_fragment>`)
+    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= mix(0.35, 1.0, deepSun); reflectedLight.directSpecular *= deepSun;');
+}
+
 const ROUGH = { brick: 0.88, concrete: 0.9, stone: 0.84, timber: 0.78, slate: 0.8 };
 
 // Hard, matte building surface with dirt at the foot of the wall and rain streaks running down it.
@@ -78,6 +108,7 @@ function applyHardArchitecturePBR(mat, type = 'concrete') {
       .replace('#include <roughnessmap_fragment>',
       `#include <roughnessmap_fragment>
       roughnessFactor = clamp(roughnessFactor, 0.78, 0.95);`);
+    if (DEEP[type]) addDepth(shader, DEEP[type]);
   };
   mat.customProgramCacheKey = () => `hardarch-${type}`;
   mat.needsUpdate = true;

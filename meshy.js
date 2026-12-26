@@ -9,8 +9,7 @@
 // Finished characters are kept in this browser (IndexedDB). Projects only remember which one a person wears.
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { gltfLoader } from './asset-pipeline.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
 const LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
@@ -78,7 +77,7 @@ const later = (s) => new Promise((r) => setTimeout(r, s * 1000));
 /* ====================================================================== the app */
 
 export function initMeshy(app) {
-  const { $, state, world, scene } = app, loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const { $, state, world, scene } = app, loader = gltfLoader(app.renderer);
   const isPerson = (o) => !!o?.userData.person && !o.userData.hole;
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 

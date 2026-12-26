@@ -6,9 +6,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { gltfLoader as sharedLoader, bake, bakeNow } from './asset-pipeline.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import {
@@ -56,7 +54,9 @@ import { initWorkshopLab } from './workshop-lab.js';
 import { initQuests } from './npc-quests.js';
 import { CARS } from './car-forge.js';
 import { detailUniform } from './detail.js';
-import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { skinTable, SKIN_GLSL } from './surface-shaders.js';
+import { SOFT_GLSL } from './soft-motion.js';
+import { warmUp, startLoop } from './frame-loop.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -265,6 +265,7 @@ const app = {
   $, $$, state, world, scene, camera, controls, renderer, raycaster, FLOOR_SIZE,
   revision: 0,                      // changes whenever the creation changes
   pointerTools: {},                 // tools added by other files
+  warmHooks: [],                    // each gives samples of what may be added, so their shaders are ready (frame-loop.js)
   frameHooks: [], refreshHooks: [], dragHooks: [], dropHooks: [], closers: [], hiddenInPictures: [],
   buildActions: {},                 // extra Build tool modes added by other files
 };
@@ -285,6 +286,7 @@ function makeMaterial() {
     uDetail: detailUniform, uSurf: { value: 0 },
     uPalC: { value: Array.from({ length: 8 }, () => new THREE.Color(-9, -9, -9)) },
     uPalL: { value: new Float32Array(8).fill(-1) },
+    uSkin: { value: skinTable() },         // how light bleeds under skin (surface-shaders.js)
   };
   material.userData.wiggle = uniforms;
   material.onBeforeCompile = (shader) => {
@@ -295,7 +297,9 @@ function makeMaterial() {
       uniform sampler2D uMicro; uniform vec3 uMicroSet;
       uniform sampler2DArray uDetail; uniform int uSurf; uniform vec3 uPalC[8]; uniform float uPalL[8];
       varying vec3 vMicroPos; varying vec3 vMicroNormal; varying vec3 vMicroX; varying vec3 vMicroY; varying vec3 vMicroZ;
+      uniform sampler2D uSkin;
     ${shader.fragmentShader}`
+      .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\n${SKIN_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec3 microBlend = pow(abs(normalize(vMicroNormal)), vec3(4.0));
       microBlend /= max(microBlend.x + microBlend.y + microBlend.z, 1e-4);
@@ -399,27 +403,32 @@ function makeMaterial() {
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
       if (dLayer > 0.5 && dLayer < 1.5) {
-        // Skin lets light in (subsurface scattering, approximated): it spills warm and red past
-        // the shadow line instead of cutting off hard, and thin edges glow when lit from behind.
-        vec3 scatter = vec3(0.0);
-        for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
-          vec3 L = directionalLights[i].direction;
-          float ndl = dot(normal, L);
-          float wrap = max(0.0, (ndl + 0.5) / 1.5) - max(0.0, ndl);
-          float rim = pow(1.0 - max(dot(normal, geometryViewDir), 0.0), 3.0);
-          float behind = pow(clamp(dot(geometryViewDir, -L), 0.0, 1.0), 5.0) * rim;
-          scatter += directionalLights[i].color * (wrap * vec3(0.62, 0.36, 0.28) + behind * vec3(1.0, 0.36, 0.22) * 0.45);
-        }
-        reflectedLight.directDiffuse += scatter * diffuseColor.rgb * 0.85;
+        // Skin lets light in: it spills warm and red past the shadow line, further where the skin curves
+        // sharply, and thin edges glow when lit from behind (looked up in a table, surface-shaders.js).
+        reflectedLight.directDiffuse += skinGlow(normal, geometryViewDir, nonPerturbedNormal, vViewPosition) * diffuseColor.rgb * 0.85;
         // a touch of blood-warm light in the shade, so skin never looks grey
         reflectedLight.indirectDiffuse *= vec3(1.03, 0.99, 0.97);
       }
       #endif`);
     shader.vertexShader = `
+      #ifdef SOFT_BODY
+      attribute vec2 aSoft; uniform vec3 uHair[6]; uniform vec3 uHem[6];
+      ${SOFT_GLSL('uHair')}
+      ${SOFT_GLSL('uHem')}
+      #endif
       uniform int uMode; uniform float uTime; uniform float uEnergy;
       uniform vec3 uOffset; uniform vec3 uCenter; uniform vec3 uHalf;
       varying vec3 vMicroPos; varying vec3 vMicroNormal; varying vec3 vMicroX; varying vec3 vMicroY; varying vec3 vMicroZ;
-    ${shader.vertexShader}`.replace('#include <project_vertex>', `#include <project_vertex>
+    ${shader.vertexShader}`.replace('#include <project_vertex>', `
+      #ifdef SOFT_BODY
+      // hanging hair and hems trail behind and settle (soft-motion.js)
+      #ifdef USE_SKINNING
+      transformed += uHemBend(position, aSoft.y);
+      #else
+      transformed += uHairBend(position, aSoft.x);
+      #endif
+      #endif
+      #include <project_vertex>
       vec3 microScale = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
       #ifdef USE_SKINNING
       vMicroPos = position * microScale;                 // cloth and skin detail stays put on a bending limb
@@ -992,8 +1001,7 @@ function restore(snap) {
 
 /* ============================================================== library */
 
-const dracoLoader = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/');
-const gltfLoader = new GLTFLoader().setDRACOLoader(dracoLoader).setMeshoptDecoder(MeshoptDecoder);
+const gltfLoader = sharedLoader(renderer);      // Meshopt, Draco and KTX2, unpacked in worker threads (asset-pipeline.js)
 const modelCache = new Map();
 
 function loadModel(url) {
@@ -1009,90 +1017,11 @@ function loadModel(url) {
   return modelCache.get(url);
 }
 
-function texturePixels(texture) {
-  const image = texture?.image;
-  if (!image?.width) return null;
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.min(image.width, 1024);
-    canvas.height = Math.min(image.height, 1024);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return ctx.getImageData(0, 0, canvas.width, canvas.height);
-  } catch {
-    return null;
-  }
-}
-
-// Combine every part of a model into one paintable, sculptable shape.
-function bakeModel(root) {
-  root.updateMatrixWorld(true);
-  const positions = [];
-  const colors = [];
-  const pixelCache = new Map();
-  const v = new THREE.Vector3();
-  const uv = new THREE.Vector2();
-  const color = new THREE.Color();
-  const texel = new THREE.Color();
-
-  root.traverse((node) => {
-    if (!node.isMesh) return;
-    const g = node.geometry;
-    const pos = g.attributes.position;
-    const index = g.index;
-    const count = index ? index.count : pos.count;
-    const flipped = node.matrixWorld.determinant() < 0;
-    const groups = Array.isArray(node.material) && g.groups.length ? g.groups : [{ start: 0, count, materialIndex: 0 }];
-    for (const group of groups) {
-      const material = Array.isArray(node.material) ? node.material[group.materialIndex] : node.material;
-      const map = material.map;
-      if (map && !pixelCache.has(map)) pixelCache.set(map, texturePixels(map));
-      const pixels = map ? pixelCache.get(map) : null;
-      const uvs = pixels ? g.attributes[map.channel ? `uv${map.channel}` : 'uv'] : null;
-      if (uvs) map.updateMatrix();
-      const end = Math.min(group.start + group.count, count);
-      for (let i = group.start; i + 2 < end; i += 3) {
-        for (const k of flipped ? [0, 2, 1] : [0, 1, 2]) {
-          const idx = index ? index.getX(i + k) : i + k;
-          v.fromBufferAttribute(pos, idx);
-          if (node.isSkinnedMesh) node.applyBoneTransform(idx, v);
-          v.applyMatrix4(node.matrixWorld);
-          positions.push(v.x, v.y, v.z);
-          color.copy(material.color ?? texel.set(0xcccccc));
-          if (uvs) {
-            uv.fromBufferAttribute(uvs, idx).applyMatrix3(map.matrix);
-            const x = Math.min(pixels.width - 1, Math.floor(THREE.MathUtils.euclideanModulo(uv.x, 1) * pixels.width));
-            const y = Math.min(pixels.height - 1, Math.floor(THREE.MathUtils.euclideanModulo(map.flipY ? 1 - uv.y : uv.y, 1) * pixels.height));
-            const o = (y * pixels.width + x) * 4;
-            texel.setRGB(pixels.data[o] / 255, pixels.data[o + 1] / 255, pixels.data[o + 2] / 255, THREE.SRGBColorSpace);
-            color.multiply(texel);
-          }
-          if (g.attributes.color) color.multiply(texel.fromBufferAttribute(g.attributes.color, idx));
-          colors.push(color.r, color.g, color.b);
-        }
-      }
-    }
-  });
-
-  if (!positions.length) throw new Error('That model has no solid parts.');
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  out.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-
-  // Normalize: a standard height, without letting flat models get enormous.
-  out.computeBoundingBox();
-  const size = out.boundingBox.getSize(new THREE.Vector3());
-  let scale = MODEL_HEIGHT / (size.y || 1);
-  const span = Math.max(size.x, size.z) * scale;
-  if (span > MODEL_MAX_SPAN) scale *= MODEL_MAX_SPAN / span;
-  out.scale(scale, scale, scale);
-  // Smooth shading across the many small facets of a low-poly model, but keep real
-  // corners (sharper than 60°) crisp. Flat per-triangle normals look faceted and glinty.
-  const smooth = toCreasedNormals(out, Math.PI / 3);
-  if (smooth !== out) out.dispose();
-  centerGeometry(smooth);
-  return smooth;
-}
+// Combine every part of a model into one paintable, sculptable shape: at a standard height, smooth
+// across small facets and crisp at real corners. Loaded models are joined in a background thread.
+const BAKE = { height: MODEL_HEIGHT, span: MODEL_MAX_SPAN };
+function bakeModel(root) { const g = bakeNow(root, BAKE); centerGeometry(g); return g; }
+async function bakeModelAway(root) { const g = await bake(root, BAKE); centerGeometry(g); return g; }
 
 function guessJiggle(name) {
   if (/cable|wire|rope|cord/i.test(name)) return 'cable';
@@ -1112,7 +1041,7 @@ async function addModelFromUrl(url, name, credit = '') {
     let hero = null, heroSource = url.startsWith('proc:') && CARS[url.slice(5)] ? null : window.TechSparxModels?.heroUrl(name);       // real CC0 high-poly model when online
     if (heroSource) hero = await Promise.race([loadModel(heroSource), new Promise((r) => setTimeout(r, 6000))]).catch(() => null);
     const car = url.startsWith('proc:') && CARS[url.slice(5)] ? url.slice(5) : null;       // our own cars keep their design, so the Panel Workshop can swap parts
-    spawn(bakeModel((hero ?? gltf).scene), name, { ...(car ? { car: { id: car } } : {}), credit: hero ? "CC0 model (Khronos glTF Sample Assets)" : credit, jiggle: guessJiggle(name), aaa: true });
+    spawn(await bakeModelAway((hero ?? gltf).scene), name, { ...(car ? { car: { id: car } } : {}), credit: hero ? "CC0 model (Khronos glTF Sample Assets)" : credit, jiggle: guessJiggle(name), aaa: true });
   } catch (error) {
     console.error(error);
     toast(`Sorry, "${name}" could not be loaded.`);
@@ -2713,13 +2642,14 @@ function wiggleKick(obj, strength = 1) {
 
 const MODES = { sheet: 1, cable: 2, jelly: 3 };
 
+const wiggleMove = new THREE.Vector3(), wiggleTurn = new THREE.Quaternion();
 function updateWiggle(dt, time) {
   for (const obj of world.children) {
     const uniforms = obj.material.userData.wiggle;
     uniforms.uMode.value = MODES[obj.userData.jiggle] ?? 0;
     if (!obj.userData.jiggle) continue;
     const m = motionOf(obj);
-    const delta = obj.position.clone().sub(m.last);
+    const delta = wiggleMove.copy(obj.position).sub(m.last);
     m.last.copy(obj.position);
     // The soft parts lag behind, then spring back.
     m.offset.addScaledVector(delta, -0.7);
@@ -2731,7 +2661,7 @@ function updateWiggle(dt, time) {
     const bounds = obj.geometry.boundingBox;
     bounds.getCenter(uniforms.uCenter.value);
     bounds.getSize(uniforms.uHalf.value).multiplyScalar(0.5);
-    uniforms.uOffset.value.copy(m.offset).applyQuaternion(obj.quaternion.clone().invert()).divide(obj.scale);
+    uniforms.uOffset.value.copy(m.offset).applyQuaternion(wiggleTurn.copy(obj.quaternion).invert()).divide(obj.scale);
     uniforms.uEnergy.value = m.energy < 0.002 ? 0 : m.energy / Math.max(0.2, obj.scale.y);
     uniforms.uTime.value = time;
   }
@@ -3475,16 +3405,18 @@ initQuests(app);              // quests, dialogue and rewards for people
 initMobile(app);
 rememberToolDefaults();
 resize();
-const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 1 / 30);
-  if (!app.walking) controls.update();
-  updateWiggle(dt, clock.elapsedTime);
-  selectionBox.visible = !!state.selected && !app.seamsShown;      // a picked shape shows its own seams instead (real-scapes.js)
-  if (state.selected) selectionBox.box.copy(worldBox(state.selected));
-  updateHandles();
-  if (!app.holdStill) app.frameHooks.forEach((hook) => hook(dt));      // a ray-traced picture needs everyone to stand still
-  if (app.renderFrame) app.renderFrame(); else renderer.render(scene, camera);
+// One loop, started once every shader is ready (frame-loop.js).
+await warmUp(app);
+startLoop(app, {
+  update(dt, time) {
+    if (!app.walking) controls.update();
+    updateWiggle(dt, time);
+    selectionBox.visible = !!state.selected && !app.seamsShown;      // a picked shape shows its own seams instead (real-scapes.js)
+    if (state.selected) selectionBox.box.copy(worldBox(state.selected));
+    updateHandles();
+    if (!app.holdStill) for (const hook of app.frameHooks) hook(dt);      // a ray-traced picture needs everyone to stand still
+  },
+  draw() { if (app.renderFrame) app.renderFrame(); else renderer.render(scene, camera); },
 });
 window.techSparxReady = true;
 $('#bootError').hidden = true;

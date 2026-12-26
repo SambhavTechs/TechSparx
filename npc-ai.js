@@ -24,17 +24,17 @@ const clamp = THREE.MathUtils.clamp;
 const rand = (a, b) => a + Math.random() * (b - a);
 
 // Arms and legs for each moment of a stride, and a few standing gestures.
-function walkRig(ph) {
+function walkRig(ph, r = { legR: [[0.04, -1, 0], [0, -1, 0]], legL: [[0.04, -1, 0], [0, -1, 0]], armR: [[0.14, -1, 0], [0.06, -1, 0]], armL: [[0.14, -1, 0], [0.06, -1, 0]], spine: [0.05, 0, 0], head: [0, 0] }) {
   const s = Math.sin(ph), c = Math.cos(ph);
   const swing = 0.5 * s;
-  return {
-    legR: [[0.04, -1, swing], [0, -1, swing - 0.6 * Math.max(0, c)]],
-    legL: [[0.04, -1, -swing], [0, -1, -swing - 0.6 * Math.max(0, -c)]],
-    armR: [[0.14, -1, -0.42 * s], [0.06, -1, -0.42 * s + 0.32]],
-    armL: [[0.14, -1, 0.42 * s], [0.06, -1, 0.42 * s + 0.32]],
-    spine: [0.05, 0.07 * s, 0], head: [0, -0.04 * s],
-  };
+  r.legR[0][2] = swing; r.legR[1][2] = swing - 0.6 * Math.max(0, c);
+  r.legL[0][2] = -swing; r.legL[1][2] = -swing - 0.6 * Math.max(0, -c);
+  r.armR[0][2] = -0.42 * s; r.armR[1][2] = -0.42 * s + 0.32;
+  r.armL[0][2] = 0.42 * s; r.armL[1][2] = 0.42 * s + 0.32;
+  r.spine[1] = 0.07 * s; r.head[1] = -0.04 * s;
+  return r;
 }
+const WALK = [];      // the names of the moments of a stride
 const STAND = { legR: [[0.04, -1, 0], [0.04, -1, 0]], legL: [[0.04, -1, 0], [0.04, -1, 0]] };
 const GESTURES = {
   inspect: { ...STAND, armR: [[0.2, -0.6, 0.8], [0.05, -0.35, 1]], armL: [[0.16, -1, 0.1], [0.08, -1, 0.3]], spine: [0.32, 0, 0], head: [0.38, 0] },
@@ -465,7 +465,7 @@ export function initNpcAI(app) {
       b.phase += (dt * pace) / (1.25 * h) * Math.PI * 2;
       const q = Math.round((b.phase / (Math.PI * 2)) * STEPS) % STEPS;
       const ph = (q / STEPS) * Math.PI * 2;
-      drive(obj, walkRig(ph), `walk${q}`, Math.abs(Math.cos(ph)) * 0.012 * h);
+      drive(obj, b.stride = walkRig(ph, b.stride), WALK[q] ??= `walk${q}`, Math.abs(Math.cos(ph)) * 0.012 * h);
       app.humans?.setMood(obj, t.then?.type === 'sit' ? 'tired' : null);
       return;
     }
