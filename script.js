@@ -35,6 +35,7 @@ import { initVision } from './vision.js';
 import { initHouse } from './house.js';
 import { initMotion } from './motion.js';
 import { initCadStudio } from './cad-studio.js';
+import { initPrecision } from './precision-tools.js';
 import { initGlide } from './glide.js';
 import { initWalk } from './walk.js';
 import { initCircuit } from './circuit.js';
@@ -99,6 +100,7 @@ const ICONS = {
   fluid: '<path d="M12 3c3.6 4.6 6 7.7 6 11a6 6 0 0 1-12 0c0-3.3 2.400-6.400 6-11z"/><path d="M9 14.500a3 3 0 0 0 3 3"/>',
   ground: '<path d="M2 19 8.500 8l4 6.500L15 11l7 8z"/><path d="M2 21.500h20"/>',
   hole: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',
+  precise: '<path d="M3 17 12 21l9-4V9L12 5 3 9zM3 9l9 4 9-4M12 13v8"/><path d="M12 9V1.500M9.500 4 12 1.500 14.500 4"/>',
   pull: '<path d="M3 20c6 0 6-16 9-16s3 16 9 16"/>',
   puff: '<path d="M3 18h4c1-9 9-9 10 0h4M12 8V2M9 5l3-3 3 3"/>',
   dent: '<path d="M3 11h4c1 9 9 9 10 0h4M12 2v8M9 7l3 3 3-3"/>',
@@ -3457,6 +3459,7 @@ window.TechSparxHumans?.init(app);        // smooth bodies, upbringings, voices,
 initActionPill(app);          // the quick actions under a picked shape
 initGlide(app);               // panels that pick up, glide and dock
 initCadStudio(app);           // the Part Workshop: editable parts, machines, STEP / STL / 3MF files
+initPrecision(app);           // the Precision tool: sketch and extrude, edges, patterns, slices and thin walls (precision-tools.js)
 import('./meshy.js').then((m) => m.initMeshy(app)).catch((e) => console.warn('meshy.js did not load', e));   // AI Maker: characters and objects from a description, with your own Meshy account
 initMotion(app);
 initWalk(app);

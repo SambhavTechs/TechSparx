@@ -91,6 +91,13 @@ export function initStudioDepth(app) {
     s.wrote.copy(o.scale);
   }
 
+  // Ends a bounce at once and gives the shape its true size back, for tools that measure (precision-tools.js).
+  app.atRest = (o) => {
+    const t = watch.get(o); if (!t) return;
+    if (t.spring) { if (o.scale.distanceToSquared(t.spring.wrote) < 1e-10) o.scale.copy(t.spring.base); t.spring.far?.free(); t.spring = null; o.updateMatrixWorld(); }
+    t.moving = false;
+  };
+
   app.frameHooks.push((dt) => {
     dim();
     const holding = app.isBusy?.() || app.gizmoDragging?.() || app.walking;

@@ -10,7 +10,7 @@
 // Any other closed shape can be opened here too: it becomes the first step of a new part.
 
 import * as THREE from 'three';
-import { SHAPES, MM, build, framesOf, faceRegion, regionLoops, roleAt, pullFace, fromGeometry, loadKernel } from './cad-kernel.js';
+import { SHAPES, MM, build, crispLines, framesOf, faceRegion, regionLoops, roleAt, pullFace, fromGeometry, loadKernel } from './cad-kernel.js';
 import { initCadFiles } from './cad-files.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -68,7 +68,7 @@ function gearTrain() {
   const FRONT = new THREE.Quaternion(), gear = (name, z, color, x, d, rate, phase = 0) => { const g = step('Gear', 'gear', 'add', { m: 1, teeth: z, h: 6 }), hub = step('Hub', 'circle', 'add', { dia: 8, h: 3, on: on(g) }), mark = step('Mark', 'circle', 'cut', { dia: 2, h: 1.5, on: on(g), x: z / 2 - 3.2 }); return { ...part(name, color, g, hub, mark, step('Bore', 'circle', 'cut', { dia: 4.3, h: 6, through: true, on: on(hub) })), at: [x, 4.5, d], q: FRONT.clone().setFromAxisAngle(V3(0, 1, 0), THREE.MathUtils.degToRad(phase)), move: { kind: 'turn', axis: [0, 1, 0], rate } }; };
   const b = step('Plate', 'rect', 'add', { w: 74, d: 40, h: 4, r: 5, edge: 0.6 }), pin = step('Pins', 'circle', 'add', { dia: 4, h: 11, on: on(b), x: -24, y: 0 });
   return [{ ...part('Gear Plate', BONE, b, pin, step('Middle pin', 'circle', 'add', { dia: 4, h: 11, on: on(b), x: -6 }), step('End pin', 'circle', 'add', { dia: 4, h: 11, on: on(b), x: 20 })), at: [0, 0, 0] },
-    gear('Drive Gear', 12, ORANGE, -24, 0, 1), gear('Idler Gear', 24, TEAL, -6, 0, -0.5, 7.5), gear('Output Gear', 28, SLATE, 20, 0, 12 / 28, 180 / 28)];
+    gear('Drive Gear', 12, ORANGE, -24, 0, 1), gear('Idler Gear', 24, TEAL, -6, 0, -0.5, 7.5), gear('Output Gear', 28, SLATE, 20, 0, 12 / 28)];
 }
 const ASSEMBLIES = {
   lift: ['Rack Lift Machine', 'Nine separate parts: turn the crank and the gears raise the table. Every part can be edited.', rackLift],
@@ -100,6 +100,27 @@ export function initCadStudio(app) {
     const cad = structuredClone(obj.userData.cad), r = await build(cad);
     install(obj, cad, r);
     return r;
+  }
+  // Any closed shape worked out as a part, without touching the shape yet: precision-tools.js draws on it first.
+  async function asPart(obj) {
+    app.atRest?.(obj);
+    const stretched = isCad(obj) && Math.abs(obj.scale.x - 1) + Math.abs(obj.scale.y - 1) + Math.abs(obj.scale.z - 1) > 1e-3;
+    if (isCad(obj) && !stretched) { const { center: _, n: __, ...cad } = structuredClone(obj.userData.cad); return { obj, cad, r: await known(obj), fresh: false }; }
+    await loadKernel();
+    const size = app.currentSize(obj), plain = !obj.userData.cad && { Box: 'rect', Cylinder: 'circle' }[obj.userData.name], intact = obj.userData.name === 'Box' ? obj.geometry.attributes.position.count <= 36 : Math.abs(size.x - size.z) < 1e-3 && obj.geometry.attributes.position.count < 1200;
+    const f = plain && intact && !obj.userData.gaps?.length ? step(obj.userData.name, plain, 'add', { h: +(size.y * MM).toFixed(2), z: -(size.y * MM) / 2, ...(plain === 'rect' ? { w: +(size.x * MM).toFixed(2), d: +(size.z * MM).toFixed(2), r: 0 } : { dia: +(size.x * MM).toFixed(2) }) }) : step(obj.userData.name, 'mesh', 'add', { mesh: await fromGeometry(obj.geometry, obj.scale) });
+    const cad = { v: 1, color: `#${app.colorOf(obj).getHexString()}`, feats: [f] };
+    return { obj, cad, r: await build(cad), fresh: true };
+  }
+  // Puts a worked-out part in the shape's place. It stays exactly where it was.
+  function putPart({ obj, cad, r, fresh }) {
+    if (!fresh) { install(obj, cad, r); return; }
+    obj.scale.set(1, 1, 1);
+    delete obj.userData.cad;
+    obj.userData.part = null; obj.userData.mods = undefined; obj.parts = null;
+    install(obj, cad, r);
+    obj.position.add(V3(...r.meta.center).applyQuaternion(obj.quaternion));
+    app.applyLook(obj); obj.updateMatrixWorld();
   }
   async function addPart(p, extra = {}) {
     const cad = structuredClone(p.cad), r = await build(cad), obj = app.addObject(r.geometry, p.name, { free: true, ...extra });
@@ -157,13 +178,14 @@ export function initCadStudio(app) {
   const ink = new THREE.LineBasicMaterial({ color: 0x11161c, transparent: true, opacity: 0.85 });
   const outlines = new WeakMap(), drawn = new Map();        // geometry -> edge lines; object -> its line drawing
   let edgesOn = localStorage.getItem('techsparx.cadEdges') !== 'off';
+  const crisp = (o) => isCad(o) || o.userData.crisp === o.geometry?.attributes.position.count;      // a mirrored part keeps its lines
   function drawEdges() {
-    for (const [o, l] of drawn) if (o.parent !== world || l.userData.of !== o.geometry || !edgesOn || !isCad(o)) { l.removeFromParent(); drawn.delete(o); }
+    for (const [o, l] of drawn) if (o.parent !== world || l.userData.of !== o.geometry || !edgesOn || !crisp(o)) { l.removeFromParent(); drawn.delete(o); }
     if (!edgesOn) return;
     for (const o of world.children) {
-      if (drawn.has(o) || !isCad(o)) continue;
+      if (drawn.has(o) || !crisp(o)) continue;
       let g = outlines.get(o.geometry);
-      if (!g) { g = new THREE.EdgesGeometry(o.geometry, 28); outlines.set(o.geometry, g); const src = o.geometry; src.addEventListener('dispose', function gone() { src.removeEventListener('dispose', gone); g.dispose(); outlines.delete(src); }); }
+      if (!g) { g = crispLines(o.geometry); outlines.set(o.geometry, g); const src = o.geometry; src.addEventListener('dispose', function gone() { src.removeEventListener('dispose', gone); g.dispose(); outlines.delete(src); }); }
       const l = new THREE.LineSegments(g, ink);
       l.raycast = () => {}; l.userData = { of: o.geometry }; l.renderOrder = 1;
       o.add(l); drawn.set(o, l);
@@ -255,21 +277,7 @@ export function initCadStudio(app) {
     if (app.editMode?.active) app.editMode.toggle();
     running = null;
     await busy('Opening the part', async () => {
-      if (!isCad(obj)) {
-        await loadKernel();
-        const size = app.currentSize(obj), plain = !obj.userData.cad && { Box: 'rect', Cylinder: 'circle' }[obj.userData.name], intact = obj.userData.name === 'Box' ? obj.geometry.attributes.position.count <= 36 : Math.abs(size.x - size.z) < 1e-3 && obj.geometry.attributes.position.count < 1200;
-        const color = `#${app.colorOf(obj).getHexString()}`;
-        const f = plain && intact && !obj.userData.gaps?.length ? step(obj.userData.name, plain, 'add', { h: +(size.y * MM).toFixed(2), z: -(size.y * MM) / 2, ...(plain === 'rect' ? { w: +(size.x * MM).toFixed(2), d: +(size.z * MM).toFixed(2), r: 0 } : { dia: +(size.x * MM).toFixed(2) }) }) : step(obj.userData.name, 'mesh', 'add', { mesh: await fromGeometry(obj.geometry, obj.scale) });
-        const cad = { v: 1, color, feats: [f] }, r = await build(cad);
-        app.pushUndo();
-        obj.scale.set(1, 1, 1);
-        delete obj.userData.cad;
-        obj.userData.part = null; obj.userData.mods = undefined;
-        const was = f.shape === 'mesh' ? r.meta.center : [0, 0, 0];
-        install(obj, cad, r);
-        obj.position.add(V3(...was).applyQuaternion(obj.quaternion));
-        app.applyLook(obj);
-      }
+      if (!isCad(obj)) { const p = await asPart(obj); app.pushUndo(); putPart(p); }
       const info = await known(obj);
       app.select(obj);
       ed = { obj, id: obj.userData.id, info, sel: null, step: obj.userData.cad.feats[0].id, tool: state.tool };
@@ -337,11 +345,11 @@ export function initCadStudio(app) {
     return { region, index, id: cad.feats[index].id, point, normal: region.normal, role: roleAt(cad, frames, index, point, region.normal) };
   }
   // The frame of a picked face: the step's own if it has one, or one worked out from the surface.
-  function frameOf(sel) {
-    const cad = ed.obj.userData.cad, n = sel.normal, f = cad.feats[sel.index], tied = sel.role && !['edge', 'corner', 'round'].includes(sel.role) && !(f.count > 1) && !(f.through && sel.role !== 'top');
+  function frameOf(sel, cad = ed.obj.userData.cad, info = ed.info) {
+    const n = sel.normal, f = cad.feats[sel.index], tied = sel.role && !['edge', 'corner', 'round'].includes(sel.role) && !(f.count > 1) && !(f.through && sel.role !== 'top');
     if (tied) return { ref: { f: sel.id, role: sel.role }, F: framesOf({ feats: [...cad.feats, { id: 'probe', name: 'probe', shape: 'rect', w: 1, d: 1, h: 1, op: 'add', on: { f: sel.id, role: sel.role } }].map((x) => ({ ...x })) }).at(-1) };
     const N = V3(...n), u = Math.abs(n[1]) > 0.9 ? V3(1, 0, 0) : V3(0, 1, 0).cross(N).normalize(), U = u.addScaledVector(N, -u.dot(N)).normalize(), V = N.clone().cross(U);
-    const { tris, V: P } = ed.info.meta, lo = [1e9, 1e9], hi = [-1e9, -1e9];
+    const { tris, V: P } = info.meta, lo = [1e9, 1e9], hi = [-1e9, -1e9];
     let depth = 0;
     for (const t of sel.region.tris) for (let k = 0; k < 3; k++) { const v = tris[t * 3 + k], p = V3(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]), a = p.dot(U), b = p.dot(V); lo[0] = Math.min(lo[0], a); lo[1] = Math.min(lo[1], b); hi[0] = Math.max(hi[0], a); hi[1] = Math.max(hi[1], b); depth = p.dot(N); }
     const o = U.clone().multiplyScalar((lo[0] + hi[0]) / 2).addScaledVector(V, (lo[1] + hi[1]) / 2).addScaledVector(N, depth), F = { o: o.toArray(), n: N.toArray(), u: U.toArray(), v: V.toArray() };
@@ -517,9 +525,10 @@ export function initCadStudio(app) {
     if (f.fit != null) one.append(numberRow(f, { key: 'fit', label: 'Wall', min: 0.4, max: 50, step: 0.1 }));
     else {
       spec.fields.forEach((x) => one.append(numberRow(f, x)));
-      if (f.shape !== 'mesh' && !f.through) one.append(numberRow(f, { key: 'h', label: cut ? 'Depth' : 'Height', min: 0.2, max: 400, step: 0.5 }));
-      if (cut) { const row = el('label', 'cad-row check'), c = Object.assign(el('input'), { type: 'checkbox', checked: !!f.through }); c.addEventListener('change', () => redo((x) => { featOf(x, id).through = c.checked; })); row.append(c, el('span', '', 'All the way through')); one.append(row); }
+      if (!['mesh', 'edge'].includes(f.shape) && !f.through) one.append(numberRow(f, { key: 'h', label: cut ? 'Depth' : 'Height', min: 0.2, max: 400, step: 0.5 }));
+      if (cut && f.shape !== 'edge') { const row = el('label', 'cad-row check'), c = Object.assign(el('input'), { type: 'checkbox', checked: !!f.through }); c.addEventListener('change', () => redo((x) => { featOf(x, id).through = c.checked; })); row.append(c, el('span', '', 'All the way through')); one.append(row); }
     }
+    if (f.shape === 'edge') one.append(choice('Edge style', { round: 'Rounded', chamfer: 'Slanted' }, f.edgeStyle ?? 'round', (v) => redo((x) => { featOf(x, id).edgeStyle = v; })));
     if (spec.edge) { one.append(numberRow(f, { key: 'edge', label: cut ? 'Floor edge' : 'Edge', min: 0, max: 40, step: 0.1 })); if (f.edge) one.append(choice('Edge style', { round: 'Rounded', chamfer: 'Slanted' }, f.edgeStyle ?? 'round', (v) => redo((x) => { featOf(x, id).edgeStyle = v; }))); }
     if (f.on && f.fit == null && f.shape !== 'poly') {
       one.append(numberRow(f, { key: 'x', label: 'Across', min: -400, max: 400 }), numberRow(f, { key: 'y', label: 'Up / down', min: -400, max: 400 }), numberRow(f, { key: 'turn', label: 'Turn (°)', min: -180, max: 180, step: 1 }));
@@ -615,5 +624,5 @@ export function initCadStudio(app) {
   }
 
   app.commands?.push({ name: 'Part Workshop: edit the picked part', run: () => (state.selected ? enter(state.selected) : app.toast('Pick a shape first.')) }, { name: 'Part Workshop: add the rack lift machine', run: () => spawnAssembly('lift') }, { name: 'Import a 3D file (STEP, STL, 3MF, OBJ, GLB)', run: () => files.choose() });
-  app.cad = { enter, leave, isCad, addPart, spawnPart, spawnAssembly, driveTo, groupOf, get session() { return ed; }, files, change };
+  app.cad = { roleAt, asPart, putPart, frameOf, ink, step, enter, leave, isCad, addPart, spawnPart, spawnAssembly, driveTo, groupOf, get session() { return ed; }, files, change };
 }

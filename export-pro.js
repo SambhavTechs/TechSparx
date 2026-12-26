@@ -283,6 +283,22 @@ export function initExportPro(app) {
     if (smallest < 1) line(false, 'Something is under 1 mm thick. It may not print. Raise the print size.');
     line(!open, open ? `${open} shape${open === 1 ? '' : 's'} may have gaps. Most slicers repair small ones.` : 'Every shape is closed (watertight)');
     if (inside) line(false, `${inside} shape${inside === 1 ? ' is' : 's are'} inside out. Mirror it twice, or group it, to fix.`);
+    checkThin();
+  }
+  // walls take a moment to measure, so that line comes last
+  let asked = 0;
+  async function checkThin() {
+    const mine = ++asked, list = app.precision?.targets(true) ?? [], k = Math.max(0.01, (+scaleInput.value || 100) / 100);
+    if (!list.length) return;
+    const p = el('p', '', 'Measuring the walls...'); report.append(p);
+    await new Promise((r) => setTimeout(r, 60));
+    try {
+      const w = await app.precision.checkWalls(list, 1.2, k);
+      if (mine !== asked) return;
+      p.className = w.thin ? 'warn' : 'ok';
+      p.textContent = w.thin ? `! ${w.thin} part${w.thin === 1 ? ' has' : 's have'} walls under 1.2 mm (thinnest ${w.min.toFixed(2)} mm). They may not print well. ` : '✓ No wall is thinner than 1.2 mm';
+      if (w.thin) { const b = el('button', 'btn', 'Show Them'); b.type = 'button'; b.addEventListener('click', () => { panel.hidden = true; app.precision.set.wall = +(1.2 / k).toFixed(2); app.precision.openSlice(); }); p.append(b); }
+    } catch (e) { console.warn(e); p.remove(); }
   }
   scaleInput.addEventListener('change', checkPrint);
   formatCard('STL', '3D printing', 'For 3D printers and slicers. In millimetres, standing the right way up.', 'Download STL', stlExtra)

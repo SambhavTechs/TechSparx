@@ -42,6 +42,7 @@ Build 3D models, mechanics and scapes in your web browser. No coding and nothing
 | Build | Draw walls, rooms and floors, and add roofs, doors and windows |
 | Sculpt | Shape like clay, slice, cut gaps and windows, or trim |
 | Hole | Click a side to punch a round hole |
+| Precision | Sketch on a flat face and pull it out or cut it in, round or angle sharp edges, mirror and repeat parts, and slice through a build to look inside |
 | Scan | Turn a drawing on paper into a 3D part or walls (needs a camera or a photo) |
 | Hands | Move and build by pointing and pinching at your webcam |
 | Motion | Run your machine: gears turn each other |
@@ -72,6 +73,7 @@ While drawing, **right-drag** turns the view.
 - **Export Game Pack:** a `.glb` with skeletons and moves, or a sync code with a Luau script for other editors (sign in needed).
 - **Cars, traffic and buildings:** Sparx Bay has seven car designs of our own, with cabins, drivers, working lamps, and wheels that roll and steer. Drivers have their own tempers: they keep their distance, signal, brake for lights and people, and give way when turning. Buildings have rooms behind the windows, stocked shopfronts, fire escapes and balconies. You cannot go inside the buildings yet.
 - **Moving panels:** drag any floating panel by its dotted grip and it glides after you. The two side panels pull off the edge and dock back when you bring them home.
+- **Precision:** press **Precision**, then choose what to do. **Sketch:** draw a rectangle, circle or polygon on a flat face and drag the arrow out to add or in to cut. **Edges:** click a dark edge and pick Round or 45° Angle, up to 15 mm. **Pattern:** mirror, a row or a ring, for a whole part or just one of its holes. **Slice:** slide a cut through everything to see gaps and overlaps, with walls thinner than 1.2 mm in red. The STL export checks the walls too.
 - **Part Workshop:** in **Parts**, add an editable part or machine, click a face and drag it. Opens STEP, STL, 3MF, OBJ and GLB files, and exports 3MF.
 - **AI Maker:** in **People**, **Make a person with AI** uses Meshy with your own account and credits. The key stays in your browser. You can also open any character saved as a `.glb` file, with no account.
 

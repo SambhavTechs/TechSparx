@@ -262,6 +262,7 @@ export function initViewSwitch(app) {
 
   // the seams of the picked shape: only edges where the surface really turns
   const seams = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x59e4ff, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+  seams.name = 'pickEdges';                                  // precision-tools.js cuts these along with the part
   seams.matrixAutoUpdate = false; seams.raycast = () => {}; seams.visible = false; seams.frustumCulled = false;
   scene.add(seams);
   app.overlays.push(seams);

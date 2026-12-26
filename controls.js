@@ -35,6 +35,13 @@ const GROUPS = [
     ['Numpad .', 'Zoom to the picked shape'],
     ['Z', 'Shading: wireframe, clay, material, studio, or Studio Ray Trace (then 1 to 5)'],
   ]],
+  ['Precision', [
+    ['Shift + click', 'Pick more edges, or more parts for a pattern'],
+    ['Shift (held while dragging)', 'Finer steps: 0.1 mm'],
+    ['Enter', 'Close the polygon, or finish the picked edges'],
+    ['Backspace', 'Take back the last polygon corner'],
+    ['Esc', 'Step back, then leave the tool'],
+  ]],
   ['Edit Mode (Tab)', [
     ['Tab', 'Edit the picked shape\'s points and faces. Tab again when done'],
     ['1 / 2 / 3', 'Pick points, edges or faces'],

@@ -51,7 +51,7 @@ export function initCombine(app) {
       app.toast('At least one picked shape must be Solid.');
       return;
     }
-    app.working(keep ? 'Keeping the overlap' : 'Grouping', () => {
+    return app.working(keep ? 'Keeping the overlap' : 'Grouping', () => {
       const shade = `#${app.colorOf(solids[0]).multiplyScalar(0.65).getHexString()}`;
       let result = worldGeometry(solids[0], 1);
       for (const obj of solids.slice(1)) {

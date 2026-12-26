@@ -136,7 +136,14 @@ export function initCadKeys(app) {
     const c = box.getCenter(new THREE.Vector3());
     const n = axisFor(how);
     const flip = new THREE.Matrix4().makeScale(n.x ? -1 : 1, n.y ? -1 : 1, n.z ? -1 : 1);
-    const S = new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(flip).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+    flipWith(list, new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(flip).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z)));
+    list.forEach((o) => app.keepAboveFloor(o));
+    app.refreshInspector();
+    app.toast({ side: 'Mirrored left to right', depth: 'Mirrored front to back', up: 'Mirrored upside down' }[how]);
+  }
+
+  // Turns shapes into their mirror image through a plane given as a matrix in world space.
+  function flipWith(list, S) {
     for (const obj of list) {
       if (obj.userData.fit) app.attach(obj, null);
       obj.updateMatrixWorld();
@@ -150,17 +157,17 @@ export function initCadKeys(app) {
         parts.forEach((part) => { part.matrix = back.clone().multiply(new THREE.Matrix4().fromArray(part.matrix)).toArray(); });
       }
       app.replaceGeometry(obj, geometry);
+      // the steps of an editable part describe the unmirrored one: it is worked out afresh from its surface when edited
+      if (obj.userData.cad) { obj.userData.cad = null; obj.userData.crisp = geometry.attributes.position.count; }
       obj.parts = parts;
       obj.position.add(shift.multiply(obj.scale).applyQuaternion(obj.quaternion));
       obj.userData.param = null;          // its size boxes would rebuild it unmirrored
       obj.userData.free = true;
       app.attach(obj, null);
-      app.keepAboveFloor(obj);
       obj.updateMatrixWorld();
     }
-    app.refreshInspector();
-    app.toast({ side: 'Mirrored left to right', depth: 'Mirrored front to back', up: 'Mirrored upside down' }[how]);
   }
+  app.flipWith = flipWith;
 
   /* ------------------------------------------------------------------ drop */
 
