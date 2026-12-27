@@ -1,5 +1,5 @@
 // Export Game Pack: one window with two ways to take a build into a game.
-//   1. A game-ready .GLB: people come out as one skinned figure with a 15-bone skeleton, their moves as animation
+//   1. A game-ready .GLB or .FBX: people come out as one skinned figure with a 15-bone skeleton, their moves as animation
 //      clips, and whatever they hold fixed to the right bone. Skin, hair and each piece of clothing is its own mesh
 //      with its own named material. Feet are at 0, one unit is one metre, and no mesh is over 20,000 triangles.
 //   2. A sync code (TX-XXXX) with a small Luau script that builds the same shapes inside another editor.
@@ -9,14 +9,15 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BODY, SHOE, SOLE, SCLERA, LIP, TIE, VEST, BACKPACK, defaultPerson } from './people.js';
 import { CARS } from './car-forge.js';
-import { MOVES, LOOPS, poseAt } from './workshop-lab.js';
+import { LOOPS } from './workshop-lab.js';
+import { SOCKETS, newRig, bakeTimes, moveList, clipOf, comboOf } from './fight-clips.js';
+import { writeFBX } from './fbx-writer.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), DOWN = V3(0, -1, 0);
 const SIMPLIFIER = 'https://cdn.jsdelivr.net/npm/meshoptimizer@0.21.0/meshopt_simplifier.module.js';
 const BONES = ['Pelvis', 'Chest', 'UpperArm_L', 'Forearm_L', 'Hand_L', 'UpperArm_R', 'Forearm_R', 'Hand_R', 'Thigh_L', 'Shin_L', 'Foot_L', 'Thigh_R', 'Shin_R', 'Foot_R', 'Head'];
 const PARENT = [null, 0, 1, 2, 3, 1, 5, 6, 0, 8, 9, 0, 11, 12, 1];
-const SOCKET = { hand: [7, V3(0, -0.075, 0.012)], left: [4, V3(0, -0.075, 0.012)], back: [1, V3(0, 0.38, -0.16)], head: [14, V3(0, 0.27, -0.005)] };
-const FPS = 24, MAX_TRIANGLES = 20000, MAX_PACK = 3.5e6;
+const MAX_TRIANGLES = 20000, MAX_PACK = 3.5e6;
 const clean = (s) => (String(s ?? '').normalize('NFKD').replace(/[^\w]+/g, '_').replace(/^_+|_+$/g, '') || 'Part').slice(0, 40);
 
 // Every bone's turn for a pose, each relative to its parent.
@@ -32,19 +33,21 @@ function turns(rig) {
   return out;
 }
 
-// rest: where every bone stands, already at this person's size. The hips drop as the knees bend, so whichever foot is
-// lower stays on the ground, and only a real jump lifts both: hops up to 5 cm are the bob of a step, which this already gives.
-export function clipFrom(name, keys, prefix, rest, k = 1) {
-  const hip = rest[0], reach = (q, a) => { const at = (n, turn) => V3(...rest[a + n]).sub(V3(...rest[a + n - 1])).applyQuaternion(turn).y; return at(1, q[a]) + at(2, q[a].clone().multiply(q[a + 1])); }, still = Math.min(rest[10][1] - rest[8][1], rest[13][1] - rest[11][1]);
-  const end = keys.at(-1)[0], n = Math.max(2, Math.ceil(end * FPS) + 1), times = Float32Array.from({ length: n }, (_, i) => (i / (n - 1)) * end), rot = BONES.map(() => new Float32Array(n * 4)), pos = new Float32Array(n * 3), last = [];
+// Bakes a move (fight-clips.js) into plain keys: your poses, the holds, the hit-stops and the stepping are all in the
+// numbers, so any program plays it the way it looked here. rest: where every bone stands, already at this person's
+// size. grips: also bake how the weapons turn in the hands.
+export function clipFrom(name, clip, prefix, rest, k = 1, grips = false) {
+  const hip = rest[0], list = bakeTimes(clip), n = list.length, times = Float32Array.from(list), rot = BONES.map(() => new Float32Array(n * 4)), pos = new Float32Array(n * 3), rig = newRig(), last = [], held = { hand: new Float32Array(n * 4), left: new Float32Array(n * 4) };
   for (let f = 0; f < n; f++) {
-    const rig = poseAt(keys, times[f]);
-    const pose = turns(rig), sink = still - Math.min(reach(pose, 8), reach(pose, 11));
-    pose.forEach((q, b) => { if (last[b] && last[b].dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w); last[b] = q; q.toArray(rot[b], f * 4); });
-    pos.set([hip[0], hip[1] + sink + Math.max(0, (rig.hop ?? 0) - 0.05) * k, hip[2]], f * 3);
+    clip.sample(list[f], rig);                                    // the hips already drop as the knees bend, so the lower foot stays on the ground
+    turns(rig).forEach((q, b) => { if (last[b] && last[b].dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w); last[b] = q; q.toArray(rot[b], f * 4); });
+    pos.set([hip[0], hip[1] + rig.hop * k, hip[2]], f * 3);
+    if (grips) for (const h of ['hand', 'left']) rig.grip[h].toArray(held[h], f * 4);
   }
-  return new THREE.AnimationClip(name, end, [new THREE.VectorKeyframeTrack(`${prefix}_Pelvis.position`, times, pos), ...BONES.map((b, i) => new THREE.QuaternionKeyframeTrack(`${prefix}_${b}.quaternion`, times, rot[i]))]);
+  return new THREE.AnimationClip(name, times[n - 1], [new THREE.VectorKeyframeTrack(`${prefix}_Pelvis.position`, times, pos), ...BONES.map((b, i) => new THREE.QuaternionKeyframeTrack(`${prefix}_${b}.quaternion`, times, rot[i])),
+    ...(grips ? ['hand', 'left'].map((h) => new THREE.QuaternionKeyframeTrack(`${socketName(prefix, h)}.quaternion`, times, held[h])) : [])]);
 }
+const socketName = (prefix, place) => `${prefix}_Socket_${SOCKETS[place].node}`;
 
 let simplifier = null;
 async function optimise(geometry, keep) {
@@ -65,9 +68,15 @@ async function optimise(geometry, keep) {
   return out;
 }
 
+// What colour a glowing thing glows: its own points, averaged.
+function averageOf(o) {
+  const c = o.geometry.attributes.color, out = o.material.color?.clone() ?? new THREE.Color(1, 1, 1), sum = [0, 0, 0]; if (!c) return out;
+  for (let i = 0; i < c.count; i++) { sum[0] += c.getX(i); sum[1] += c.getY(i); sum[2] += c.getZ(i); }
+  return out.multiply(new THREE.Color(...sum.map((x) => x / c.count)));
+}
 function plainMaterial(o) {
-  const m = o.material, look = o.userData.pbr;
-  return new THREE.MeshStandardMaterial({ name: clean(look?.preset || o.userData.name), vertexColors: !!o.geometry.attributes.color, color: m.color?.clone() ?? 0xffffff, roughness: look?.roughness ?? m.roughness ?? 0.55, metalness: look?.metalness ?? (o.userData.car ? 0.4 : m.metalness ?? 0), transparent: (o.userData.opacity ?? 1) < 1, opacity: o.userData.opacity ?? 1 });
+  const m = o.material, look = o.userData.pbr, glow = look?.emission ?? 0;
+  return new THREE.MeshStandardMaterial({ ...(glow > 0.01 ? { emissive: averageOf(o), emissiveIntensity: Math.min(1, glow) } : {}), name: clean(look?.preset || o.userData.name), vertexColors: !!o.geometry.attributes.color, color: m.color?.clone() ?? 0xffffff, roughness: look?.roughness ?? m.roughness ?? 0.55, metalness: look?.metalness ?? (o.userData.car ? 0.4 : m.metalness ?? 0), transparent: (o.userData.opacity ?? 1) < 1, opacity: o.userData.opacity ?? 1 });
 }
 
 // One coloured body as separate meshes: a list of [name, geometry, colour]. Triangles go to the colour they are nearest
@@ -114,13 +123,17 @@ export function initGamePack(app) {
       const mesh = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial({ name: `${prefix}_${name}`, color, vertexColors: true, roughness: ROUGH[name.replace(/_\d+$/, '')] ?? 0.8, metalness: 0 }));
       mesh.name = `${prefix}_${name}`; root.add(mesh); mesh.updateMatrixWorld(true); mesh.bind(skeleton, new THREE.Matrix4());
     }
+    // an empty holder at every place things can be fixed to, there even when nothing is held, so a game can hang its own things on it
+    const holders = {}, taken = new Set(); root.traverse((x) => taken.add(x.name));
+    for (const [at, s] of Object.entries(SOCKETS)) { const h = holders[at] = new THREE.Object3D(); h.name = socketName(prefix, at); h.position.copy(s.off).multiplyScalar(k); bones[s.bone].add(h); }
+    const single = (name) => { let n = name, i = 2; while (taken.has(n)) n = `${name}_${i++}`; taken.add(n); return n; };
     for (const x of heldBy(o)) {
-      const s = x.userData.socket, [bone, off] = SOCKET[s.at] ?? [], g = x.geometry.clone(); if (bone == null) continue;
-      const item = new THREE.Mesh(await optimise(g, keep), plainMaterial(x)); item.name = `${prefix}_${clean(x.userData.name)}`;
-      item.position.set(...s.p).addScaledVector(off, k); item.quaternion.set(...s.q); item.scale.copy(x.scale); bones[bone].add(item);
+      const s = x.userData.socket; if (!holders[s.at]) continue;
+      const item = new THREE.Mesh(await optimise(x.geometry.clone(), keep), plainMaterial(x)); item.name = single(`${prefix}_${clean(x.userData.name)}`);
+      item.position.set(...s.p); item.quaternion.set(...s.q); item.scale.copy(x.scale); holders[s.at].add(item);
     }
-    const clips = [...Object.entries(LOOPS), ...Object.values(MOVES).map((m) => [m.name, m.keys]), ...(o.userData.person.moves ?? []).map((m) => [m.name, m.keys, m.speed])]
-      .map(([n, keys, speed = 1]) => clipFrom(`${prefix}_${clean(n)}`, speed === 1 ? keys : keys.map(([t, p]) => [t / speed, p]), prefix, rest, k));
+    const me = o.userData.person, grips = Object.values(me.anim?.clips ?? {}).some((c) => c.layer?.hand || c.layer?.left), combo = comboOf(me);
+    const clips = [...moveList(me).map(([id, n]) => [n, clipOf(me, id)]), ...(combo ? [['My Combo', combo]] : [])].map(([n, clip]) => clipFrom(single(`${prefix}_${clean(n)}`), clip, prefix, rest, k, grips));
     return { root, clips };
   }
 
@@ -148,7 +161,9 @@ export function initGamePack(app) {
     return { root, clips };
   }
   const triangles = (root) => { let n = 0; root.traverse((m) => { if (m.isMesh) n += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3; }); return Math.round(n); };
-  const glb = async (options) => { const { root, clips } = await build(options), data = await new GLTFExporter().parseAsync(root, { binary: true, animations: clips, onlyVisible: false }); let meshes = 0; root.traverse((m) => { if (m.isMesh) meshes++; }); return { data, clips: clips.length, triangles: triangles(root), meshes }; };
+  const about = (data, root, clips) => { let meshes = 0; root.traverse((m) => { if (m.isMesh) meshes++; }); return { data, clips: clips.length, triangles: triangles(root), meshes }; };
+  const glb = async (options) => { const { root, clips } = await build(options); return about(await new GLTFExporter().parseAsync(root, { binary: true, animations: clips, onlyVisible: false }), root, clips); };
+  const fbx = async (options) => { const { root, clips } = await build(options); return about(writeFBX(root, clips), root, clips); };
 
   // The same shapes as plain numbers: millimetres, standing still, with one short list of colours for each part.
   async function pack(options) {
@@ -228,7 +243,7 @@ print("TechSparx: added " .. #data.parts .. " parts")
   panel.innerHTML = `<div class="card pack-card" role="dialog" aria-labelledby="packTitle"><button type="button" class="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h2 id="packTitle">Export Game Pack</h2>
     <div class="lab-row" id="packWhat"><button type="button" class="chip" data-all="0">Only the picked one</button><button type="button" class="chip active" data-all="1">Everything</button></div>
     <label class="lab-slider"><span>Mesh Optimizer</span><input type="range" id="packKeep" min="10" max="100" step="5" value="100"></label><p class="note" id="packKeepText"></p>
-    <section class="export-format"><b>Game-Ready .GLB</b><p class="note">Feet at 0, one unit is one metre. People have a skeleton, every move as a clip, and hold what you gave them.</p><button type="button" class="btn primary" id="packGlb"><span>Download .GLB</span></button></section>
+    <section class="export-format"><b>Game-Ready .GLB or .FBX</b><p class="note">Feet at 0, real sizes. People have a skeleton, every move as a clip with your poses and timing in it, and hold what you gave them.</p><div class="lab-row"><button type="button" class="btn primary" id="packGlb"><span>Download .GLB</span></button><button type="button" class="btn" id="packFbx"><span>Download .FBX</span></button></div></section>
     <section class="export-format"><b>Cloud Sync Code</b><p class="note">Makes a code that works for 30 minutes, and a script that builds your scene in another editor. Anyone with the code can load it. People arrive standing still; for moves, use the .GLB.</p><button type="button" class="btn primary" id="packSync"><span>Get a Code</span></button>
       <div id="packCodeRow" hidden><output id="packCode"></output><textarea id="packScript" readonly rows="6" aria-label="Luau bridge script"></textarea><button type="button" class="btn" id="packCopy"><span>Copy Luau Bridge Script</span></button></div></section>
     <p class="export-status" id="packStatus" role="status"></p></div>`;
@@ -248,7 +263,7 @@ print("TechSparx: added " .. #data.parts .. " parts")
   panel.addEventListener('click', (e) => { if (e.target === panel) hide(); const b = e.target.closest('[data-all]'); if (b && !b.disabled) { all = !!+b.dataset.all; draw(); } });
   panel.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
   q('.close').addEventListener('click', hide); q('#packKeep').addEventListener('input', draw); app.closers.push(hide);
-  q('#packGlb').addEventListener('click', () => job('Building your file', async () => { const out = await glb(options()); app.saveFile(out.data, `${!all && state.selected ? clean(state.selected.userData.name) : 'game-pack'}.glb`, 'model/gltf-binary'); tell(`Saved: ${out.triangles.toLocaleString()} triangles, ${out.clips} clips, ${(out.data.byteLength / 1048576).toFixed(1)} MB.`, true); }));
+  for (const [id, make, end, type] of [['#packGlb', glb, 'glb', 'model/gltf-binary'], ['#packFbx', fbx, 'fbx', 'application/octet-stream']]) q(id).addEventListener('click', () => job('Building your file', async () => { const out = await make(options()); app.saveFile(out.data, `${!all && state.selected ? clean(state.selected.userData.name) : 'game-pack'}.${end}`, type); tell(`Saved: ${out.triangles.toLocaleString()} triangles, ${out.clips} clips, ${(out.data.byteLength / 1048576).toFixed(1)} MB.`, true); }));
   q('#packSync').addEventListener('click', () => job('Packing your scene', async () => {
     if (!app.cloud?.online || !app.cloud.user()) throw new Error('Sign in to get a sync code. The .GLB works without an account.');
     const body = await pack(options());
@@ -262,6 +277,6 @@ print("TechSparx: added " .. #data.parts .. " parts")
   button.addEventListener('click', open);
   document.querySelector('#carLab').after(button);
   app.refreshHooks.push(() => { const o = state.selected; button.hidden = !(isPerson(o) || o?.userData.car); });
-  app.commands?.push({ name: 'Export Game Pack: .GLB or sync code', run: open });
-  app.gamePack = { open, build, glb, pack, script };
+  app.commands?.push({ name: 'Export Game Pack: .GLB, .FBX or sync code', run: open });
+  app.gamePack = { open, build, glb, fbx, pack, script };
 }

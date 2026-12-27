@@ -12,13 +12,15 @@ import * as THREE from 'three';
 import { CARS, CAR_PARTS } from './car-forge.js';
 import { initGamePack } from './game-pack.js';
 import { initWorkshopStudio } from './workshop-studio.js';
+import { SOCKETS, newRig, plainClip, clipOf, comboOf } from './fight-clips.js';
+import { initJuice } from './fight-juice.js';
+import { initFightStudio } from './fight-studio.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Y = V3(0, 1, 0);
 
 /* ================================================================ moves */
 
-const LIMBS = ['armR', 'armL', 'legR', 'legL'];
 const IDLE = { armR: [[0.16, -1, 0.05], [0.08, -1, 0.12]], armL: [[0.16, -1, 0.05], [0.08, -1, 0.12]], legR: [[0.06, -1, 0], [0.04, -1, 0]], legL: [[0.06, -1, 0], [0.04, -1, 0]], spine: [0, 0, 0], head: [0, 0] };
 const FIGHT = { armR: [[0.25, -0.9, 0.35], [-0.35, 0.75, 0.7]], armL: [[0.2, -0.75, 0.6], [-0.3, 0.8, 0.65]], legR: [[0.16, -1, -0.16], [0.05, -1, -0.3]], legL: [[0.12, -1, 0.34], [0.03, -1, -0.02]], spine: [0.1, -0.25, 0], head: [0.03, 0.2] };
 const R = (more) => ({ ...FIGHT, ...more });
@@ -36,17 +38,7 @@ export const MOVES = {
 // The rig counts its first arm on the +x side, which is a person's own left. The moves above are written for their right, so they are swapped over.
 const swap = (p) => ({ ...p, armR: p.armL, armL: p.armR, legR: p.legL, legL: p.legR, spine: [p.spine[0], -p.spine[1], -p.spine[2]], head: [p.head[0], -p.head[1]] });
 for (const m of Object.values(MOVES)) m.keys = m.keys.map(([t, p]) => [t, swap(p)]);
-const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), vA = V3(), vB = V3();
-export function blend(a, b, t) {
-  const out = { spine: a.spine.map((x, i) => lerp(x, b.spine[i], t)), head: a.head.map((x, i) => lerp(x, b.head[i], t)), hop: lerp(a.hop ?? 0, b.hop ?? 0, t) };
-  for (const k of LIMBS) out[k] = [0, 1].map((i) => { vA.set(...a[k][i]).normalize(); vB.set(...b[k][i]).normalize(); return vA.applyQuaternion(qA.identity().slerp(qB.setFromUnitVectors(vA, vB), t)).toArray(); });
-  return out;
-}
-export function poseAt(keys, t) {
-  if (t <= keys[0][0]) return keys[0][1];
-  for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) { const k = (t - keys[i - 1][0]) / Math.max(1e-4, keys[i][0] - keys[i - 1][0]); return blend(keys[i - 1][1], keys[i][1], k * k * (3 - 2 * k)); }
-  return keys.at(-1)[1];
-}
+const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), vA = V3();
 // Standing, walking and running, worked out so exported characters have them as well.
 const limb = (a, bend, x = 0.04) => [[x, -Math.cos(a), Math.sin(a)], [x * 0.5, -Math.cos(a - bend), Math.sin(a - bend)]];
 const cycle = (seconds, stride, knee, arm, elbow, lean, bounce) => Array.from({ length: 13 }, (_, i) => { const p = (i / 12) * Math.PI * 2, s = Math.sin(p), leg = (q) => limb(Math.cos(q) * stride + 0.05, 0.12 + knee * Math.max(0, Math.sin(q + Math.PI)) ** 1.5); return [(i / 12) * seconds, { armR: [[0.13, -Math.cos(arm * Math.cos(p)), -Math.sin(arm * Math.cos(p))], [0.03, -Math.cos(elbow - arm * Math.cos(p)), Math.sin(elbow - arm * Math.cos(p))]], armL: [[0.13, -Math.cos(arm * Math.cos(p)), Math.sin(arm * Math.cos(p))], [0.03, -Math.cos(elbow + arm * Math.cos(p)), Math.sin(elbow + arm * Math.cos(p))]], legR: leg(p), legL: leg(p + Math.PI), spine: [lean, 0.1 * Math.cos(p), 0.02 * s], head: [-lean * 0.6, -0.06 * Math.cos(p)], hop: -bounce * Math.cos(p) ** 2 }]; });
@@ -119,23 +111,33 @@ export function initWorkshopLab(app) {
 
   /* ============================================================= acting */
 
-  const acts = new Map();                                           // person -> the move they are doing
-  function act(o, keys, { speed = 1, loop = false, from = 0 } = {}) { acts.set(o, { keys, speed, loop, t: from, rig: keys[0][1], start: performance.now() }); }
-  const moveOf = (o, id) => (id?.startsWith?.('own:') ? o.userData.person.moves?.[+id.slice(4)]?.keys : MOVES[id]?.keys) ?? MOVES.jab.keys;
+  // person -> the move they are doing. Each has its own rig, written over every frame, so playing makes nothing new.
+  const acts = new Map();
+  function act(o, what, { speed = 1, loop = false, from = 0, paused = false, onHit = null } = {}) {
+    const rig = newRig(), a = { clip: what.sample ? what : plainClip(what), speed, loop, t: from, hitI: 0, paused, rig, drive: { rig, key: 'act', full: true, upper: false, hop: 0 }, onHit };
+    seek(a, from); a.clip.sample(from, rig); a.drive.hop = rig.hop; acts.set(o, a);
+    return a;
+  }
+  const seek = (a, t) => { a.t = t; a.hitI = 0; while (a.hitI < a.clip.hitOut.length && a.clip.hitOut[a.hitI] < t - 1e-4) a.hitI++; };
+  const steer = (a, moving) => { const d = a.drive; d.full = !moving; d.upper = moving; d.hop = a.rig.hop; if (!app.livingBody) d.key = `act${a.t.toFixed(3)}`; return d; };
   app.actions = {
-    act, busy: (o) => acts.has(o), stop: (o) => { acts.delete(o); app.sit.drives.delete(o); },
-    drive(o, moving) { const a = acts.get(o); return a ? { rig: a.rig, key: `act${a.t.toFixed(3)}`, full: !moving, upper: moving, hop: a.rig.hop ?? 0 } : null; },
+    act, seek, busy: (o) => acts.has(o), of: (o) => acts.get(o) ?? null, stop: (o) => { acts.delete(o); app.sit.drives.delete(o); }, each: (fn) => { eachFn = fn; acts.forEach(eachOne); },
+    drive(o, moving) { const a = acts.get(o); return a ? steer(a, moving) : null; },
   };
-  app.frameHooks.unshift((dt) => {
-    for (const [o, a] of acts) {
-      const end = a.keys.at(-1)[0];
-      a.t += Math.min(dt, 0.05) * a.speed;
-      if (a.t > end) { if (a.loop) a.t %= Math.max(end, 0.05); else { acts.delete(o); if (o !== app.possessed) app.sit.drives.delete(o); continue; } }
-      if (o.parent !== world) { acts.delete(o); continue; }
-      a.rig = poseAt(a.keys, a.t);
-      if (o !== app.possessed) app.sit.drives.set(o, app.actions.drive(o, false));
+  let eachFn = null, beat = 0;
+  const eachOne = (a, o) => eachFn(o, a);
+  function advance(a, o) {
+    if (o.parent !== world) { acts.delete(o); return; }
+    if (!a.paused) {
+      const end = a.clip.duration, hits = a.clip.hitOut;
+      a.t += beat * a.speed;
+      while (a.hitI < hits.length && a.t >= hits[a.hitI]) { app.juice.impact(o); a.onHit?.(o, a.hitI); a.hitI++; }
+      if (a.t > end) { if (a.loop) { a.t %= Math.max(end, 0.05); a.hitI = 0; } else { acts.delete(o); if (o !== app.possessed) app.sit.drives.delete(o); return; } }
     }
-  });
+    a.clip.sample(a.t, a.rig);
+    if (o !== app.possessed) app.sit.drives.set(o, steer(a, false));
+  }
+  app.frameHooks.unshift((dt) => { beat = Math.min(dt, 0.05); acts.forEach(advance); });
 
   /* =========================================================== effects */
 
@@ -174,41 +176,57 @@ export function initWorkshopLab(app) {
   });
   const attacksOf = (o) => ({ ...DEFAULT_ATTACKS(), ...(o.userData.person.attacks ?? {}) });
   let ready = 0;
-  function attack(o, n, { yaw = null, hurt = false } = {}) {
-    const A = attacksOf(o)[n], keys = moveOf(o, A.move), turn = yaw ?? new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, tall = app.currentSize(o).y;
-    act(o, keys, { speed: A.pace ?? 1 });
-    // the effect leaves at the move's strongest moment
-    const strike = keys[Math.max(1, Math.ceil(keys.length / 2) - (keys.length > 4 ? 1 : 0))][0] / (A.pace ?? 1);
-    setTimeout(() => { if (o.parent !== world) return; const low = app.worldBox(o).min.y, now = o === app.possessed ? app.livingHumans.playing.yaw + Math.PI : turn; cast(V3(o.position.x, low + tall * 0.66, o.position.z), now, A.layers, { hurt, size: tall / 1.8 }); }, strike * 1000);
+  function burst(o, A, yaw, hurt) {
+    const tall = app.currentSize(o).y, low = app.worldBox(o).min.y, now = o === app.possessed ? app.livingHumans.playing.yaw + Math.PI : yaw ?? new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y;
+    cast(V3(o.position.x, low + tall * 0.66, o.position.z), now, A.layers, { hurt, size: tall / 1.8 });
   }
-  const strikeNow = (n) => { const now = performance.now(), o = app.possessed; if (!o || now < ready) return; ready = now + 380; attack(o, n, { hurt: true }); };
-  app.playHooks.key.push((key) => { if (!['1', '2', '3'].includes(key)) return false; strikeNow(+key); return true; });
+  // The effect leaves when the move lands, wherever its wind-up and hits have been put. Gives back the seconds until it is over with.
+  function attack(o, n, { yaw = null, hurt = false } = {}) {
+    const A = attacksOf(o)[n], clip = clipOf(o.userData.person, A.move) ?? clipOf(o.userData.person, 'jab'), pace = A.pace ?? 1, last = clip.hitOut.at(-1);
+    act(o, clip, { speed: pace, onHit: (who, i) => { if (i === clip.hitOut.length - 1) burst(who, A, yaw, hurt); } });
+    if (last == null) burst(o, A, yaw, hurt);                                          // nothing in it hits, so the effect comes at once
+    return ((last ?? 0) + clip.stop) / pace;
+  }
+  // Their own combo from the Animate screen, with the effects of keys 1, 2 and 3 in turn, one for each hit.
+  function combo(o, { yaw = null, hurt = false } = {}) {
+    const clip = comboOf(o.userData.person); if (!clip) return 0;
+    const all = attacksOf(o); act(o, clip, { onHit: (who, i) => burst(who, all[(i % 3) + 1], yaw, hurt) });
+    return clip.hitOut.at(-1) ?? 0;
+  }
+  const strikeNow = (n) => {
+    const now = performance.now(), o = app.possessed; if (!o || now < ready) return;
+    if (n === 4 && !o.userData.person.anim?.combo?.length) { app.toast('No combo yet. Stop playing, then make one in Animate.'); return; }
+    ready = now + Math.max(380, (n === 4 ? combo(o, { hurt: true }) : attack(o, n, { hurt: true })) * 1000 + 40);
+  };
+  app.playHooks.key.push((key) => { if (!['1', '2', '3', '4'].includes(key)) return false; strikeNow(+key); return true; });
   app.playHooks.press.push(() => strikeNow(1));
   app.playHooks.leave.push((you) => acts.delete(you.obj));
 
   /* ========================================================= snap dots */
 
-  const DOTS = { hand: 'Right Hand', left: 'Left Hand', back: 'Back', head: 'Head', roof: 'Car Roof' };
+  const DOTS = { ...Object.fromEntries(Object.entries(SOCKETS).map(([k, s]) => [k, s.name])), roof: 'Car Roof' }, ON_BODY = Object.keys(SOCKETS);
   const dotMaterial = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, '#ffffff'); g.addColorStop(0.25, '#5dff9b'); g.addColorStop(0.6, 'rgba(40,255,130,.35)'); g.addColorStop(1, 'rgba(40,255,130,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending }); };
-  const dotMat = dotMaterial(), dots = Array.from({ length: 12 }, () => { const s = new THREE.Sprite(dotMat); s.visible = false; s.renderOrder = 40; s.raycast = () => {}; scene.add(s); app.overlays.push(s); app.hiddenInPictures.push(() => [s]); return s; });
+  const dotMat = dotMaterial(), dots = Array.from({ length: 18 }, () => { const s = new THREE.Sprite(dotMat); s.visible = false; s.renderOrder = 40; s.raycast = () => {}; scene.add(s); app.overlays.push(s); app.hiddenInPictures.push(() => [s]); return s; });
   const isCar = (o) => !!o.userData.car || (/car\b|coupe|supercar|suv|hatchback|sedan|pickup|van\b|taxi|truck/i.test(o.userData.name ?? '') && !o.userData.living && !o.userData.person);
-  const M = new THREE.Matrix4(), M2 = new THREE.Matrix4(), one = V3(1, 1, 1);
   // Where a place on someone is right now, as position and turn (the same on every body size).
-  function socketAt(o, place) {
-    if (place === 'roof') { const b = app.worldBox(o); return { p: V3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2), q: o.quaternion.clone(), k: 1 }; }
-    const live = app.livingBody.bones(o), k = app.currentSize(o).y / 1.8;
-    if (!live) { const low = app.worldBox(o).min.y, l = { hand: V3(-0.26, 0.82, 0.06), left: V3(0.26, 0.82, 0.06), back: V3(0, 1.2, -0.17), head: V3(0, 1.68, 0) }[place].multiplyScalar(k).applyQuaternion(o.quaternion); return { p: l.add(V3(o.position.x, low, o.position.z)), q: o.quaternion.clone(), k }; }
-    app.sit.actors.get(o).root.updateMatrixWorld(true);
-    const bone = place === 'hand' ? live.bones[7] : place === 'left' ? live.bones[4] : place === 'back' ? live.bones[1] : live.head, p = V3(), q = new THREE.Quaternion(), s = V3();
-    bone.matrixWorld.decompose(p, q, s);
-    p.add((place === 'hand' || place === 'left' ? V3(0, -0.075, 0.012) : place === 'back' ? V3(0, 0.38, -0.16) : V3(0, 0.27, -0.005)).multiply(s).applyQuaternion(q));
-    return { p, q, k: s.y };
+  const sP = V3(), sQ = new THREE.Quaternion(), sS = V3(), sOff = V3(), STILL = { hand: [-0.26, 0.82, 0.06], left: [0.26, 0.82, 0.06], back: [0, 1.2, -0.17], head: [0, 1.68, 0], hipR: [-0.17, 0.87, 0], hipL: [0.17, 0.87, 0] };
+  // Writes the place into sP and the turn into sQ, and gives back the size. Used every frame, so it makes nothing.
+  function findSocket(o, place) {
+    if (place === 'roof') { const b = app.worldBox(o); sP.set((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2); sQ.copy(o.quaternion); return 1; }
+    const live = app.livingBody?.parts(o), actor = app.sit.actors.get(o), at = SOCKETS[place];
+    if (!live) { const k = app.currentSize(o).y / 1.8; sP.fromArray(STILL[place]).multiplyScalar(k).applyQuaternion(o.quaternion); sP.x += o.position.x; sP.y += app.worldBox(o).min.y; sP.z += o.position.z; sQ.copy(o.quaternion); return k; }
+    actor.root.updateMatrixWorld(true);
+    (at.bone === 14 ? actor.head : live.bones[at.bone]).matrixWorld.decompose(sP, sQ, sS);
+    sP.add(sOff.copy(at.off).multiply(sS).applyQuaternion(sQ));
+    const grip = app.sit.drives.get(o)?.rig?.grip?.[place]; if (grip) sQ.multiply(grip);      // a weapon turned in the hand (Animate)
+    return sS.y;
   }
+  const socketAt = (o, place) => { const k = findSocket(o, place); return { p: sP.clone(), q: sQ.clone(), k }; };
   function placesNear(o) {
     const out = [];
     for (const x of world.children) {
       if (x === o || !x.visible || x.userData.hole || x.position.distanceTo(camera.position) > 25) continue;
-      if (isPerson(x)) for (const p of ['hand', 'left', 'back', 'head']) out.push([x, p, socketAt(x, p).p]);
+      if (isPerson(x)) for (const p of ON_BODY) out.push([x, p, socketAt(x, p).p]);
       else if (isCar(x)) out.push([x, 'roof', socketAt(x, 'roof').p]);
     }
     return out;
@@ -232,7 +250,10 @@ export function initWorkshopLab(app) {
     const s = app.currentSize(o), c = g.boundingBox.getCenter(V3()).multiply(o.scale), q = new THREE.Quaternion(), tallest = s.y >= s.x && s.y >= s.z ? 'y' : s.x >= s.z ? 'x' : 'z', cloth = /cape|cloak|scarf|banner|flag/i.test(o.userData.name ?? ''), shield = /shield/i.test(o.userData.name ?? '');
     if (tallest === 'x' && !cloth && !shield) q.setFromAxisAngle(V3(0, 0, 1), Math.PI / 2); else if (tallest === 'z' && !cloth && !shield) q.setFromAxisAngle(V3(1, 0, 0), -Math.PI / 2);
     const long = Math.max(s.x, s.y, s.z), p = c.clone().negate();
-    if (place === 'head' || place === 'roof') return { p: p.add(V3(0, s.y / 2 - (place === 'head' ? Math.min(0.06, s.y * 0.6) : 0), 0)), q: new THREE.Quaternion() };
+    if (/\borb\b/i.test(o.userData.name ?? '')) {                 // orbs float: before the palm, behind the back, beside the hip, over the head
+      const off = { hand: [0, -s.y / 2 - 0.07, 0.03], left: [0, -s.y / 2 - 0.07, 0.03], back: [0, 0.08, -s.z / 2 - 0.08], hipR: [-s.x / 2 - 0.05, 0, 0.02], hipL: [s.x / 2 + 0.05, 0, 0.02], head: [0, s.y / 2 + 0.07, 0], roof: [0, s.y / 2 + 0.07, 0] }[place];
+      return { p: p.add(V3(...off)), q: new THREE.Quaternion() };
+    }    if (place === 'head' || place === 'roof') return { p: p.add(V3(0, s.y / 2 - (place === 'head' ? Math.min(0.06, s.y * 0.6) : 0), 0)), q: new THREE.Quaternion() };
     if (place === 'hand' || place === 'left') {
       if (shield) { q.setFromEuler(new THREE.Euler(0, place === 'left' ? Math.PI / 2 : -Math.PI / 2, 0)); p.applyQuaternion(q).add(V3(place === 'left' ? 0.1 : -0.1, 0.06, 0)); return { p, q }; }
       const stand = new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), 1.75); p.applyQuaternion(q).add(V3(0, long > 0.35 ? long * 0.38 : 0, 0)).applyQuaternion(stand); return { p, q: stand.multiply(q) };
@@ -240,6 +261,12 @@ export function initWorkshopLab(app) {
     if (place === 'back') {
       if (cloth) { p.applyQuaternion(q).add(V3(0, -s.y / 2 + 0.13, -s.z / 2 + 0.005)); return { p, q }; }
       const lean = new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), shield ? 0 : 0.6); p.applyQuaternion(q).applyQuaternion(lean).add(V3(0, -0.05, -Math.min(s.x, s.y, s.z) / 2 - 0.02)); return { p, q: lean.multiply(q) };
+    }
+    if (place === 'hipR' || place === 'hipL') {
+      const out = place === 'hipL' ? 1 : -1, side = new THREE.Quaternion().setFromAxisAngle(Y, out * Math.PI / 2);
+      if (shield || cloth || long < 0.35) { p.applyQuaternion(q).applyQuaternion(side).add(V3(out * (Math.min(s.x, s.z) / 2 + 0.02), 0, 0)); return { p, q: side.multiply(q) }; }
+      const hang = new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), -2.42).multiply(side);      // handle up and forward, blade down and back
+      p.applyQuaternion(q).add(V3(0, long * 0.36, 0)).applyQuaternion(hang).add(V3(out * 0.03, 0, 0.02)); return { p, q: hang.multiply(q) };
     }
     return { p, q };
   }
@@ -252,8 +279,8 @@ export function initWorkshopLab(app) {
   function follow(o) {
     const s = o.userData.socket, to = app.byId(s.to);
     if (!to) { delete o.userData.socket; o.visible = true; return; }
-    const { p, q, k } = socketAt(to, s.at), small = s.at === 'roof' ? 1 : k;
-    o.quaternion.copy(q).multiply(qA.set(...s.q)); o.position.set(...s.p).multiplyScalar(s.at === 'roof' ? 1 : lerp(1, small, 0.0)).applyQuaternion(q).add(p);
+    findSocket(to, s.at);
+    o.quaternion.copy(sQ).multiply(qA.fromArray(s.q)); o.position.fromArray(s.p).applyQuaternion(sQ).add(sP);
     if (app.possessed === to && s.at === 'head') o.visible = false; else if (!o.visible && app.possessed !== to) o.visible = true;
     o.updateMatrixWorld(true);
   }
@@ -291,20 +318,23 @@ export function initWorkshopLab(app) {
 
   /* ============================================== things to pick up */
 
+  const ORBS = { flame: ['#ff7a2a', '#ffd27a'], tide: ['#2f9dff', '#bdf4ff'], storm: ['#a06bff', '#e9dcff'], frost: ['#8fe6ff', '#ffffff'], shadow: ['#7a2bff', '#ff8af0'] };
   function gear(kind) {
     const parts = [], add = (g, color) => parts.push([g.index ? g.toNonIndexed() : g, new THREE.Color(color)]);
     if (kind === 'sword') { const s = new THREE.Shape(); s.moveTo(-0.032, 0); s.lineTo(-0.026, 0.74); s.lineTo(0, 0.86); s.lineTo(0.026, 0.74); s.lineTo(0.032, 0); add(new THREE.ExtrudeGeometry(s, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.008, bevelSegments: 2 }).translate(0, 0.2, -0.003), '#dfe5ec'); add(new THREE.CapsuleGeometry(0.016, 0.24, 6, 14).rotateZ(Math.PI / 2).translate(0, 0.19, 0), '#caa14a'); add(new THREE.CylinderGeometry(0.017, 0.02, 0.18, 18, 10).translate(0, 0.09, 0), '#3a2418'); add(new THREE.SphereGeometry(0.028, 18, 14).translate(0, -0.005, 0), '#caa14a'); }
     if (kind === 'shield') { const g = new THREE.SphereGeometry(0.62, 48, 20, 0, Math.PI * 2, 0, 0.62).rotateX(Math.PI / 2).translate(0, 0, -0.5); add(g, '#39507a'); add(new THREE.TorusGeometry(0.36, 0.018, 10, 60), '#caa14a'); add(new THREE.SphereGeometry(0.075, 24, 14).scale(1, 1, 0.55).translate(0, 0, 0.115), '#caa14a'); }
     if (kind === 'cape') { const g = new THREE.BoxGeometry(0.62, 1.05, 0.014, 30, 44, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), t = 0.5 - y / 1.05; p.setX(i, p.getX(i) * (0.62 + 0.5 * t)); p.setZ(i, p.getZ(i) + Math.sin(p.getX(i) * 26) * 0.022 * (0.25 + t) + Math.abs(p.getX(i)) * 0.12 * (1 - t)); } g.computeVertexNormals(); add(g, '#8e1f2e'); }
     if (kind === 'crown') { const n = 96, g = new THREE.CylinderGeometry(0.128, 0.118, 0.09, n, 1, true), p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setY(i, 0.03 + 0.05 * Math.abs(Math.sin((i % (n + 1)) / n * Math.PI * 7))); g.computeVertexNormals(); const inner = g.clone().scale(0.95, 1, 0.95), ix = inner.index.array; for (let i = 0; i < ix.length; i += 3) [ix[i], ix[i + 1]] = [ix[i + 1], ix[i]]; add(g, '#e8bf4a'); add(inner, '#b98f2c'); add(new THREE.TorusGeometry(0.119, 0.009, 8, 60).rotateX(Math.PI / 2).translate(0, -0.045, 0), '#f2d16b'); }
+    if (ORBS[kind]) { const [core, ring] = ORBS[kind], g = new THREE.SphereGeometry(0.075, 40, 28); add(g, core); add(new THREE.TorusGeometry(0.112, 0.006, 10, 72).rotateX(1.15), ring); add(new THREE.TorusGeometry(0.126, 0.004, 8, 72).rotateX(1.9).rotateZ(0.5), ring); }
     const pos = [], nor = [], col = [];
     for (const [g, c] of parts) { pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); for (let i = 0; i < g.attributes.position.count; i++) col.push(c.r, c.g, c.b); }
     const out = new THREE.BufferGeometry(); [['position', pos], ['normal', nor], ['color', col]].forEach(([k, a]) => out.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)));
     out.computeBoundingBox(); const c = out.boundingBox.getCenter(V3()); return out.translate(-c.x, -c.y, -c.z);
   }
-  const GEAR = { sword: ['Sword', 'hand', { preset: '', metalness: 0.9, roughness: 0.22, clearcoat: 0.4 }], shield: ['Shield', 'left', { preset: '', metalness: 0.6, roughness: 0.3, clearcoat: 0.6 }], cape: ['Cape', 'back', null], crown: ['Crown', 'head', { preset: '', metalness: 1, roughness: 0.18, clearcoat: 0.5 }] };
-  function give(kind, to = state.selected, quiet = false) {
-    const [name, place, look] = GEAR[kind];
+  const GEAR = { sword: ['Sword', 'hand', { preset: '', metalness: 0.9, roughness: 0.22, clearcoat: 0.4 }], shield: ['Shield', 'left', { preset: '', metalness: 0.6, roughness: 0.3, clearcoat: 0.6 }], cape: ['Cape', 'back', null], crown: ['Crown', 'head', { preset: '', metalness: 1, roughness: 0.18, clearcoat: 0.5 }],
+    ...Object.fromEntries(Object.keys(ORBS).map((k) => [k, [`${k[0].toUpperCase()}${k.slice(1)} Orb`, 'left', { preset: '', metalness: 0, roughness: 0.35, clearcoat: 0.4, emission: 3 }]])) };
+  function give(kind, to = state.selected, quiet = false, where = null) {
+    const [name, usual, look] = GEAR[kind], place = where ?? usual;
     if (!quiet) app.pushUndo();
     if (isPerson(to)) for (const x of world.children.filter((x) => x.userData.socket?.to === to.userData.id && x.userData.socket.at === place)) app.removeObject(x);
     const o = app.addObject(gear(kind), name, { free: true, ...(look ? { pbr: { transmission: 0, emission: 0, wear: 0, wet: 0, ...look } } : {}), ...(kind === 'cape' ? { flow: 1 } : {}) });
@@ -391,8 +421,10 @@ export function initWorkshopLab(app) {
     if (o?.userData.car) { const T = o.userData.car.tune ?? {}; carBox.querySelectorAll('[data-part]').forEach((s) => { s.value = T[s.dataset.part] ?? 'stock'; }); for (const [k, d] of [['ride', 0], ['camber', 0], ['glow', 0], ['gloss', 0.7], ['metal', 0.85]]) carBox.querySelector(`[data-lab="${k}"]`).value = T[k] ?? d; $('#carPaint').value = T.paint ?? `#${CARS[o.userData.car.id].hex.toString(16).padStart(6, '0')}`; }
   }
   app.refreshHooks.push(refresh);
-  app.lab = { become, give, tune, attack, cast, act, attacksOf, moveOf, ARCHETYPES, refresh };
+  app.lab = { become, give, tune, attack, combo, cast, act, attacksOf, ARCHETYPES, refresh };
+  initJuice(app);                 // after the hook that moves held things, so the trails follow where they are now
   initGamePack(app);
   initWorkshopStudio(app, { act, idle: LOOPS.Idle, victory: MOVES.victory.keys, give, ARCHETYPES, EFFECTS, TONES });
+  initFightStudio(app, { act, give, GEAR, attacksOf });
   app.commands?.push(...Object.keys(GEAR).map((k) => ({ name: `Add a ${GEAR[k][0].toLowerCase()}`, run: () => give(k) })), ...Object.entries(ARCHETYPES).map(([k, a]) => ({ name: `Character: ${a.name}`, run: () => { if (isPerson(state.selected)) become(state.selected, k); else app.toast('Pick a person first.'); } })));
 }

@@ -172,7 +172,7 @@ export function initSit(app) {
   const sizes = new WeakMap(), measured = new Map(), texts = new WeakMap();
   const centerOf = (person) => {
     if (!centers.has(person)) {
-      const { persona: _, moves: __, attacks: ___, quest: ____, breeze: _____, detail: ______, muscle: _______, ...look } = person, key = JSON.stringify(look);
+      const { persona: _, moves: __, attacks: ___, quest: ____, anim: ________, breeze: _____, detail: ______, muscle: _______, ...look } = person, key = JSON.stringify(look);
       if (!measured.has(key)) { if (measured.size > 400) measured.clear(); measured.set(key, personCenter(person)); }
       centers.set(person, measured.get(key));
     }
@@ -300,12 +300,13 @@ export function initSit(app) {
   const time = { t: 0 }, rigs = new WeakMap(), spare = { scale: V(0, 0, 0), e: new THREE.Euler(0, 0, 0, 'YXZ'), q: new THREE.Quaternion() };
   app.frameHooks.push((dt) => {
     time.t += dt;
-    const live = alive && !reduced.matches;
+    const lively = alive && !reduced.matches, held = app.sit.held;        // held: being posed in the Animate screen, so they keep perfectly still
     for (const [obj, actor] of actors) if (!world.children.includes(obj) || !isPerson(obj)) dropActor(obj, actor);
     for (const obj of drives.keys()) if (!world.children.includes(obj) || !isPerson(obj)) drives.delete(obj);
     for (const obj of world.children) {
       if (!isPerson(obj)) continue;
       let actor = actors.get(obj);
+      const live = lively && obj !== held;
       const posing = preview?.obj === obj;
       const drive = editing?.obj === obj ? null : drives.get(obj);
       if (!actor && (live || posing || drive)) actors.set(obj, actor = makeActor(obj));
@@ -700,6 +701,7 @@ export function initSit(app) {
     rebuild, actors, drives, sitDown, standUp, seatUnder,
     isSeat: (o) => !!o && !isPerson(o) && SEATS.test(o.userData.name ?? ''),
     live: () => alive && !reduced.matches,
-    posing: (obj) => editing?.obj === obj || preview?.obj === obj,
+    held: null,
+    posing: (obj) => editing?.obj === obj || preview?.obj === obj || app.sit.held === obj,
   };
 }

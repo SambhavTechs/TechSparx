@@ -160,10 +160,7 @@
     <button class="btn square small-only" id="libToggle" aria-label="Add shapes and models" data-tip="Opens the shapes, parts and models."><i data-icon="plus"></i></button>
     <button class="btn" id="undoBtn" data-tip="Takes back the last thing you did." disabled><i data-icon="undo"></i><span>Undo</span></button>
     <button class="btn" id="redoBtn" data-tip="Brings back what you just undid." disabled><i data-icon="redo"></i><span>Redo</span></button>
-    <button class="btn" id="clearBtn" data-tip="Clears everything so you can start a new creation."><i data-icon="reset"></i><span>Start Over</span></button>
     <div class="spacer"></div>
-    <button class="btn" id="helpBtn" data-tip="Shows the quick start tips again."><i data-icon="help"></i><span>How to Start</span></button>
-    <button class="btn square" id="controlsBtn" aria-label="Controls" data-tip="Which keys to press for what. You can also press ?"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M8 14.2h8"/></svg></button>
     <button class="btn" id="saveBtn" data-tip="Saves your work so you can come back to it."><i data-icon="save"></i><span>Save</span></button>
     <button class="btn" id="projectsBtn" data-tip="Opens your saved projects and project files."><i data-icon="folder"></i><span>Projects</span></button>
     <div class="menu">
@@ -173,6 +170,14 @@
         <button class="btn" id="presentBtn" data-tip="Shows your model full screen while it slowly spins."><i data-icon="present"></i><span>Present</span></button>
         <button class="btn" id="pictureBtn" data-tip="Saves a picture with a clear background for your slides."><i data-icon="camera"></i><span>Picture</span></button>
         <button class="btn" id="glbBtn" data-tip="Saves a 3D file you can insert into PowerPoint."><i data-icon="slides"></i><span>3D for Slides</span></button>
+      </div>
+    </div>
+    <div class="menu">
+      <button class="btn square" id="moreBtn" aria-label="More" aria-haspopup="true" aria-expanded="false" data-tip="Tips, controls, people and traffic, and starting over."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
+      <div id="moreMenu" hidden>
+        <button class="btn" id="helpBtn" data-tip="Shows the quick start tips again."><i data-icon="help"></i><span>How to Start</span></button>
+        <button class="btn" id="controlsBtn" data-tip="Which keys to press for what. You can also press ?"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M8 14.2h8"/></svg><span>Controls</span></button>
+        <button class="btn" id="clearBtn" data-tip="Clears everything so you can start a new creation."><i data-icon="reset"></i><span>Start Over</span></button>
       </div>
     </div>
     <div id="peopleBar" hidden aria-label="People working on this project"></div>
@@ -553,6 +558,7 @@
   </div>
   <script type="module" src="controls.js"></script>
   <script type="module" src="panels.js"></script>
+  <script type="module" src="topbar.js"></script>
 
   <div class="overlay" id="settings" hidden>
     <form class="card narrow" id="settingsForm">
@@ -564,9 +570,9 @@
       <h3>Graphics</h3>
       <label>Picture quality
         <select id="qualitySelect">
-          <option value="auto">Automatic: studio look, simpler if the computer is slow</option>
-          <option value="high">Studio: always the best look</option>
-          <option value="fast">Fast: for older computers</option>
+          <option value="auto">Automatic: Ultra, simpler if the computer is slow</option>
+          <option value="high">Ultra: always the best look</option>
+          <option value="fast">Performance: smoother on school laptops, just as sharp</option>
         </select></label>
       <details>
         <summary>For teachers: connection helper</summary>

@@ -357,9 +357,16 @@ a { color: var(--cyan); }
 
 /* ---------- Share menu ---------- */
 .menu { position: relative; }
-#shareMenu { position: absolute; z-index: 12; right: 0; top: calc(100% + 6px); display: grid; gap: 5px; min-width: 175px; padding: 7px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); box-shadow: 0 14px 34px rgba(0, 0, 0, .5); }
-#shareMenu .btn { justify-content: flex-start; }
-#topbar #shareMenu .btn span { display: inline; }
+#shareMenu, #moreMenu { position: absolute; z-index: 12; right: 0; top: calc(100% + 6px); display: grid; gap: 5px; min-width: 175px; padding: 7px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); box-shadow: 0 14px 34px rgba(0, 0, 0, .5); }
+#shareMenu .btn, #moreMenu .btn { justify-content: flex-start; }
+#topbar #shareMenu .btn span, #topbar #moreMenu .btn span { display: inline !important; }
+/* The bar tightens a step at a time until it fits (topbar.js). Words that make way stay readable for screen readers. */
+#topbar > :not(.spacer) { flex: none; }
+#topbar:is([data-tight="1"], [data-tight="2"], [data-tight="3"], [data-tight="4"]) :is(#saveBtn, #projectsBtn, #shareBtn) span,
+#topbar:is([data-tight="2"], [data-tight="3"], [data-tight="4"]) :is(#undoBtn, #redoBtn, .logo) > span,
+#topbar:is([data-tight="3"], [data-tight="4"]) #accountBtn :is(span, small) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+#topbar[data-tight="4"] #viewSwitch { flex: 0 1 auto; min-width: 0; }
+#topbar[data-tight="4"] #viewSwitch .duo { min-width: 0; overflow-x: auto; scrollbar-width: none; }
 
 /* ---------- Combining and parts ---------- */
 .seg { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
@@ -427,13 +434,8 @@ a { color: var(--cyan); }
 #leave p { margin: 10px 0 16px; }
 
 /* ---------- Smaller screens ---------- */
-@media (max-width: 1500px) {
-  #topbar .btn:not(.primary):not(.square) span { display: none; }
-  #topbar #undoBtn span, #topbar #redoBtn span { display: inline; }
-}
 @media (max-width: 1150px) {
   main { --lib: 216px; --insp: 220px; }
-  .logo span { display: none; }
   .tool, .action { min-width: 46px; padding-left: 5px; padding-right: 5px; }
   aside { padding: 11px; }
   .search-row { top: -11px; margin: -11px -11px 0; padding: 11px 11px 9px; }
@@ -451,6 +453,8 @@ a { color: var(--cyan); }
   #topbar .btn span, .logo span, .spacer { display: none !important; }
   #topbar .btn { min-width: 40px; min-height: 40px; justify-content: center; }
   .logo { margin-right: 4px; }
+  #topbar #exportBtn { position: sticky; right: 0; z-index: 1; }      /* the rest of the bar slides under it */
+  #shareMenu, #moreMenu { position: fixed; top: 56px; right: 8px; }
   main { display: block; position: relative; }
   #stage { height: 100%; }
 

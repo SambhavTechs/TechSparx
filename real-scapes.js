@@ -220,10 +220,10 @@ export function initViewSwitch(app) {
   bar.id = 'viewSwitch';
   bar.innerHTML = `<div class="duo" role="group" aria-label="Where you build">
       <button type="button" data-place="cad" data-tip="A dark, plain studio with hairline squares. Best for exact work.">Studio CAD</button>
-      <button type="button" data-place="real" data-tip="A sunlit courtyard with puddles, grass and mountains.">Real World</button></div>
-    <button type="button" class="btn" id="populationBtn" data-tip="People and traffic on the open maps. Off leaves the streets empty."></button>
-    <button type="button" class="btn" id="clearCrowdBtn" data-tip="Takes away the people and cars you added. Undo brings them back."><span>Clear NPCs &amp; Cars</span></button>`;
-  $('#clearBtn').after(bar);
+      <button type="button" data-place="real" data-tip="A sunlit courtyard with puddles, grass and mountains.">Real World</button></div>`;
+  $('#topbar .spacer').before(bar);
+  $('#clearBtn').insertAdjacentHTML('beforebegin', `<button type="button" class="btn" id="populationBtn" data-tip="People and traffic on the open maps. Off leaves the streets empty."></button>
+    <button type="button" class="btn" id="clearCrowdBtn" data-tip="Takes away the people and cars you added. Undo brings them back."><span>Clear NPCs &amp; Cars</span></button>`);      // in the More menu
 
   let last = localStorage.getItem('techsparxRealPlace') || 'courtyard', on = localStorage.getItem('techsparxPopulation') !== 'off', shown = '';
   bar.addEventListener('click', (e) => {

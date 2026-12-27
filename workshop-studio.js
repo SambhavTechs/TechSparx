@@ -346,7 +346,7 @@ export function initWorkshopStudio(app, { act, idle, victory, give, ARCHETYPES, 
     if (!want.dummiesOnly) {
       for (const x of world.children.filter((x) => x.userData.socket?.to === id)) app.removeObject(x);
       const type = ARCHETYPES[want.type], me = personaOf(o), was = o.userData.person, plain = { ...defaultPerson(want.kind), ...(want.kind === 'adult' ? LOOKS[Math.floor(Math.random() * LOOKS.length)][1] : {}), hair: ['short', 'curly', 'buzz', 'bob', 'ponytail'][Math.floor(Math.random() * 5)], skin: TONES[1 + Math.floor(Math.random() * 9)], muscle: 0.5 };
-      const p = { ...plain, ...(type?.person ?? {}), kind: want.kind, pose: 'stand', detail: Math.max(1, was.detail ?? 0) };
+      const p = { ...plain, ...(type?.person ?? {}), kind: want.kind, pose: 'stand', detail: Math.max(1, was.detail ?? 0), ...(was.anim ? { anim: was.anim } : {}) };      // their moves and combo stay theirs
       if (want.kind !== 'adult') { const own = PEOPLE[want.kind].look; p.outfit = own.outfit; p.outer = own.outer; }
       if (want.build) { p.build = want.build; p.muscle = { athletic: 0.9, broad: 0.75, slim: 0.35, petite: 0.4, tall: 0.55 }[want.build]; }
       if (want.outfit) p.outfit = want.outfit;

@@ -5,7 +5,7 @@
 // The view is never drawn below the screen's own resolution (frame-loop.js adds pixels when there is time to spare). On slower computers it steps down
 // the effects, how often shadows are redrawn and how far away detail goes, never the sharpness:
 // drawing fewer pixels only blurred the picture and saved next to nothing.
-// Settings → Graphics can pin it to Studio or Fast.
+// Settings → Graphics can pin it to Ultra ('high') or Performance ('fast').
 
 import * as THREE from 'three';
 import { buildDetail } from './detail.js';
@@ -167,7 +167,7 @@ export function initStudio(app) {
     ao.enabled = level >= 3;
     bloom.enabled = level >= 2 && !app.blueprint?.on;
     for (const t of [composer.renderTarget1, composer.renderTarget2]) if (t.samples !== now.samples) { t.samples = now.samples; t.dispose(); }
-    const size = app.openMap ? now.map : 2048;
+    const size = mode === 'fast' ? 1024 : app.openMap ? now.map : 2048;
     if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; shadowBeat = 0; }
   }
   apply();
@@ -195,17 +195,20 @@ export function initStudio(app) {
       const next = Math.min(LIGHTEST, step + (average > 28 ? 2 : 1));
       if (next === LIGHTEST && plain !== 'ready') {                   // its shaders are built first, without holding up the view
         if (step < LIGHTEST - 1) { step = LIGHTEST - 1; apply(); }
-        if (!plain) { plain = 'coming'; warmPlain(app).catch(() => {}).then(() => { plain = 'ready'; }); }
+        warm();
         return;
       }
       if (step < LIGHTEST) { step = next; apply(); if (onMap) localStorage.setItem(MAP_KEY, `${step}@${Date.now()}`); }
     } else if (++goodFor > 13 && step > (onMap && step === LIGHTEST ? LIGHTEST : 0) && now > tried) { step--; tried = 1; goodFor = 0; apply(); }
   }
 
+  const warm = () => { if (!plain) { plain = 'coming'; warmPlain(app).catch(() => {}).then(() => { plain = 'ready'; if (mode === 'fast' && step < LIGHTEST) { step = LIGHTEST; apply(); } }); } };
+
   function setMode(next) {
     mode = next;
     localStorage.setItem(KEY, next); localStorage.removeItem(MAP_KEY);
-    step = next === 'fast' ? LIGHTEST : 0;
+    step = next === 'fast' ? (plain === 'ready' ? LIGHTEST : LIGHTEST - 1) : 0;      // corner shadows and glow go at once, the last step when its shaders are built
+    if (next === 'fast') warm();
     goodFor = tried = 0;
     frames = spent = 0;
     apply();
@@ -375,7 +378,7 @@ export function initStudio(app) {
   document.querySelector('#settingsBtn').addEventListener('click', () => { select.value = mode; });
   select.addEventListener('change', () => {
     setMode(select.value);
-    app.toast({ auto: 'Graphics: automatic', high: 'Graphics: studio look', fast: 'Graphics: fast' }[select.value]);
+    app.toast({ auto: 'Graphics: automatic', high: 'Graphics: Ultra', fast: 'Graphics: Performance' }[select.value]);
   });
 
   app.graphics = {

@@ -918,7 +918,7 @@ function init(app) {
     const me = personaOf(obj);
     $('#playName').replaceChildren(Object.assign(document.createElement('b'), { textContent: me.name }), Object.assign(document.createElement('span'), { textContent: `${me.role ? `${me.role} · ` : ''}${STATUS[me.status].name} · ${UPBRINGINGS[me.up].name} · ${ACCENTS[me.accent]} accent` }));
     grab();
-    app.toast('W A S D to walk, Shift to run, Space to jump, mouse to look, E to talk, 1 2 3 or click to attack. Esc to stop.');
+    app.toast('W A S D to walk, Shift to run, Space to jump, mouse to look, E to talk, 1 2 3 or click to attack, 4 for a combo. Esc to stop.');
     hooks.enter.forEach((h) => h(you));
   }
   function grab() {                                         // catch the mouse; if the browser says no, dragging looks around instead
