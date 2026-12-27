@@ -241,8 +241,9 @@ function prepareThumb(object, url, isBuilding = false) {
 
 // Real sculpted CC0 models (verified CC0 1.0), pinned to one release so they never change under us.
 const HERO_BASE = 'https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Assets@6927e3f720516e33929f0361d564a2c075f4b3d2/Models/';
+// Cars are not in this list: one stand-in made every sedan, taxi and police car come out as the same car.
 const HERO = [
-  [/chair|armchair/i, 'SheenChair'], [/\bcars?\b|sedan|hatchback|taxi|jeep/i, 'ToyCar'], [/lamp|lantern/i, 'Lantern'],
+  [/chair|armchair/i, 'SheenChair'], [/lamp|lantern/i, 'Lantern'],
   [/radio|boombox|stereo|speaker/i, 'BoomBox'], [/bottle|flask/i, 'WaterBottle'],
 ];
 const heroOn = () => { try { return localStorage.getItem(HERO_STORE) !== 'off'; } catch { return true; } };
