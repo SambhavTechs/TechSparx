@@ -14,6 +14,40 @@ const STEPS = [
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const seen = () => { try { return localStorage.getItem(DONE) === 'yes'; } catch { return true; } };
 
+// Puts the bright hole over a part of the screen, the card beside it and the arrow between them. Gives back the arrow's
+// movement, to stop it later. The Animate tutorial (animate-tour.js) uses it too, and may ask for a side.
+export function pointAt(root, r, want = null) {
+  const hole = root.querySelector('.tour-hole'), arrow = root.querySelector('.tour-arrow'), card = root.querySelector('.tour-card'), pad = 8;
+  Object.assign(hole.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px` });
+
+  // The side with the most room gets the card.
+  const cw = card.offsetWidth, ch = card.offsetHeight, gap = 70;
+  const room = { right: innerWidth - r.right, left: r.left, below: innerHeight - r.bottom, above: r.top };
+  // A short, wide part (like a button in the top bar) gets the card below or above it.
+  const sides = r.height < 120 ? { below: room.below, above: room.above } : room;
+  const side = want ?? Object.entries(sides).sort((a, b) => b[1] - a[1])[0][0];
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  let x, y, angle;
+  if (side === 'right' || side === 'left') {
+    y = clamp(r.top + r.height / 2 - ch / 2, 12, innerHeight - ch - 12);
+    x = side === 'right' ? r.right + gap : r.left - gap - cw;
+    angle = side === 'right' ? 180 : 0;
+  } else {
+    x = clamp(r.left + r.width / 2 - cw / 2, 12, innerWidth - cw - 12);
+    y = side === 'below' ? r.bottom + gap : r.top - gap - ch;
+    angle = side === 'below' ? 270 : 90;
+  }
+  Object.assign(card.style, { left: `${clamp(x, 12, innerWidth - cw - 12)}px`, top: `${clamp(y, 12, innerHeight - ch - 12)}px` });
+
+  // The arrow sits in the gap and points at the part.
+  const ax = side === 'right' ? r.right + 14 : side === 'left' ? r.left - 58 : r.left + r.width / 2 - 22;
+  const ay = side === 'below' ? r.bottom + 14 : side === 'above' ? r.top - 58 : r.top + r.height / 2 - 22;
+  arrow.hidden = false;
+  Object.assign(arrow.style, { left: `${ax}px`, top: `${ay}px`, rotate: `${angle}deg` });
+  return calm.matches ? null : arrow.animate([{ translate: '0 0' }, { translate: `${angle === 0 ? 10 : angle === 180 ? -10 : 0}px ${angle === 90 ? 10 : angle === 270 ? -10 : 0}px` }],
+    { duration: 700, direction: 'alternate', iterations: Infinity, easing: 'ease-in-out' });
+}
+
 export function initTour(app) {
   const { $ } = app;
   let root = null, step = -1, bob = null;
@@ -128,39 +162,7 @@ export function initTour(app) {
       Object.assign(card.style, { left: '', top: '' });
       return;
     }
-    const pad = 8;
-    const r = $(aim(visible()[step])).getBoundingClientRect();
-    const box = { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 };
-    Object.assign(hole.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
-
-    // The side with the most room gets the card.
-    const cw = card.offsetWidth, ch = card.offsetHeight, gap = 70;
-    const room = { right: innerWidth - r.right, left: r.left, below: innerHeight - r.bottom, above: r.top };
-    // A short, wide part (like a button in the top bar) gets the card below or above it.
-    const sides = r.height < 120 ? { below: room.below, above: room.above } : room;
-    const side = Object.entries(sides).sort((a, b) => b[1] - a[1])[0][0];
-    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-    let x, y, angle;
-    if (side === 'right' || side === 'left') {
-      y = clamp(r.top + r.height / 2 - ch / 2, 12, innerHeight - ch - 12);
-      x = side === 'right' ? r.right + gap : r.left - gap - cw;
-      angle = side === 'right' ? 180 : 0;
-    } else {
-      x = clamp(r.left + r.width / 2 - cw / 2, 12, innerWidth - cw - 12);
-      y = side === 'below' ? r.bottom + gap : r.top - gap - ch;
-      angle = side === 'below' ? 270 : 90;
-    }
-    Object.assign(card.style, { left: `${clamp(x, 12, innerWidth - cw - 12)}px`, top: `${clamp(y, 12, innerHeight - ch - 12)}px` });
-
-    // The arrow sits in the gap and points at the part.
-    const ax = side === 'right' ? r.right + 14 : side === 'left' ? r.left - 58 : r.left + r.width / 2 - 22;
-    const ay = side === 'below' ? r.bottom + 14 : side === 'above' ? r.top - 58 : r.top + r.height / 2 - 22;
-    arrow.hidden = false;
-    Object.assign(arrow.style, { left: `${ax}px`, top: `${ay}px`, rotate: `${angle}deg` });
-    if (!calm.matches) {
-      bob = arrow.animate([{ translate: '0 0' }, { translate: `${angle === 0 ? 10 : angle === 180 ? -10 : 0}px ${angle === 90 ? 10 : angle === 270 ? -10 : 0}px` }],
-        { duration: 700, direction: 'alternate', iterations: Infinity, easing: 'ease-in-out' });
-    }
+    bob = pointAt(root, $(aim(visible()[step])).getBoundingClientRect());
   }
 
   // First visit: wait for the opening screen to go, then start.

@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { FPS, LIMBS, SOCKETS, newRig, moveList, clipOf, comboOf, keysOf, layerInto, blank, poser, tidy, editTimes, dropKeys, shiftKeys } from './fight-clips.js';
 import { makePerson } from './people.js';
+import { initAnimateTour } from './animate-tour.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q4 = () => new THREE.Quaternion();
 const { clamp } = THREE.MathUtils, esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -47,6 +48,7 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
       <button type="button" class="btn square" data-do="redo" aria-label="Redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7l5 5-5 5M20 12H10a5 5 0 0 0 0 10h2"/></svg></button>
       <i class="an-gap"></i>
       <div class="an-seg" role="group" aria-label="Graphics">${chips('gfx', [['high', 'Ultra', 'All light, shadow and glow effects'], ['fast', 'Performance', 'Leaves out corner shadows and glow for a smoother picture. Just as sharp.']])}</div>
+      <button type="button" class="btn square" data-do="tour" aria-label="Tutorial" title="Make your first move, step by step"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9a3 3 0 1 1 4.2 2.8c-.8.4-1.2 1-1.2 2.2M12 17.5h.01"/><circle cx="12" cy="12" r="9.5"/></svg></button>
       <button type="button" class="btn" data-do="glb"><span>Export .GLB</span></button><button type="button" class="btn" data-do="fbx"><span>Export .FBX</span></button>
       <button type="button" class="btn primary" data-do="close"><span>Done</span></button></header>
     <aside class="an-moves" aria-label="Moves"><div id="anMoves"></div>
@@ -236,7 +238,7 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
   }
   function letGo(cancelled) {
     held = null; dom.style.cursor = ''; put = {};
-    if (cancelled) { const was = before?.items.find((i) => i.userData.id === id)?.userData.person.anim; before = null; who.userData.person.anim = was ? structuredClone(was) : undefined; if (!was) delete who.userData.person.anim; load(a.t); } else { for (const keys of Object.values(record()?.layer ?? {})) for (const k of keys) k[1] = tidy(k[1]); commit(); }
+    if (cancelled) { const was = before?.items.find((i) => i.userData.id === id)?.userData.person.anim; before = null; who.userData.person.anim = was ? structuredClone(was) : undefined; if (!was) delete who.userData.person.anim; load(a.t); } else { pulls++; for (const keys of Object.values(record()?.layer ?? {})) for (const k of keys) k[1] = tidy(k[1]); commit(); }
     show();
   }
   app.pointerTools.animate = {
@@ -351,13 +353,13 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
   const feel = (more) => { const e = edit(); e.feel = { ...(e.feel ?? {}), ...more }; if (chain) load(a.t, a.paused); else { a.clip.edit = e; retime(); } };
   const fresh = () => { let k = 1; while (anim().clips?.[`new:${k}`]) k++; return `new:${k}`; };
   const relink = (work) => { once(() => { const p = anim(); p.combo = (p.combo ?? []).map((s) => ({ ...s })); work(p.combo); }); load(0, !comboOf(who.userData.person)); show(); };
-  let saving = false;
+  let saving = false, pulls = 0, saves = 0; const clicks = {};       // the counts are for the tutorial
   async function save(kind) {
     if (saving) return; saving = true; const buttons = all('[data-do="glb"], [data-do="fbx"]'), o = who; buttons.forEach((b) => { b.disabled = true; }); pause(true); show(); tell('Building your file...'); await new Promise((r) => setTimeout(r, 40));
-    try { const out = await app.gamePack[kind]({ all: false, only: o }); app.saveFile(out.data, `${nameOf(o).replace(/[^\w-]+/g, '_') || 'character'}.${kind}`, kind === 'glb' ? 'model/gltf-binary' : 'application/octet-stream'); tell(`Saved with ${out.clips} moves. Your poses, timing and gear are in the file.`); } catch (error) { console.error(error); tell(`The export did not work: ${error.message}`); } finally { saving = false; buttons.forEach((b) => { b.disabled = false; }); }
+    try { const out = await app.gamePack[kind]({ all: false, only: o }); app.saveFile(out.data, `${nameOf(o).replace(/[^\w-]+/g, '_') || 'character'}.${kind}`, kind === 'glb' ? 'model/gltf-binary' : 'application/octet-stream'); saves++; tell(`Saved with ${out.clips} moves. Your poses, timing and gear are in the file.`); } catch (error) { console.error(error); tell(`The export did not work: ${error.message}`); } finally { saving = false; buttons.forEach((b) => { b.disabled = false; }); }
   }
   const jobs = {
-    close: () => close(), glb: () => save('glb'), fbx: () => save('fbx'), undo: () => app.undo(), redo: () => app.redo(), play: () => { pause(!a.paused); show(); },
+    tour: () => { tour.finish(false); tour.start(); }, close: () => close(), glb: () => save('glb'), fbx: () => save('fbx'), undo: () => app.undo(), redo: () => app.redo(), play: () => { pause(!a.paused); show(); },
     new() { begin(); const k = fresh(), num = k.slice(4); (anim().clips ??= {})[k] = { name: `My move ${num}`, len: 1, layer: {}, feel: { hit: 0.5 } }; commit(); choose(k); tell('Move the playhead, pull a pose, and repeat. It glides from pose to pose.'); },
     copy() { begin(); const k = fresh(), was = structuredClone(record() ?? {}), old = nameFor(move); (anim().clips ??= {})[k] = { layer: {}, feel: {}, ...was, name: `${old} copy`.slice(0, 30), ...(own() ? {} : { base: move }) }; commit(); choose(k, a.t); tell('This copy is yours to change.'); },
     remove() { begin(); const p = who.userData.person, gone = move; delete p.anim.clips[gone]; if (p.anim.combo) p.anim.combo = p.anim.combo.filter((s) => s.id !== gone); commit(); choose('slash'); },
@@ -370,6 +372,7 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
   };
   ui.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || !who || b.disabled) return; const d = b.dataset;
+    if (d.preset) clicks.preset = (clicks.preset ?? 0) + 1; if (d.slot) clicks.slot = (clicks.slot ?? 0) + 1;
     if (d.do) jobs[d.do]();
     else if (d.move) { choose(d.move, 0, false); tell(HELP); } else if (d.tab) { const was = chain; tab = d.tab; if (was || tab === 'combo') load(0, tab !== 'combo' || !comboOf(who.userData.person)); show(); }
     else if (d.gfx) { app.graphics?.set(d.gfx); show(); tell(d.gfx === 'fast' ? 'Performance: smoother, and just as sharp.' : 'Ultra: every effect is on.'); } else if (d.reach) { reach = !!+d.reach; show(); } else if (d.scope) { scope = d.scope; show(); }
@@ -414,10 +417,11 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
     who = o; id = o.userData.id; app.sit.held = o; app.animator.person = o; app.cleanView = true; controls.minDistance = 0.8; state.tool = 'animate'; dom.style.cursor = '';
     ui.hidden = false; document.body.classList.add('in-animator'); button.classList.add('active'); button.setAttribute('aria-pressed', 'true');
     tab = 'timing'; if (!keysOf(o.userData.person, move)) move = 'slash';
-    load(0, false); show(); tell(HELP); requestAnimationFrame(() => { if (who) frameView(); });
+    load(0, false); show(); tell(HELP); requestAnimationFrame(() => { if (who) frameView(); }); tour.first();
   }
   function close() {
     if (!who) return;
+    tour.finish(false);
     if (held) { app.cancelGesture(); letGo(true); } if (before) commit(); if (slip) slip = null;
     const o = who; who = a = hover = null; app.sit.held = null; app.animator.person = null; points.visible = skeleton.visible = false;
     ui.hidden = true; document.body.classList.remove('in-animator'); button.classList.remove('active'); button.setAttribute('aria-pressed', 'false');
@@ -443,7 +447,7 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
     if (!who || e.key === 'Tab') return;
     const t = e.target, typing = t.matches?.('input[type="text"], select');
     if (((e.ctrlKey || e.metaKey) && /^[zysr]$/i.test(e.key)) || e.key === 'F5') { if (held) e.stopImmediatePropagation(); return; }
-    if (e.key === 'Escape') { e.stopImmediatePropagation(); if (typing) t.blur(); else if (held) { app.cancelGesture(); letGo(true); } else close(); return; }
+    if (e.key === 'Escape') { e.stopImmediatePropagation(); if (typing) t.blur(); else if (tour.on && !held) tour.finish(); else if (held) { app.cancelGesture(); letGo(true); } else close(); return; }
     if (typing || ((e.key === ' ' || e.key === 'Enter') && t.matches?.('button, input')) || (e.key.startsWith('Arrow') && t.matches?.('input'))) { if (!ui.contains(t)) e.stopImmediatePropagation(); return; }
     e.stopImmediatePropagation(); if (e.ctrlKey || e.metaKey || held) return;
     if (e.key === ' ') { e.preventDefault(); jobs.play(); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const s = (a.clip.snap || 1) / FPS; goTo((Math.round(a.t / s) + (e.key === 'ArrowLeft' ? -1 : 1)) * s); show(); } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); jobs.drop(); }
@@ -456,6 +460,23 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
   button.addEventListener('click', () => (who ? close() : open())); $('#viewSwitch .duo').append(button);
   const enter = Object.assign(document.createElement('button'), { type: 'button', className: 'btn wide accent', innerHTML: '<span>Animate</span>' });
   enter.addEventListener('click', () => open(state.selected)); $('#personBox h3').after(enter);
-  app.animator = { open, close, person: null, get on() { return !!who; } };
-  app.commands?.push({ name: 'Animate: poses, timing and combos', run: () => open() }, { name: 'Graphics: Performance', run: () => { app.graphics?.set('fast'); app.toast('Graphics: Performance'); } }, { name: 'Graphics: Ultra', run: () => { app.graphics?.set('high'); app.toast('Graphics: Ultra'); } });
+  /* ------------------------------------------- what the tutorial sees and does */
+
+  const seenNow = { clicks }, ring = { left: 0, top: 0, right: 0, bottom: 0, width: 88, height: 88, away: 'left' };
+  const tour = initAnimateTour(app, {
+    ui,
+    now() { if (!who) return null; return Object.assign(seenNow, { move, own: own(), paused: a.paused, u: chain ? -1 : a.clip.at(a.t), held: !!held, pulls, saves }); },
+    seek(u) { if (chain) { tab = 'timing'; load(); } goTo(a.clip.when(u)); show(); },
+    hand() {                                                       // a square on the screen around the right hand, and the side the body is not on
+      if (!points.visible) return null; const r = dom.getBoundingClientRect(), h = HANDLES[1]; vA.copy(h.p).project(camera); vB.copy(HANDLES[9].p).project(camera);
+      const x = r.left + (vA.x + 1) / 2 * r.width, y = r.top + (1 - vA.y) / 2 * r.height;
+      return { ...ring, left: x - 44, right: x + 44, top: y - 44, bottom: y + 44, away: vA.x < vB.x ? 'left' : 'right' };
+    },
+    pose(u, l) {                                                   // sets the right arm, just as a pull would
+      if (chain) return; pause(true); begin(); const x = edit(), t = a.clip.at(a.t); x.on = true; x.weight = 1; a.clip.sampleAt(t, base, false);
+      put = { armL: poser(x, 'armL', t, a.clip.end, 'here', own() && !x.base ? 99 : undefined) }; setLimb('armL', upper.fromArray(u).normalize(), lower.fromArray(l).normalize()); put = {}; pulls++; commit(); show();
+    },
+  });
+  app.animator = { open, close, tour, person: null, get on() { return !!who; } };
+  app.commands?.push({ name: 'Animate: poses, timing and combos', run: () => open() }, { name: 'Animate tutorial: make your first move', run: () => { open(); setTimeout(() => tour.start(), 300); } }, { name: 'Graphics: Performance', run: () => { app.graphics?.set('fast'); app.toast('Graphics: Performance'); } }, { name: 'Graphics: Ultra', run: () => { app.graphics?.set('high'); app.toast('Graphics: Ultra'); } });
 }

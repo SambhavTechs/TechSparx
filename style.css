@@ -851,6 +851,19 @@ button { transition: transform .12s ease, background-color .15s, border-color .1
 .tour-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
 .tour-dots i.on { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
 .tour-skip { background: transparent; border-color: transparent; color: var(--muted); }
+/* The Animate tutorial (animate-tour.js): the screen under it stays usable, so each step can be done for real. */
+.tour.live { pointer-events: none; }
+.tour.live .tour-card { pointer-events: auto; max-height: calc(100vh - 24px); overflow: auto; }
+.tour.live.welcome .tour-card { width: min(460px, calc(100vw - 24px)); }
+.tour.live:not(.welcome) .tour-hole { box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--scrim) 34%, transparent), 0 0 0 2px var(--cyan), 0 0 28px 4px color-mix(in srgb, var(--cyan) 55%, transparent); }
+.tour.busy .tour-hole, .tour.busy .tour-arrow { opacity: 0; }
+.tour.won .tour-card { border-color: var(--cyan); box-shadow: 0 18px 50px rgba(0, 0, 0, .5), 0 0 44px color-mix(in srgb, var(--cyan) 55%, transparent); }
+.tour.won .tour-card h2 { color: var(--cyan); }
+.tour-pick { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.tour-pick .chip { padding: 8px 14px; font-size: 13px; }
+.tour-how { margin: 0; padding-left: 20px; line-height: 1.5; }
+.tour-how li { margin: 6px 0; }
+.tour-how li::marker { color: var(--cyan); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .tour-hole, .tour-arrow, .tour-card { transition: none; } }
 
 /* Profile: one scroller only (the page and the card never scroll), sized to what is really visible */
