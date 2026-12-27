@@ -512,30 +512,36 @@ body.wiring #viewport canvas { cursor: crosshair; }
 #blueprintBtn b { font: 700 12px var(--head); letter-spacing: .04em; }
 #blueprintBtn.active { background: var(--cyan-soft); color: var(--cyan); }
 
-/* ===================================================== blueprint theme */
+/* ===================================================== neon 2D theme */
 
-body.blueprint {
-  --bg: #e9f1fc; --panel: #ffffff; --raised: #f1f6fd; --line: #bfd2ec; --text: #12305a; --muted: #5a76a0;
-  --cyan: #1f6feb; --cyan-soft: rgba(31, 111, 235, .12); --red: #d6204a;
+/* The 2D view is neon on black in every color theme, the light one included. */
+body.blueprint, :root[data-theme] body.blueprint {
+  --bg: #000000; --panel: #030807; --raised: #07130f; --line: #12463a; --text: #e2fff4; --muted: #7fb8a4;
+  --cyan: #2fe0a0; --accent-2: #ff4fa3; --on-accent: #00140c; --scrim: #000000; --red: #ff5a72;
+  --cyan-soft: rgba(47, 224, 160, .14); --lamp: #ff7ab8; --shine: rgba(226, 255, 244, .1); --pit: rgba(0, 0, 0, .6);
+  --face: linear-gradient(180deg, #06120e, #010403);
+  --rim: linear-gradient(180deg, rgba(47, 224, 160, .55), rgba(47, 224, 160, .16));
+  --key: linear-gradient(180deg, #0b1c16, #040b09);
+  color: var(--text); color-scheme: dark;
 }
-body.blueprint #stage { background: linear-gradient(180deg, #f4f8ff, #e3edfb); }
-body.blueprint #topbar, body.blueprint aside, body.blueprint #tools, body.blueprint .options, body.blueprint #viewButtons { box-shadow: 0 1px 8px rgba(30, 80, 160, .12); }
-body.blueprint #motionPanel, body.blueprint #circuitPanel, body.blueprint #termTip { background: rgba(255, 255, 255, .96); color: #12305a; }
-body.blueprint #motionPanel h4 { color: #1f6feb; }
-body.blueprint #circuitPanel h4 { color: #c2185b; }
-body.blueprint .action.motion { color: #1f6feb; }
-.plan-label { position: absolute; z-index: 3; transform: translateX(-50%); padding: 1px 6px; border-radius: 4px; background: rgba(255, 255, 255, .88); border: 1px solid #1d4f9f; color: #1d4f9f; font: 600 11px var(--body); pointer-events: none; white-space: nowrap; }
+body.blueprint #stage { background: #000; }
+#neonCircuit { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#neonCircuit[hidden] { display: none; }
+body.blueprint :is(#topbar, aside, #tools, .options, #viewButtons) { box-shadow: 0 0 14px rgba(47, 224, 160, .1); }
+body.blueprint :is(#motionPanel, #circuitPanel, #toast, #busy, #measure, #handPanel, #chatPanel, .glass-drawer) { background: rgba(2, 8, 6, .95); color: var(--text); }
+body.blueprint :is(#motionPanel, #circuitPanel, #toast, #handPanel) { border-color: rgba(47, 224, 160, .45); box-shadow: 0 0 22px rgba(47, 224, 160, .16); }
+body.blueprint #motionPanel h4 { color: var(--cyan); }
+body.blueprint #circuitPanel h4 { color: #ff7ab8; }
+body.blueprint .action.motion { color: var(--cyan); }
 #motionPanel label.check, #circuitPanel label.check { display: flex; align-items: center; gap: 7px; cursor: pointer; }
 #motionPanel label.check input, #circuitPanel label.check input { flex: none; }
 
-body.blueprint #tools, body.blueprint .options, body.blueprint #viewButtons { background: rgba(255, 255, 255, .92); box-shadow: 0 4px 16px rgba(30, 80, 160, .16); }
-body.blueprint .item { background: linear-gradient(180deg, #ffffff, #e8f0fb); }
-body.blueprint #toast, body.blueprint #busy { background: rgba(255, 255, 255, .97); color: #12305a; }
-body.blueprint #hint { background: rgba(255, 255, 255, .85); color: #12305a; }
-body.blueprint #measure, body.blueprint #handPanel { background: rgba(255, 255, 255, .95); color: #12305a; }
-body.blueprint #wireColors .swatch { border-color: rgba(18, 48, 90, .35); }
-body.blueprint #circuitRun.running { color: #fff; }
-body.blueprint .tool.active, body.blueprint .choice.active { border-color: rgba(31, 111, 235, .55); }
+body.blueprint :is(#tools, .options, #viewButtons) { background: rgba(2, 8, 6, .92); }
+body.blueprint .item { background: linear-gradient(180deg, #07130f, #020605); }
+body.blueprint #hint { background: rgba(2, 8, 6, .85); color: var(--text); }
+body.blueprint #wireColors .swatch { background: var(--neon) !important; border-color: rgba(226, 255, 244, .3); }
+body.blueprint :is(.tool.active, .choice.active, #viewButtons .active) { border-color: var(--cyan); box-shadow: 0 0 12px rgba(47, 224, 160, .35); }
+body.blueprint :is(input[type="number"], input[type="text"], select) { background: #010403 !important; color: var(--text) !important; }
 /* "Continue with ..." sign-in */
 #socialBox { margin-top: 4px; }
 #socialBox .note { text-align: center; margin: 8px 0 0; }
@@ -576,7 +582,6 @@ body.blueprint .tool.active, body.blueprint .choice.active { border-color: rgba(
 .chat-btn.has-unread { border-color: #ff5fa2; box-shadow: 0 0 12px rgba(255, 95, 162, .5); }
 #chatForm { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
 #chatInput { flex: 1; min-width: 0; }
-body.blueprint #chatPanel { background: #fff; }
 
 /* Roles: data-beta / data-admin parts of the page only show for those roles (friends.js) */
 body:not(.role-beta) [data-beta], body:not(.role-admin) [data-admin] { display: none !important; }
@@ -735,7 +740,7 @@ body:not(.role-beta) #tools [data-beta-only]::after { content: 'BETA'; position:
 .pbadge.early { background: linear-gradient(150deg, #7c8cff, #3a3f9e); }
 .friend-row .face.clickable, .friend-row .who.clickable { cursor: pointer; }
 .friend-row .who.clickable:hover b { text-decoration: underline; }
-body.blueprint .profile-badges { background: rgba(255, 255, 255, .7); }
+body.blueprint .profile-badges { background: rgba(2, 8, 6, .7); }
 
 /* Chat panel: project chat and a direct chat with a friend */
 .chat-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin: 8px 10px 0; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
@@ -744,8 +749,7 @@ body.blueprint .profile-badges { background: rgba(255, 255, 255, .7); }
 #chatPanel header { gap: 8px; }
 .chat-end { height: 26px; padding: 0 9px; font-size: 11.5px; }
 .chat-empty { margin: auto 0; text-align: center; }
-body.blueprint .glass-drawer { background: rgba(255, 255, 255, .94); }
-body.blueprint .friend-row { background: #f1f6fd; border-color: #bfd2ec; }
+body.blueprint .friend-row { background: var(--raised); border-color: var(--line); }
 
 /* Soft, quick response: buttons give under the finger and windows ease in. */
 button { transition: transform .12s ease, background-color .15s, border-color .15s, box-shadow .15s, color .15s, filter .15s; }

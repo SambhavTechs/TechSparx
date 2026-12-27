@@ -37,6 +37,7 @@ import { initPrecision } from './precision-tools.js';
 import { initGlide } from './glide.js';
 import { initWalk } from './walk.js';
 import { initCircuit } from './circuit.js';
+import { initNeonCircuit } from './neon-circuit.js';
 import { initLook, giveFinish, microTexture } from './look.js';
 import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
 import { initSit } from './sit.js';
@@ -1409,7 +1410,10 @@ function pick(event, exclude) {
   aim(event);
   // hidden and locked things (outliner) cannot be clicked
   const list = world.children.filter((o) => o.visible && !o.userData.locked && !exclude?.has(o));
-  return raycaster.intersectObjects(list, false)[0] ?? null;
+  const hit = raycaster.intersectObjects(list, false)[0] ?? null;
+  // in the flat 2D view a circuit symbol can be clicked anywhere on it
+  if (!exclude && isTransformTool() && app.neonCircuit?.on && !app.neonCircuit.covers(hit?.object)) return app.neonCircuit.pickAt(event) ?? hit;
+  return hit;
 }
 
 const isTransformTool = () => ['move', 'resize', 'rotate'].includes(state.tool);
@@ -3069,6 +3073,18 @@ function setTool(tool) {
 function moveView(action) {
   const offset = camera.position.clone().sub(controls.target);
   const s = new THREE.Spherical().setFromVector3(offset);
+  if (app.blueprint?.on) {               // the flat page: quarter turns, zoom and back to the middle, but never tilted
+    if (action === 'left') s.theta -= Math.PI / 2;
+    if (action === 'right') s.theta += Math.PI / 2;
+    if (action === 'in') s.radius *= 0.8;
+    if (action === 'out') s.radius *= 1.25;
+    if (action === 'home') { controls.target.set(0, 0, 0); s.theta = 0; s.radius = 90; }
+    s.phi = 1e-4;
+    s.radius = THREE.MathUtils.clamp(s.radius, controls.minDistance, controls.maxDistance);
+    camera.position.copy(controls.target).add(offset.setFromSpherical(s));
+    controls.update();
+    return;
+  }
   if (action === 'left') s.theta -= Math.PI / 8;
   if (action === 'right') s.theta += Math.PI / 8;
   if (action === 'up') s.phi -= Math.PI / 12;
@@ -3394,6 +3410,7 @@ import('./meshy.js').then((m) => m.initMeshy(app)).catch((e) => console.warn('me
 initMotion(app);
 initWalk(app);
 initCircuit(app);
+initNeonCircuit(app);         // the same circuit as a neon schematic in the flat 2D view
 initVision(app);
 initAccounts(app);
 initCollab(app);

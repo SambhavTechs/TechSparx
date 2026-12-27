@@ -4,8 +4,9 @@
 // real ones do (an LED with no resistor burns out).
 
 import * as THREE from 'three';
-import { defaultsFor, makePart } from './machine.js';
+import { PARTS, defaultsFor, makePart } from './machine.js';
 import { terminalsOf, glowsOf, prettyOhms } from './electronics.js';
+import { neonWire } from './neon-circuit.js';
 
 const CONTACT = 0.16;                   // legs closer than this are touching
 const WIRE_G = 20;                      // a wire is a tiny 0.05 ohm resistor
@@ -430,6 +431,7 @@ export function initCircuit(app) {
     glowGroup.add(light);
     lights.push(light);
   }
+  const flat = () => !!app.neonCircuit?.on;      // the 2D view draws its own circuit (neon-circuit.js)
   const takeSprite = (i) => {
     if (!sprites[i]) {
       sprites[i] = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -500,7 +502,7 @@ export function initCircuit(app) {
     for (const o of glowed) if (!glowing.has(o) && world.children.includes(o)) app.highlight(o, o === state.selected || state.extra.has(o));
     glowed.clear();
     glowing.forEach((o) => glowed.add(o));
-    lightUp(entries);
+    lightUp(flat() ? [] : entries);
   }
 
   /* ----------------------------------------------------------- wires */
@@ -616,8 +618,9 @@ export function initCircuit(app) {
       for (const t of p.terms) {
         v.copy(t.w).project(camera);
         if (v.z > 1) continue;
-        const dx = rect.left + (v.x + 1) / 2 * rect.width - event.clientX;
-        const dy = rect.top + (1 - v.y) / 2 * rect.height - event.clientY;
+        const pad = flat() ? app.neonCircuit.screenOf(p, t) : null;
+        const dx = (pad ? pad[0] : rect.left + (v.x + 1) / 2 * rect.width) - event.clientX;
+        const dy = (pad ? pad[1] : rect.top + (1 - v.y) / 2 * rect.height) - event.clientY;
         const d = dx * dx + dy * dy - (p.kind === 'breadboard' ? 0 : 60);   // loose legs win ties
         if (d < bestD) { bestD = d; best = { p, t }; }
       }
@@ -664,14 +667,14 @@ export function initCircuit(app) {
       event.stopPropagation();
       event.preventDefault();
       if (!linking) { linking = near; return; }
-      if (linking.p === near.p && linking.t === near.t) { linking = null; return; }
+      if (linking.p.obj === near.p.obj && linking.t.i === near.t.i) { linking = null; return; }
       addWire(linking, near);
       linking = null;
       return;
     }
     app.aim(event);
-    const hit = app.raycaster.intersectObjects(wireGroup.children, false)[0];
-    if (hit && !linking) { event.stopPropagation(); removeWire(hit.object.userData.wire); return; }
+    const hit = flat() ? app.neonCircuit.wireAt(event) : app.raycaster.intersectObjects(wireGroup.children, false)[0]?.object.userData.wire;
+    if (hit && !linking) { event.stopPropagation(); removeWire(hit); return; }
     linking = null;
   }, true);
 
@@ -774,6 +777,7 @@ export function initCircuit(app) {
   for (const color of WIRE_COLORS) {
     const b = Object.assign(document.createElement('button'), { className: 'swatch', type: 'button' });
     b.style.background = color;
+    b.style.setProperty('--neon', neonWire(color));      // how this wire looks in the 2D view
     b.setAttribute('aria-label', `Wire color ${color}`);
     b.addEventListener('click', () => {
       wireColor = color;
@@ -850,10 +854,37 @@ export function initCircuit(app) {
     syncButtons();
   }
 
+  // A small working circuit to start from: a battery, a switch, a resistor and an LED in one loop.
+  function sample() {
+    const before = app.snapshot();
+    const right = world.children.filter((o) => o.visible).reduce((x, o) => Math.max(x, app.worldBox(o).max.x), -Infinity);
+    const cx = Number.isFinite(right) ? right + 7 : 0;
+    const put = (kind, x, z, turn, values = {}, color = PARTS[kind].color) => {
+      const all = { ...defaultsFor(kind), ...values };
+      const obj = app.addObject(makePart(kind, all, color), PARTS[kind].name, { part: { kind, values: all, color }, free: true });
+      obj.userData.own = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn).toArray();
+      app.place(obj, new THREE.Vector3(cx + x, 0, z), new THREE.Vector3(0, 1, 0));
+      return obj;
+    };
+    const battery = put('battery', -4.5, 0, Math.PI / 2, { volts: 9 }), resistor = put('resistor', 0, -3, 0, { ohms: 330 });
+    const led = put('led', 4.5, 0, -Math.PI / 2, {}, '#c8ff00'), gate = put('switch', 0, 3, 0, { on: 0 });
+    const join = (from, a, to, i) => {
+      from.userData.wires = [...(from.userData.wires ?? []), { uid: `w${Math.random().toString(36).slice(2, 9)}`, a, to: { id: to.userData.id, i }, color: '#2ecc71' }];
+    };
+    join(battery, 0, resistor, 0); join(resistor, 1, led, 0); join(led, 1, gate, 1); join(gate, 0, battery, 1);
+    app.pushUndo(before);
+    const slide = new THREE.Vector3(cx, app.controls.target.y, 0).sub(app.controls.target);      // bring it to the middle of the view
+    app.controls.target.add(slide);
+    camera.position.add(slide);
+    app.controls.update();
+    app.toast('Here is a starter circuit. Press Run, then click the switch.');
+  }
+
   $('#circuitBtn').addEventListener('click', () => toggle());
   $('#circuitClose').addEventListener('click', () => toggle(false));
   $('#circuitRun').addEventListener('click', run);
   $('#wireBtn').addEventListener('click', () => setWireMode(!wireMode));
+  $('#circuitSample').addEventListener('click', sample);
   app.closers.push(() => toggle(false));
 
   /* ---------------------------------------------- the Arduino blocks */
@@ -922,12 +953,13 @@ export function initCircuit(app) {
   /* -------------------------------------------------------- readouts */
 
   function describe() {
+    $('#circuitSample').hidden = running || world.children.some((o) => PARTS[o.userData.part?.kind]?.group === 'electronics');
     if (!running) {
       const parts = gather().filter((p) => p.kind !== 'breadboard');
       const wires = parts.reduce((n, p) => n + (p.obj.userData.wires?.length ?? 0), 0);
       return parts.length
         ? `${parts.length} electronic part${parts.length === 1 ? '' : 's'}, ${wires} wire${wires === 1 ? '' : 's'}. Press Run to power it up.`
-        : 'Add a Battery, a Resistor and an LED from the Parts tab, join them with Wire, then press Run.';
+        : 'Start with the sample, or add a Battery, a Resistor and an LED from the Parts tab, join them with Wire, then press Run.';
     }
     const lines = [];
     const lit = [...result.leds].filter(([o, e]) => !burnt.has(o.userData.id) && e.I > 3e-4).length;
@@ -953,8 +985,11 @@ export function initCircuit(app) {
 
   let tick = 0;
   app.frameHooks.push((dt) => {
-    const open = !$('#circuitPanel').hidden;
-    if (open && !app.walking) {
+    const open = !$('#circuitPanel').hidden, plan = flat();
+    wireGroup.visible = flow.visible = !plan;
+    ring.material.visible = preview.material.visible = !plan;
+    if (plan) markers.visible = false;
+    if (open && !app.walking && !plan) {
       const parts = gather();
       let n = 0;
       for (const p of parts) {
@@ -971,7 +1006,7 @@ export function initCircuit(app) {
       markers.instanceMatrix.needsUpdate = true;
       markers.visible = !state.presenting;
     }
-    if (open || running || wireMeshes.size) {
+    if (open || running || wireMeshes.size || app.blueprint?.on) {
       const parts = running ? null : gather();
       const nets = running ? null : buildNets(parts);
       if (running) {
@@ -1012,6 +1047,8 @@ export function initCircuit(app) {
       get running() { return running; },
       get wiring() { return wireMode; },
       get last() { return result; },
+      get model() { return model; },             // parts, wires and nets as they are now
+      get linking() { return linking; }, get hover() { return hover; }, get held() { return held; },
       step(seconds) { for (let i = 0; i < Math.round(seconds / 0.02); i++) { result = simulate(0.02); time += 0.02; } return result; },
       get burnt() { return burnt; },
       run, stop, toggle, motorDrive, interactive, gather, buildNets, localTerminals,

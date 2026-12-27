@@ -268,7 +268,7 @@ export function initGraphicsUltra(app) {
     rim.intensity = base.rim * r.rim;
     fill.intensity = base.fill * r.fill;
     sun.color.copy(r.keyColor ? new THREE.Color(r.keyColor) : base.keyColor);
-    if (!app.blueprint?.on) scene.environmentIntensity = base.env * r.env;
+    scene.environmentIntensity = base.env * r.env;
     renderer.toneMappingExposure = prefs.exposure;
   }
   let glowing = false;

@@ -16,7 +16,7 @@ Build 3D models, mechanics and scapes in your web browser. No coding and nothing
 | Move the view sideways | Right-drag |
 | Zoom | Scroll, or use **+** and **−** |
 | Go back to the starting view | Press the house button |
-| See a flat plan | Press **2D** |
+| See a flat neon plan | Press **2D**. Circuits become glowing diagrams with live current |
 
 ## Keyboard
 
@@ -49,7 +49,7 @@ Build 3D models, mechanics and scapes in your web browser. No coding and nothing
 | Dive In | Walk inside your room. **W A S D** to walk, drag to look |
 | Fluid | Pour water, honey, chrome or neon liquid that piles up, splashes and fills things. **Hold Still** pauses it and **Freeze & Convert to Solid Mesh** turns the splash into a shape you can export |
 | World | Raise and flatten hills, paint grass, sand and water, add a start pad, jump and boost pads, training targets, and a two-angle movie intro |
-| Circuit | Join batteries, lights, switches and more with wires, then press **Run** |
+| Circuit | Join batteries, lights, switches and more with wires, then press **Run**. No parts yet? **Add a sample circuit** gives you a working one |
 
 While drawing, **right-drag** turns the view.
 
