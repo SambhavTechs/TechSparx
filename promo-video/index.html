@@ -67,59 +67,6 @@ float gearSolid(vec3 p, float r, float n, float a) {
 }
 #endif
 vec2 nearer(vec2 a, vec2 b) { return a.x < b.x ? a : b; }
-#if SCENE == 5
-float capsule(vec3 p, vec3 a, vec3 b, float r) {
-  vec3 pa = p - a, ba = b - a;
-  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
-  return length(pa - ba * h) - r;
-}
-// A person facing +x with feet on the floor: rounded torso, shoulders, jointed arms and legs,
-// shoes, hands, a head with hair. walk 0..1 strides, talk 0..1 raises a hand to explain.
-// Kept small on purpose (no loops, one limb folded onto both sides with abs(z)): graphics
-// drivers copy this into every place the scene is measured, and a big one stalls the browser.
-vec2 person(vec3 p, float walk, float ph, float talk, float cloth) {
-  float side = p.z < 0.0 ? -1.0 : 1.0;
-  vec3 q = vec3(p.x, p.y, abs(p.z));
-  float s = sin(ph) * walk * side, c = cos(ph) * walk * side;
-  float bob = abs(cos(ph)) * walk * 0.025;
-  vec3 hip = vec3(0.0, -0.2 + bob, 0.0);
-  vec3 chest = vec3(0.03, 0.3 + bob, 0.0);
-  // the jacket wiggles: a ripple runs up the torso, strongest while walking
-  float wig = 0.011 * sin(uT * 9.0 + q.y * 15.0 + ph) * (0.35 + walk);
-  float body = capsule(q, hip, chest, 0.17 + wig);
-  body = min(body, capsule(q, chest + vec3(0.0, 0.02, 0.0), chest + vec3(0.0, 0.02, 0.19), 0.085));
-  vec3 top = hip + vec3(0.0, -0.02, 0.1);
-  vec3 knee = top + vec3(0.2 * s + 0.03, -0.41, 0.0);
-  vec3 foot = vec3(knee.x + 0.12 * s - 0.14 * max(0.0, c), -0.96, 0.1);
-  body = min(body, capsule(q, top, knee, 0.085));
-  body = min(body, capsule(q, knee, foot, 0.064));
-  body = min(body, roundBox(q - foot - vec3(0.07, -0.035, 0.0), vec3(0.12, 0.035, 0.055), 0.03));
-  vec3 shoulder = chest + vec3(0.0, 0.0, 0.22);
-  vec3 elbowW = shoulder + vec3(-0.17 * s, -0.27, 0.03);
-  vec3 handW = elbowW + vec3(-0.1 * s + 0.04, -0.24, 0.0);
-  float g = talk * step(0.0, side);
-  vec3 elbow = mix(elbowW, shoulder + vec3(0.12, -0.24, 0.06), g);
-  vec3 hand = mix(handW, elbow + vec3(0.25, 0.06 + 0.05 * sin(uT * 6.0), -0.02), g);
-  body = min(body, capsule(q, shoulder, elbow, 0.062));
-  body = min(body, capsule(q, elbow, hand, 0.05));
-  float skin = length(q - hand - vec3(0.0, -0.05, 0.0)) - 0.055;
-  vec3 head = chest + vec3(0.02, 0.3 + 0.012 * sin(uT * 4.3) * talk, 0.0);
-  skin = min(skin, capsule(p, chest, head, 0.05));
-  skin = min(skin, length((p - head) * vec3(1.0, 0.92, 1.05)) - 0.13);
-  // hair on the top and back of the head, never over the face (+x)
-  float hair = max(length(p - head - vec3(-0.025, 0.035, 0.0)) - 0.14, (p.x - head.x) * 0.6 - (p.y - head.y) - 0.02);
-  // eyes that blink every few seconds, and a mouth whose smile comes and goes
-  float bl = fract(uT * 0.37 + 0.2);
-  float open = 1.0 - (1.0 - smoothstep(0.0, 0.025, abs(bl - 0.5) - 0.015)) * 0.93;
-  vec3 eyeC = head + vec3(0.113, 0.032, 0.05);
-  float eyes = length((q - eyeC) * vec3(1.0, 1.0 / max(open, 0.07), 1.0)) - 0.019;
-  float smile = 0.5 + 0.5 * sin(uT * 0.9);
-  vec3 m0 = head + vec3(0.122, -0.05, 0.0);
-  vec3 m1 = head + vec3(0.106, -0.05 + smile * 0.03, 0.05);
-  vec2 face = nearer(vec2(eyes, 9.0), vec2(capsule(q, m0, m1, 0.0095), 10.0));
-  return nearer(nearer(nearer(vec2(body, cloth), vec2(skin, 3.0)), vec2(hair, 5.0)), face);
-}
-#endif
 
 // Returns distance and material id. Each shot is built as its own small program with only
 // its own branch (SCENE is defined before building), so no graphics driver ever has to
@@ -145,24 +92,6 @@ vec2 scene(vec3 p) {
   float b = max(roundBox(q2, vec3(0.78), 0.07), dot(q2, n));
   vec2 h = vec2(min(a, b), 2.0);
   return nearer(h, vec2(length(p) - uP * 1.25, 4.0));
-#elif SCENE == 3
-  float r = 0.52 + 0.17 * sin(p.y * 2.6 + 0.6);
-  float d = max((length(p.xz) - r) * 0.8, abs(p.y) - 0.98);
-  d = max(d, p.y - (-0.98 + uP * 1.96));
-  return vec2(d, 2.0);
-#elif SCENE == 5
-  {
-    // two people walk up to each other and start a conversation. One person is measured, mirrored
-    // across x = 0 for the other, and only when the point is near them.
-    float k = clamp(uP, 0.0, 1.0);
-    float walk = 1.0 - smoothstep(0.8, 1.0, k);
-    float talk = smoothstep(0.9, 1.0, k);
-    float right = step(0.0, p.x);
-    vec3 q = vec3(1.3 - 0.78 * k - abs(p.x), p.y, p.z);      // each faces the middle
-    vec2 h = vec2(roundBox(q - vec3(0.05, -0.15, 0.0), vec3(0.5, 0.95, 0.42), 0.1), 6.0);
-    if (h.x < 0.12) h = person(q, walk, uT * 7.0 + right * 3.14159, talk * (0.5 + (0.5 - right) * sin(uT * 2.2)), mix(2.0, 6.0, right));
-    return nearer(h, vec2(torus(p - vec3(0.0, 0.3, -1.45), 1.7, 0.04), 4.0));
-  }
 #elif SCENE == 6
   return vec2(length(p - vec3(0.0, -0.1, 0.0)) - 0.9, 0.0);
 #else
@@ -288,9 +217,14 @@ vec3 trace(vec3 ro, vec3 rd) {
     if (floorFirst) {
       float fade = exp(-dot(p.xz, p.xz) * 0.11);
       col += thr * vec3(0.022, 0.023, 0.028) * fade * (0.15 + 0.85 * lit) * uLight;
-      thr *= (0.16 + 0.5 * pow(1.0 - abs(rd.y), 4.0)) * fade;
+      thr *= (0.20 + 0.6 * pow(1.0 - abs(rd.y), 4.0)) * fade;
       ro = p + vec3(0.0, 0.01, 0.0);
-      rd.y = -rd.y;
+      // polished dark stone: brushed one way, so reflections smear softly towards the camera
+      vec2 g = p.xz * vec2(170.0, 60.0);
+      vec2 speck = fract(sin(vec2(dot(floor(g), vec2(127.1, 311.7)), dot(floor(g), vec2(269.5, 183.3)))) * 43758.5453) - 0.5;
+      rd = normalize(vec3(rd.x + speck.x * 0.009, -rd.y, rd.z + speck.y * 0.020));
+      rd.y = max(rd.y, 0.002);
+      rough = max(rough, 0.35);
     } else {
       vec3 base = colorOf(id, p);
       float fr = pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
@@ -467,18 +401,459 @@ void main() {
 #else
   col = trace(ro, rd);
 #endif
-#if SCENE == 3
-  if (uP < 0.995) {
-    float y = -0.98 + uP * 1.96;
-    float tp = (y - ro.y) / rd.y;
-    vec3 q = ro + rd * tp;
-    float r = 0.52 + 0.17 * sin(y * 2.6 + 0.6);
-    if (tp > 0.0) col += vec3(1.0, 0.42, 0.08) * 2.4 * exp(-abs(length(q.xz) - r) * 38.0);
-  }
-#endif
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
-  col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+  // graded like film: cool shadows, warm highlights, soft corners, fine grain
+  float lum = dot(col, vec3(0.3, 0.6, 0.1));
+  col = mix(col, col * mix(vec3(0.92, 1.0, 1.10), vec3(1.05, 1.0, 0.94), smoothstep(0.1, 0.8, lum)), 0.7);
+  vec2 corner = gl_FragCoord.xy / uRes - 0.5;
+  col *= 1.0 - dot(corner, corner) * 0.7;
+  col += (fract(sin(dot(gl_FragCoord.xy + fract(uT) * 61.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.024;
+  gl_FragColor = vec4(col, 1.0);
+}
+</script>
+
+<script id="street" type="x-shader/x-fragment">
+// SCENE 7: a wet city street at night with one posed fighter in it. The pose arrives as joints
+// (uJ), so the film's own moves drive it and the drawn handles land exactly on the body.
+// Buildings, signs and lamps are worked out directly; only the fighter is marched.
+precision highp float;
+uniform vec2 uRes;
+uniform float uT, uYaw, uPitch, uDist, uLift, uLight, uSword, uTxtA;
+uniform vec3 uFocus, uTxtP;
+uniform vec2 uTxtS;
+uniform vec3 uJ[20];
+// the body as tapered rods (start + radius, end + radius): jacket first, then trousers, then leather
+uniform vec4 uA[45], uB[45];
+uniform vec3 uRods;
+// ready-made directions: chest, hips, head and blade, each as right, up, forward
+uniform vec3 uF[12];
+uniform vec3 uBox[2];   // the smallest box the fighter fits in
+uniform vec4 uL[6];
+uniform vec3 uLc[6];
+uniform sampler2D uTxt;
+
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 11.7; a *= 0.5; }
+  return s;
+}
+float noise3(vec3 p) {
+  float z = floor(p.z), f = fract(p.z);
+  return mix(vnoise(p.xy + z * 17.3), vnoise(p.xy + (z + 1.0) * 17.3), f * f * (3.0 - 2.0 * f));
+}
+float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+float smax(float a, float b, float k) { return -smin(-a, -b, k); }
+float slab(vec3 p, vec3 b, float r) {
+  vec3 q = abs(p) - b + r;
+  return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
+}
+vec2 nearer(vec2 a, vec2 b) { return a.x < b.x ? a : b; }
+// materials: 1 jacket, 2 trousers, 3 visor, 4 leather, 5 steel
+vec2 map(vec3 p) {
+  vec2 res = vec2(1e3, 0.0);
+  if (uSword > 0.01) {
+    vec3 q = p - uJ[8];
+    q = vec3(dot(q, uF[9]), dot(q, uF[10]), dot(q, uF[11]));
+    float len = 0.12 + 0.95 * uSword, wide = 0.019 * (1.0 - smoothstep(len - 0.16, len, q.y)) + 0.002;
+    res = vec2(slab(q - vec3(0.0, (0.1 + len) * 0.5, 0.0), vec3(wide, (len - 0.1) * 0.5, 0.0042), 0.003) * 0.8, 5.0);
+    res = nearer(res, vec2(min(slab(q - vec3(0.0, 0.085, 0.0), vec3(0.062, 0.010, 0.014), 0.007), slab(q + vec3(0.0, 0.05, 0.0), vec3(0.014, 0.12, 0.014), 0.013)), 4.0));
+  }
+  vec3 w = p - uJ[0];
+  // the cloth's own folds
+  float fold = sin(w.y * 27.0 + sin(w.x * 15.0 + 1.0) * 2.3 + sin(w.z * 13.0) * 2.0) * (0.55 + 0.45 * sin(w.y * 9.0 + w.x * 7.0));
+  fold = fold * abs(fold) * 0.0050;
+  vec3 c = p - uJ[1], g = w;
+  c = vec3(dot(c, uF[0]), dot(c, uF[1]), dot(c, uF[2]));
+  g = vec3(dot(g, uF[3]), dot(g, uF[4]), dot(g, uF[5]));
+  float jacket = slab(c + vec3(0.0, 0.155, -0.004), vec3(0.168, 0.150, 0.114), 0.10);
+  jacket = smin(jacket, slab(c + vec3(0.0, 0.375, 0.0), vec3(0.146, 0.150, 0.104), 0.09), 0.09);
+  jacket = smin(jacket, slab(g + vec3(0.0, 0.002, 0.0), vec3(0.166, 0.090, 0.136), 0.075), 0.10);   // the hem hangs over the hips
+  float legs = slab(g + vec3(0.0, 0.045, 0.0), vec3(0.142, 0.10, 0.110), 0.09), hide = 1e3;
+  for (int i = 0; i < N_ROD; i++) {
+    vec4 a = uA[i], b = uB[i];
+    vec3 pa = p - a.xyz, ba = b.xyz - a.xyz;
+    float h = clamp(dot(pa, ba) / (dot(ba, ba) + 1e-6), 0.0, 1.0), d = length(pa - ba * h) - mix(a.w, b.w, h), fi = float(i);
+    if (fi < uRods.x) jacket = smin(jacket, d, 0.05);
+    else if (fi < uRods.y) legs = smin(legs, d, 0.045);
+    else if (fi < uRods.z) hide = smin(hide, d, 0.016);
+  }
+  // hood over a smooth dark visor, measured only close by
+  vec3 h = (p - uJ[2]) / 0.90;
+  float near1 = length(h) - 0.20;
+  if (near1 > 0.10) jacket = min(jacket, near1);
+  else {
+    h = vec3(dot(h, uF[6]), dot(h, uF[7]), dot(h, uF[8]));
+    float shell = length((h - vec3(0.0, 0.018, -0.022)) * vec3(1.08, 0.93, 0.94)) - 0.134;
+    shell = smin(shell, length((h - vec3(0.0, 0.040, -0.095)) * vec3(1.1, 1.15, 0.9)) - 0.080, 0.08);
+    shell = abs(shell + fold * 0.8) - 0.0075;
+    shell = smax(shell, -max(length((h.xy - vec2(0.0, -0.022)) * vec2(1.16, 0.84)) - 0.097, -h.z - 0.005), 0.012);
+    jacket = smin(jacket, shell * 0.90, 0.045);
+    float head = length((h - vec3(0.0, 0.012, -0.004)) * vec3(1.10, 0.90, 0.98)) - 0.101;
+    head = smin(head, length((h - vec3(0.0, -0.062, 0.030)) * vec3(1.05, 1.0, 1.0)) - 0.056, 0.05);
+    head += 0.0025 * smoothstep(0.004, 0.0, abs(h.y + 0.048 + h.x * h.x * 2.0));          // the line where they meet
+    res = nearer(res, vec2(head * 0.90, 3.0));
+  }
+  // everything together
+  res = nearer(res, vec2(jacket + fold, 1.0));
+  res = nearer(res, vec2(legs + fold * 1.25, 2.0));
+  return nearer(res, vec2(hide, 4.0));
+}
+// where a ray enters and leaves the fighter's box
+vec2 boxed(vec3 ro, vec3 rd) {
+  vec3 inv = 1.0 / (rd + vec3(1e-6)), a = (uBox[0] - ro) * inv, b = (uBox[1] - ro) * inv, lo = min(a, b), hi = max(a, b);
+  return vec2(max(max(lo.x, max(lo.y, lo.z)), 0.0), min(hi.x, min(hi.y, hi.z)));
+}
+vec3 corner(float i) { return 0.5773 * (i < 0.5 ? vec3(1.0, -1.0, -1.0) : i < 1.5 ? vec3(-1.0, -1.0, 1.0) : i < 2.5 ? vec3(-1.0, 1.0, -1.0) : vec3(1.0)); }
+// light caught by the mist between the camera and whatever the ray reaches
+float haze(vec3 ro, vec3 rd, vec3 lp, float t) {
+  vec3 q = ro - lp;
+  float b = dot(rd, q), s = 1.0 / sqrt(max(dot(q, q) - b * b, 0.012));
+  return s * (atan((t + b) * s) - atan(b * s));
+}
+const vec3 LAMP = vec3(-3.1, 4.3, -3.0);
+const vec3 SIGN = vec3(3.7, 2.7, -2.6);
+const vec3 SOFT = vec3(1.6, 3.6, 4.2);
+const vec3 LAMP_C = vec3(1.0, 0.50, 0.19) * 46.0;
+const vec3 SIGN_C = vec3(0.10, 0.52, 1.0) * 27.0;
+const vec3 SOFT_C = vec3(0.72, 0.82, 1.0) * 11.0;
+
+vec3 lampTint(float n) { return n < 0.55 ? vec3(1.0, 0.56, 0.24) : n < 0.8 ? vec3(1.0, 0.80, 0.58) : vec3(0.42, 0.72, 1.0); }
+// a building front: lit rooms seen in depth behind each window, shops at street level
+vec3 front(vec3 p, vec3 rd, float side, float soft) {
+  float shop = step(p.y, 3.3);
+  vec2 cell = mix(vec2(1.35, 1.75), vec2(3.6, 3.3), shop);
+  vec2 q = vec2(p.z, p.y - 3.3 * (1.0 - shop)) / cell;
+  vec2 id = floor(q) + vec2(side * 31.0, shop * 77.0);
+  vec2 f = fract(q);
+  vec2 lo = mix(vec2(0.20, 0.20), vec2(0.06, 0.12), shop), hi = mix(vec2(0.80, 0.84), vec2(0.94, 0.80), shop);
+  float s = 0.012 + soft;
+  float pane = smoothstep(lo.x - s, lo.x + s, f.x) * smoothstep(hi.x + s, hi.x - s, f.x) * smoothstep(lo.y - s, lo.y + s, f.y) * smoothstep(hi.y + s, hi.y - s, f.y);
+  float r = hash(id * 1.7 + 3.1), on = mix(step(0.60, r), step(0.25, r), shop);
+  // the room behind the glass: where this ray meets its back wall, side walls or ceiling
+  vec3 d = vec3(rd.z / cell.x, rd.y / cell.y, abs(rd.x) / 2.6 + 1e-4);
+  vec3 o = vec3(f, 0.0);
+  vec3 k = (step(0.0, d) - o) / (d + 1e-5 * sign(d) + 1e-6);
+  float kk = min(k.x, min(k.y, k.z));
+  vec3 room = o + d * kk;
+  float lampy = exp(-length((room - vec3(0.5, 0.95, 0.5)) * vec3(1.0, 1.0, 0.8)) * 1.5);
+  vec3 wallc = mix(vec3(0.5), vec3(hash(id + 5.0), hash(id + 6.0), hash(id + 7.0)), 0.35);
+  float tall = 0.16 + 0.34 * hash(floor(room.xz * vec2(9.0, 3.0)) + id);
+  float stuff = 0.30 + 0.70 * smoothstep(tall - 0.02 - soft, tall + 0.02 + soft, room.y);
+  vec3 inside = lampTint(hash(id + 9.0)) * wallc * lampy * stuff * mix(1.3, 1.35, shop) * (0.4 + 0.9 * hash(id + 2.0));
+  float mull = smoothstep(0.012 + soft, 0.0, abs(f.x - 0.5) - 0.006);
+  inside *= 1.0 - 0.8 * mull;
+  float grime = fbm(p.zy * vec2(1.6, 0.7) + side * 9.0);
+  vec3 stone = mix(vec3(0.020, 0.021, 0.026), vec3(0.052, 0.046, 0.045), grime);
+  float ledge = smoothstep(0.93, 0.97, f.y) * 0.8;
+  stone *= 0.7 + ledge;
+  vec3 near1 = LAMP - p, near2 = SIGN - p;
+  stone += stone * (LAMP_C / (1.5 + dot(near1, near1)) + SIGN_C / (1.5 + dot(near2, near2))) * 0.55;
+  return mix(stone, inside * on + vec3(0.010, 0.014, 0.022) * (1.0 + 2.0 * grime), pane);
+}
+// everything but the fighter: buildings, signs, lamps out of focus, sky. Returns how far it is.
+vec3 street(vec3 ro, vec3 rd, float blur, out float dist) {
+  vec3 fog = vec3(0.014, 0.022, 0.040) + vec3(0.075, 0.038, 0.024) * exp(-abs(rd.y - 0.02) * 9.0);
+  vec3 col = fog * 0.8 + vec3(0.02, 0.016, 0.035) * fbm(rd.xz / (abs(rd.y) + 0.12) * 1.4) * smoothstep(0.0, 0.5, rd.y);
+  dist = 60.0;
+  float side = rd.x > 0.0 ? 1.0 : -1.0;
+  float tw = (side * 5.4 - ro.x) / (rd.x + side * 1e-5);
+  if (tw > 0.0 && tw < 60.0) {
+    vec3 p = ro + rd * tw;
+    float block = floor(p.z / 11.0);
+    float top = 9.0 + 12.0 * hash(vec2(block, side + 4.0));
+    if (p.y < top) {
+      dist = tw;
+      col = mix(fog, front(p, rd, side, clamp(blur * 0.02 + abs(p.z + 1.0) * 0.0016, 0.0, 0.12)), exp(-tw * 0.042));
+    }
+  }
+  // signs that stick out over the pavement: bars and rings of light, no lettering
+  for (int i = 0; i < N_SIGN; i++) {
+    float fi = float(i), sd = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
+    float z = -3.2 - fi * 3.4;
+    float t = (z - ro.z) / (rd.z - 1e-5);
+    if (t < 0.0 || t > dist) continue;
+    vec3 p = ro + rd * t;
+    vec2 q = vec2(p.x - sd * (4.55 - 0.1 * fi), p.y - (3.3 + 0.55 * mod(fi * 1.7, 3.0)));
+    vec2 hb = vec2(0.42, 0.95 + 0.25 * mod(fi, 3.0));
+    float e = 0.02 + 0.004 * t;
+    float box = smoothstep(e, -e, max(abs(q.x) - hb.x, abs(q.y) - hb.y));
+    float rim = smoothstep(0.035 + e, 0.0, abs(max(abs(q.x) - hb.x, abs(q.y) - hb.y) + 0.06));
+    float bars = smoothstep(e * 4.0, 0.0, abs(fract(q.y * 2.2 + 0.5) - 0.5) - 0.17) * smoothstep(0.24 + e, 0.24 - e, abs(q.x) + 0.12 * hash(vec2(floor(q.y * 2.2 + 0.5), fi)));
+    vec3 tint = i == 0 ? vec3(0.10, 0.62, 1.0) : i == 1 ? vec3(1.0, 0.14, 0.42) : i == 2 ? vec3(0.78, 0.95, 0.12) : i == 3 ? vec3(1.0, 0.42, 0.10) : vec3(0.5, 0.3, 1.0);
+    float flick = i == 3 ? 0.75 + 0.25 * step(0.2, fract(sin(floor(uT * 9.0)) * 91.7)) : 1.0;
+    col = mix(col, tint * (0.10 + 2.3 * bars + 2.8 * rim) * flick * exp(-t * 0.03), box);
+    col += tint * 0.10 * exp(-length(max(abs(q) - hb, 0.0)) * 2.2) * flick;
+  }
+  // street lamps and traffic far down the road, thrown out of focus into discs
+  for (int i = 0; i < N_LAMP; i++) {
+    float fi = float(i), sd = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
+    vec3 lp;
+    vec3 lc;
+    if (i < 8) { lp = vec3(sd * 3.9, 4.4, -9.0 - floor(fi * 0.5) * 8.0); lc = vec3(1.0, 0.58, 0.26); }
+    else {
+      float lane = i < 11 ? 1.0 : -1.0, run = fract(uT * 0.045 * (lane > 0.0 ? 1.0 : 0.8) + fi * 0.37);
+      lp = vec3(lane * 1.7 + (mod(fi, 3.0) - 1.0) * 0.1, 0.72, lane > 0.0 ? mix(-52.0, -13.0, run) : mix(-12.0, -52.0, run));
+      lc = lane > 0.0 ? vec3(1.0, 0.95, 0.85) : vec3(1.0, 0.07, 0.04);
+    }
+    vec3 v = lp - ro;
+    float dl = length(v);
+    float pairs = i < 8 ? 0.0 : 0.62;
+    for (int s = 0; s < 2; s++) {
+      vec3 u = normalize(v + vec3((float(s) - 0.5) * 2.0 * pairs, 0.0, 0.0));
+      float ang = length(rd - u), rad = 0.017 + 0.10 / dl;
+      float disc = smoothstep(rad, rad * 0.88, ang) * (0.7 + 0.5 * smoothstep(rad * 0.55, rad, ang));
+      col += lc * (disc * 0.62 + 0.010 / (0.02 + ang * ang * 90.0)) * (i < 8 ? 0.8 : 0.9) * exp(-dl * 0.012) * step(0.5, float(s) + step(8.0, fi));
+    }
+  }
+  return col;
+}
+// a cheap picture of the street for soft reflections on cloth, leather, skin and steel
+vec3 around(vec3 d) {
+  vec3 c = mix(vec3(0.035, 0.030, 0.030), vec3(0.012, 0.016, 0.028), smoothstep(-0.2, 0.5, d.y));
+  c += vec3(2.6, 1.25, 0.5) * smoothstep(0.80, 0.99, dot(d, normalize(vec3(-0.55, 0.62, -0.56))));
+  c += vec3(0.2, 1.1, 2.2) * smoothstep(0.78, 0.97, dot(d, normalize(vec3(0.75, 0.40, -0.52))));
+  c += vec3(1.5, 0.2, 0.7) * smoothstep(0.90, 0.99, dot(d, normalize(vec3(-0.92, 0.32, -0.1))));
+  c += vec3(0.75, 0.85, 1.0) * smoothstep(0.86, 0.99, dot(d, normalize(vec3(0.28, 0.62, 0.73))));
+  c += vec3(0.30, 0.17, 0.08) * smoothstep(0.6, 1.0, sin(d.z * 31.0)) * smoothstep(0.35, 0.0, abs(d.y - 0.1));
+  return c;
+}
+vec3 lit(vec3 n, vec3 v, vec3 l, vec3 lc, vec3 alb, float rough, vec3 f0, float skin) {
+  vec3 h = normalize(l + v);
+  float nl = dot(n, l), nv = max(dot(n, v), 0.02), nh = max(dot(n, h), 0.0), vh = max(dot(v, h), 0.0);
+  float a = rough * rough, a2 = a * a;
+  float d = a2 / (3.1416 * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0));
+  float k = (rough + 1.0) * (rough + 1.0) * 0.125, c = max(nl, 0.0);
+  float vis = 0.25 / ((c * (1.0 - k) + k) * (nv * (1.0 - k) + k));
+  vec3 f = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+  // light bleeds through skin: red travels furthest past the edge of the shadow
+  vec3 wrap = mix(vec3(c), max(vec3(nl) + vec3(0.42, 0.14, 0.07), 0.0) / vec3(1.42, 1.14, 1.07), skin);
+  return lc * (alb * wrap * 0.3183 + f * min(d * vis, 40.0) * c);
+}
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
+  uv.y += uLift;
+  vec3 ro = uFocus + uDist * vec3(sin(uYaw) * cos(uPitch), sin(uPitch), cos(uYaw) * cos(uPitch));
+  ro.y = max(ro.y, 0.08);
+  vec3 f = normalize(uFocus - ro);
+  vec3 s = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
+  vec3 u = cross(s, f);
+  vec3 rd = normalize(f * 2.05 + s * uv.x + u * uv.y);
+  vec3 eye = ro, look = rd;
+  float px = 0.62 / min(uRes.x, uRes.y);
+  vec3 col = vec3(0.0), thr = vec3(1.0);
+  float path = 0.0, seen = 60.0;
+  bool mirrored = false, skip = false;
+  for (int b = 0; b < N_STEP; b++) {
+    // Everything that has to be measured on the fighter happens in this one loop (find the surface,
+    // which way it faces, how enclosed it is, then what shades it), so drivers build it quickly.
+    float tf = rd.y < -1e-4 ? -ro.y / rd.y : -1.0;
+    if (tf > 60.0 || abs(ro.x + rd.x * tf) > 5.4) tf = -1.0;
+    vec2 span = boxed(ro, rd);
+    bool over = skip || span.y <= span.x;
+    float t = span.x, hit = -1.0, id = 0.0, best = 1e3, tb = 0.0, cover = 0.0, phase = 0.0, k = 0.0, far = 0.0, dark = 1.0, ao = 1.0;
+    bool body = false, ground = false;
+    vec3 p = ro, n = vec3(0.0), at = ro + rd * t, toL = vec3(0.0), shade = vec3(1.0);
+    for (int i = 0; i < N_MARCH; i++) {
+      vec2 h = vec2(1.0, 0.0);
+      if (!(phase < 0.5 && over) && !(phase > 2.5 && far <= 0.0)) h = map(at);      // only where the fighter could be
+      bool nextLight = false;
+      if (phase < 0.5) {
+        float cone = px * (path + t) + 0.0004;
+        if (!over) {
+          if (h.x < cone) { hit = t; id = h.y; best = 0.0; over = true; }
+          else {
+            if (h.x / cone < best) { best = h.x / cone; tb = t; id = h.y; }
+            t += h.x * 0.9;
+            at = ro + rd * t;
+            if (t > span.y) over = true;
+          }
+        }
+        if (over) {
+          // a ray that only just misses still shows a sliver of the edge, so outlines stay smooth
+          if (hit < 0.0 && best < 2.4) hit = tb;
+          cover = hit < 0.0 ? 0.0 : clamp(1.0 - (best - 1.0) / 1.4, 0.0, 1.0);
+          if (tf > 0.0 && tf < hit) cover = 0.0;
+          body = cover > 0.0;
+          ground = !body && tf > 0.0;
+          if (!body && (!ground || mirrored)) break;
+          p = ro + rd * (body ? hit : tf);
+          if (body) { phase = 1.0; k = 0.0; at = p + corner(0.0) * 0.0011; }
+          else { n = vec3(0.0, 1.0, 0.0); phase = 3.0; k = -1.0; nextLight = true; }
+        }
+      } else if (phase < 1.5) {
+        n += corner(k) * h.x;
+        k += 1.0;
+        at = p + corner(k) * 0.0011;
+        if (k > 3.5) { n = normalize(n); phase = 2.0; at = p + n * 0.075; }
+      } else if (phase < 2.5) {
+        ao = clamp(1.0 - (0.075 - h.x) * 9.0, 0.06, 1.0);
+        if (mirrored) break;
+        phase = 3.0; k = -1.0; nextLight = true;
+      } else {
+        if (far > 0.0) dark = min(dark, 14.0 * h.x / t);
+        t += clamp(h.x, 0.022, 0.4);
+        at = p + n * 0.007 + toL * t;
+        if (dark < 0.01 || t > far) nextLight = true;
+      }
+      if (nextLight) {
+        dark = clamp(dark, 0.0, 1.0);
+        dark = dark * dark * (3.0 - 2.0 * dark);
+        if (k > 1.5) { shade.z = dark; break; } else if (k > 0.5) shade.y = dark; else if (k > -0.5) shade.x = dark;
+        k += 1.0;
+        toL = (k < 0.5 ? LAMP : k < 1.5 ? SIGN : SOFT) - p;
+        far = min(length(toL), 3.0);
+        toL = normalize(toL);
+        dark = smoothstep(-0.02, 0.10, dot(n, toL));
+        span = boxed(p + n * 0.007, toL);
+        t = max(span.x, 0.03);
+        far = min(far, span.y);
+        if (far <= t) { t = 50.0; far = 0.0; }
+        at = p + n * 0.007 + toL * t;
+      }
+    }
+    float back = 60.0;
+    vec3 bg = vec3(0.0);
+    if (!body && !ground) bg = street(ro, rd, mirrored ? 2.0 : 0.6, back);
+    float reach = body ? hit : ground ? tf : back;
+    if (!mirrored && (b == 0 || skip)) seen = reach;
+    // lettering standing in the street
+    float tt = (uTxtP.z - ro.z) / (abs(rd.z) < 1e-4 ? 1e-4 : rd.z);
+    if (uTxtA > 0.0 && tt > 0.0 && tt < reach) {
+      vec2 q = ((ro + rd * tt).xy - uTxtP.xy) / uTxtS;
+      if (abs(q.x) < 1.0 && abs(q.y) < 1.0) {
+        vec4 ink = INK(q * 0.5 + 0.5) * uTxtA;
+        // only the reflection is drawn here: the page draws the words themselves at full sharpness
+        if (mirrored) { col += thr * ink.rgb * 2.4; thr *= 1.0 - clamp(ink.a, 0.0, 1.0); }
+        // the street dims softly behind the words, so they read over any sign
+        thr *= 1.0 - 0.72 * uTxtA * smoothstep(1.0, 0.45, abs(q.x)) * smoothstep(1.0, 0.25, abs(q.y));
+      }
+    }
+    if (!body && !ground) { col += thr * bg; break; }
+    if (ground && mirrored) { col += thr * vec3(0.012); break; }
+
+    // what the surface is made of
+    vec3 v = -rd, w = p - uJ[0];
+    vec3 alb = vec3(0.02), f0 = vec3(0.04), glowc = vec3(0.0);
+    float rough = 0.6, bump = 0.0, water = 0.0, under = 1.0;
+    if (body) {
+      if (id < 1.5) {
+        alb = mix(vec3(0.018, 0.019, 0.024), vec3(0.030, 0.029, 0.035), noise3(w * vec3(420.0, 420.0, 90.0)));
+        rough = mix(0.40, 0.66, smoothstep(0.10, 0.55, noise3(w * vec3(16.0, 7.0, 16.0)) + 0.25 - 0.3 * n.y));      // rain soaks in from above
+        bump = 0.30;
+        // a thin line of light sewn down the front
+        vec3 c = p - uJ[1];
+        float zip = abs(dot(c, uF[0])), front = dot(c, uF[2]), high = dot(c, uF[1]) + 0.35 * abs(zip - 0.09);
+        // a lighter storm panel over the shoulders and hood, with a stitched edge
+        alb = mix(alb, alb * vec3(2.3, 2.35, 2.6) + 0.004, smoothstep(-0.112, -0.108, high));
+        alb *= 1.0 - 0.8 * smoothstep(0.004, 0.0015, abs(high + 0.110));
+        alb *= 1.0 - 0.5 * smoothstep(0.003, 0.001, abs(high + 0.122)) * step(0.4, fract(zip * 90.0));
+        if (front > 0.03 && dot(c, uF[1]) < 0.01 && dot(w, uF[4]) > -0.055) glowc = vec3(0.42, 0.13, 1.0) * (1.7 * smoothstep(0.0045, 0.0025, zip) + 0.05 * exp(-zip * 45.0));
+      } else if (id < 2.5) { alb = vec3(0.036, 0.037, 0.042) * (0.7 + 0.8 * noise3(w * 300.0)); rough = 0.70; bump = 0.36; }
+      else if (id < 3.5) { alb = vec3(0.006); rough = 0.09 + 0.10 * smoothstep(0.55, 0.75, noise3(w * 90.0)); f0 = vec3(0.075); }
+      else if (id < 4.5) { alb = vec3(0.022, 0.018, 0.016); rough = 0.38 + 0.25 * noise3(w * 45.0); bump = 0.20; }
+      else { alb = vec3(0.02); rough = 0.13 + 0.06 * noise3(w * vec3(160.0, 12.0, 160.0)); f0 = vec3(0.80, 0.84, 0.90); }
+      if (bump > 0.0) {
+        vec3 q = w * 30.0;
+        float o = noise3(q);
+        n = normalize(n - bump * 1.5 * (vec3(noise3(q + vec3(0.35, 0.0, 0.0)), noise3(q + vec3(0.0, 0.35, 0.0)), noise3(q + vec3(0.0, 0.0, 0.35))) - o));
+      }
+    } else {
+      // the road: rough asphalt with standing water, rings where the rain lands, a kerb and paving
+      float wide = smoothstep(26.0, 3.0, tf), walk = smoothstep(3.98, 4.02, abs(p.x));
+      water = smoothstep(0.44, 0.56, fbm(p.xz * 0.55 + 3.7)) * (1.0 - 0.75 * walk);
+      vec2 grain = vec2(vnoise(p.xz * 90.0), vnoise(p.xz * 90.0 + 31.0)) - 0.5;
+      vec2 lumps = vec2(vnoise(p.xz * 17.0 + 7.0), vnoise(p.xz * 17.0 + 47.0)) - 0.5;
+      vec2 tilt = (grain * 0.16 + lumps * 0.10) * (1.0 - water) * wide;
+      vec2 g = p.xz * 3.4, cell = floor(g);
+      float h = hash(cell), beat = uT * 1.25 + h * 9.0, age = fract(beat);
+      vec2 o = g - cell - 0.5 - (vec2(hash(cell + 3.0 + floor(beat)), hash(cell + 7.0 + floor(beat))) - 0.5) * 0.5;
+      float r = length(o), ring = sin((r - age * 0.45) * 60.0) * exp(-abs(r - age * 0.45) * 22.0) * (1.0 - age);
+      tilt += o / (r + 0.01) * ring * 0.11 * wide * (0.35 + water);
+      n = normalize(vec3(tilt.x, 1.0, tilt.y));
+      alb = mix(vec3(0.030, 0.030, 0.033) * (0.6 + 0.8 * vnoise(p.xz * 130.0)), vec3(0.008), water);
+      ao = 1.0;
+      float line = smoothstep(0.09, 0.07, abs(abs(p.x) - 2.95)) * step(0.35, fract(p.z * 0.25)) * (0.4 + 0.6 * vnoise(p.xz * 12.0));
+      alb = mix(alb, vec3(0.20), line * 0.55 * (1.0 - water * 0.6));
+      vec2 tile = abs(fract(p.xz * vec2(1.6, 1.1)) - 0.5);
+      alb = mix(alb, vec3(0.052, 0.050, 0.050) * (0.7 + 0.5 * vnoise(p.xz * 40.0)) * (1.0 - 0.6 * smoothstep(0.475, 0.49, max(tile.x, tile.y))), walk * (1.0 - 0.5 * water));
+      alb *= 1.0 - 0.75 * smoothstep(0.07, 0.02, abs(abs(p.x) - 4.02));
+      rough = mix(0.42, 0.16, water);
+      under = clamp(length(p.xz - uJ[11].xz) * 3.2, 0.25, 1.0) * clamp(length(p.xz - uJ[14].xz) * 3.2, 0.25, 1.0);
+    }
+    vec3 c = glowc;
+    for (int i = 0; i < N_LIGHT; i++) {
+      vec3 lp, lc;
+      if (i == 0) { lp = LAMP; lc = LAMP_C; }
+      else if (i == 1) { lp = SIGN; lc = SIGN_C; }
+      else if (i == 2) { lp = SOFT; lc = SOFT_C; }
+      else { lp = uL[i - 3].xyz; lc = uLc[i - 3] * uL[i - 3].w; }
+      if (body && i < 2) lc *= 1.9;       // the fighter's edges are picked out harder, as on a film set
+      vec3 l = lp - p;
+      float sh = i == 0 ? shade.x : i == 1 ? shade.y : i == 2 ? shade.z : 1.0;
+      c += lit(n, v, normalize(l), lc / (dot(l, l) + 0.04), alb, rough, f0, 0.0) * sh * mix(ao, 1.0, 0.5);
+    }
+    float fre = pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    if (body) {
+      vec3 mirror = around(normalize(mix(reflect(rd, n), n, rough * 0.6)));
+      c += mirror * (f0 + (1.0 - f0) * fre * (1.0 - rough)) * mix(1.0, 0.30, rough) * ao * (id > 2.5 && id < 3.5 ? 2.4 : id < 2.5 ? 0.34 : 1.2);
+      // soft light from all round: warm from the lamp side, blue from the sign side, a little from the road
+      c += alb * ao * (vec3(0.09, 0.10, 0.13) * (0.6 + 0.6 * n.y) + vec3(0.62, 0.30, 0.13) * pow(0.5 - 0.5 * dot(n, vec3(0.62, -0.45, 0.64)), 2.0) + vec3(0.06, 0.30, 0.60) * pow(0.5 + 0.5 * dot(n, vec3(0.75, 0.3, -0.58)), 2.0));
+      if (id < 2.5) c += vec3(0.045, 0.06, 0.085) * pow(1.0 - max(dot(n, v), 0.0), 3.0) * ao * (0.4 + max(n.y, 0.0));   // damp fuzz at the edge
+      col += thr * cover * c;
+      thr *= 1.0 - cover;
+      if (max(thr.x, thr.y) < 0.01) break;
+      skip = true;               // the sliver at an outline: carry on to what is behind it
+      continue;
+    }
+    vec3 gloom = vec3(0.014, 0.022, 0.040) + vec3(0.075, 0.038, 0.024);
+    col += thr * mix(gloom * vec3(1.6, 1.5, 1.4), c * under, exp(-tf * 0.05) * smoothstep(60.0, 18.0, tf));
+    thr *= clamp((0.035 + 0.965 * fre) * mix(0.75, 1.0, water) + mix(0.03, 0.10, water), 0.0, 1.0) * exp(-tf * 0.03) * mix(0.8, 1.0, under);
+    path = tf;
+    mirrored = true; skip = false;
+    ro = p + vec3(0.0, 0.004, 0.0);
+    rd = reflect(rd, n);
+    rd.y = max(rd.y, 0.004);
+    rd = normalize(rd);
+  }
+  // mist, lit by every light in the street
+  vec3 mist = LAMP_C * haze(eye, look, LAMP, seen) * 0.0019 + SIGN_C * haze(eye, look, SIGN, seen) * 0.0018;
+  float drift = 0.65 + 0.7 * fbm(uv * 2.2 + vec2(uT * 0.07, -uT * 0.02));
+  mist *= drift;
+  for (int i = 0; i < 6; i++) if (uL[i].w > 0.0) {
+    mist += uLc[i] * uL[i].w * haze(eye, look, uL[i].xyz, seen) * 0.0024;
+    // the light itself: a hot core that hides behind the fighter
+    vec3 q = uL[i].xyz - eye;
+    float along = dot(q, look), off = length(q - look * along);
+    if (along > 0.0 && along < seen + 0.12) col += (uLc[i] * 0.85 + 0.03) * (smoothstep(0.066, 0.052, off) + 1.6 * smoothstep(0.045, 0.0, off)) * min(uL[i].w, 3.0);
+  }
+  col += mist;
+  // rain in three depths, brightest where there is light behind it
+  float lum = 0.06 + dot(mist, vec3(0.6));
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i), sc = 13.0 + fi * 13.0;
+    vec2 q = vec2(uv.x * sc + uv.y * sc * 0.06, uv.y * (0.9 + fi * 0.45));
+    float colm = floor(q.x), h = hash(vec2(colm, fi * 7.0));
+    float y = fract(q.y + uT * (2.5 + h * 1.2 - fi * 0.35) + h * 13.0);
+    float streak = smoothstep(0.42, 0.0, abs(fract(q.x) - 0.5) * (3.0 + fi)) * smoothstep(0.0, 0.02, y) * smoothstep(0.17, 0.02, y) * step(0.45, h);
+    col += vec3(0.75, 0.85, 1.0) * streak * lum * (0.42 - fi * 0.10);
+  }
+  col *= uLight * 1.12;
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+  col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.42);
+  // graded like film: cool shadows, warm highlights, a soft corner falloff and fine grain
+  float g = dot(col, vec3(0.3, 0.6, 0.1));
+  col = mix(col, col * mix(vec3(0.90, 1.0, 1.12), vec3(1.06, 1.0, 0.93), smoothstep(0.1, 0.8, g)), 0.8);
+  vec2 cv = gl_FragCoord.xy / uRes - 0.5;
+  col *= 1.0 - dot(cv, cv) * 0.75;
+  col += (hash(gl_FragCoord.xy * 0.731 + fract(uT) * 61.0) - 0.5) * 0.028;
   gl_FragColor = vec4(col, 1.0);
 }
 </script>
@@ -490,28 +865,29 @@ const LOGO_SRC = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5v
 /* ------------------------------ timeline: 120 BPM, one beat = 0.5 s */
 
 const QUERY = 'race car';
-// 48 seconds: the live workspace boots, a cloudscape dive, the search, one F3 click, five material
-// snaps, ray tracing, a living person in slow motion, whip-cuts through gears, slicing, circuits and
-// voice chat, then a garage-rock finale and the logo. Every feature shown is released.
+// 73 seconds: the live workspace boots, a cloudscape, the search, one key, materials, ray tracing, a
+// person walking through the rain, then making a fight move (pose, timing, gear, combo, the guided
+// tour, export), whip-cuts through logic, slicing, circuits and voice, a garage-rock finale, the logo.
+// Every feature shown is released.
 const MATERIALS = [
   { name: 'Brushed Metal', mat: 0 }, { name: 'Refractive Glass', mat: 1 }, { name: 'Neon Emissive', mat: 4 },
   { name: 'Carbon Fiber', mat: 5 }, { name: 'Clearcoat', mat: 2 },
 ];
 const BEAT = 0.45;                      // one material per 0.45 s
 const T = {
-  open: 0, dive: 2.6, search: 5, f3: 11, materials: 13.4, rays: 15.65, humans: 18, gears: 27, slice: 30.2,
-  circuits: 33, voice: 36, finale: 39, logo: 43.8, end: 48,
+  open: 0, dive: 2.6, search: 5, f3: 11, materials: 13.4, rays: 15.65, humans: 18, pose: 25, timing: 30.5, gear: 35, combo: 39.5, tour: 43.5, export: 49,
+  gears: 52.5, slice: 55.2, circuits: 58, voice: 61, finale: 64, logo: 68.8, end: 73,
   typeStart: 1.9, typeStep: 0.075, f3Click: 0.9, cutAt: 0.75,
-  slowIn: 20, slowOut: 26.4,            // the slow-motion window: the sound drops to 140 Hz inside it
+  slowIn: 19.5, slowOut: 24.5,          // the slow-motion window: the sound drops to 140 Hz inside it
 };
-const WHIPS = [T.gears, T.slice, T.circuits, T.voice, T.finale];   // quick whip-pan cuts
+const WHIPS = [T.pose, T.gear, T.combo, T.gears, T.slice, T.circuits, T.voice, T.finale];   // quick whip-pan cuts
 
 // the person scene runs at 0.35x for a while, then snaps back to full speed
 function speedAt(k) {
   if (k < 0.3) return 1;
   if (k < 2.5) return lerp(1, 0.35, ease((k - 0.3) / 2.2));
-  if (k < 8.4) return 0.35;
-  return lerp(0.35, 1, clamp((k - 8.4) / 0.12));
+  if (k < 6.5) return 0.35;
+  return lerp(0.35, 1, clamp((k - 6.5) / 0.12));
 }
 function slowClock(k) {
   let s = 0;
@@ -520,6 +896,23 @@ function slowClock(k) {
   return s;
 }
 
+// Every caption is typed on, letter by letter. Times count from the start of its scene. The ones for
+// the street stand in the shot itself; the rest float over it.
+const TYPE_STEP = 0.045;
+const cap = (from, to, ...lines) => ({ from, to, lines });
+const CAPTIONS = {
+  dive: [cap(0.3, 2.3, 'Imagine it.')], search: [cap(0.2, 5.8, '771 ready-made models.')], f3: [cap(0.15, 2.2, 'One key.')],
+  rays: [cap(1.62, 2.35, 'Ray traced.')],
+  humans: [cap(0.4, 2.5, 'They move', 'like people.'), cap(3.4, 6.8, 'Every drop.', 'Every step.')],
+  pose: [cap(0.5, 3.0, 'Pull a hand.'), cap(3.1, 5.4, 'The body', 'follows.')],
+  timing: [cap(0.25, 1.72, 'Hold it…'), cap(1.95, 4.4, 'Then hit.')],
+  gear: [cap(0.2, 1.38, 'Add a blade.'), cap(2.75, 4.4, 'Or a storm.')],
+  combo: [cap(0.1, 1.9, 'Chain it.'), cap(2.2, 3.9, 'One combo.', 'One key.')],
+  tour: [cap(0.15, 2.7, 'First time?'), cap(2.8, 5.4, 'Follow', 'the glow.')],
+  export: [cap(0.15, 3.4, 'Take it to', 'your game.')],
+  gears: [cap(0.15, 2.6, 'Logic, without code.')], slice: [cap(0.1, 2.7, 'Cut anything, exactly.')],
+  circuits: [cap(0.1, 2.9, 'Circuits that run.')], voice: [cap(0.1, 2.9, 'Talk while you build.')],
+};
 const events = [{ t: 0, kind: 'riser', len: 2.5 }, { t: T.dive, kind: 'impact' }, { t: T.dive, kind: 'wind', len: 2.4 }];
 // 120 BPM beat from the search to the start of slow motion, and again after the snap back
 const groove = (from, to) => {
@@ -531,7 +924,19 @@ const groove = (from, to) => {
   }
 };
 groove(T.search, T.slowIn);
-groove(T.gears, T.finale);
+groove(T.pose, T.timing);
+groove(T.gear, T.finale);
+for (const [name, list] of Object.entries(CAPTIONS)) for (const c of list) [...c.lines.join('')].forEach((ch, i) => { if (ch !== ' ' && name !== 'search') events.push({ t: T[name] + c.from + i * TYPE_STEP, kind: 'type' }); });
+const HITS = [1.75, 3.35], COMBO = [0.5, 1.0, 1.5, 2.0];
+const strike = (t, big) => events.push({ t: t - 0.12, kind: 'whoosh' }, { t, kind: big ? 'smash' : 'punch' });
+strike(T.pose + 4.17); HITS.forEach((h) => { strike(T.timing + h, true); events.push({ t: T.timing + h - 1, kind: 'riser', len: 0.94 }); });
+events.push({ t: T.pose + 0.95, kind: 'click' }, { t: T.pose + 2.0, kind: 'click' }, { t: T.gear + 0.45, kind: 'draw' }, { t: T.gear + 1.68, kind: 'cut' }, { t: T.gear + 2.44, kind: 'cut' });
+for (let i = 0; i < 5; i++) events.push({ t: T.gear + 2.95 + i * 0.1, kind: 'morph', i });
+COMBO.forEach((h, i) => (i < 3 ? strike(T.combo + h) : events.push({ t: T.combo + h - 0.05, kind: 'cut' }, { t: T.combo + h, kind: 'smash' })));
+for (const s of [0.7, 2.0, 3.2, 4.4]) events.push({ t: T.tour + s, kind: 'morph', i: 2 });
+strike(T.tour + 4.06); strike(T.tour + 5.08);
+events.push({ t: T.export + 0.76, kind: 'cut' }, { t: T.export + 1.9, kind: 'cut' }, { t: T.export + 1.0, kind: 'blip', i: 1 }, { t: T.export + 1.22, kind: 'blip', i: 0 });
+events.push({ t: T.humans, kind: 'rain', len: 5.9 }, { t: T.humans + 5.5, kind: 'rain', len: 5.9 }, { t: T.timing, kind: 'rain', len: 4.6 });
 events.push({ t: T.search + 0.85, kind: 'click' });
 [...QUERY].forEach((ch, i) => events.push({ t: T.search + T.typeStart + i * T.typeStep, kind: ch === ' ' ? 'space' : 'key' }));
 events.push({ t: T.f3 + T.f3Click, kind: 'click' }, { t: T.slice + T.cutAt, kind: 'cut' }, { t: T.circuits + T.f3Click, kind: 'click' });
@@ -541,8 +946,8 @@ MATERIALS.forEach((_, i) => events.push({ t: T.materials + i * BEAT, kind: 'morp
 events.push({ t: T.slowIn, kind: 'sub', len: T.slowOut - T.slowIn });
 for (let h = T.slowIn + 0.4; h < T.slowOut - 0.2; h += 1.1) events.push({ t: h, kind: 'heart' });
 events.push({ t: T.slowOut - 0.1, kind: 'riser', len: 0.1 }, { t: T.slowOut, kind: 'impact' });
-for (const t of [26.55, 26.7, 26.85]) events.push({ t, kind: 'kick' });
-for (const t of [T.search, T.f3, T.materials, T.rays, T.humans, T.gears, T.slice, T.circuits, T.voice]) events.push({ t, kind: 'impact' });
+for (const t of [24.55, 24.7, 24.85]) events.push({ t, kind: 'kick' });
+for (const t of [T.search, T.f3, T.materials, T.rays, T.humans, T.pose, T.gear, T.combo, T.tour, T.export, T.gears, T.slice, T.circuits, T.voice]) events.push({ t, kind: 'impact' });
 // garage-rock finale: 150 BPM, distorted power chords, snare on 2 and 4, crash on the one
 const FB = 0.4, RIFF = [82.41, 82.41, 98, 110];
 events.push({ t: T.finale, kind: 'crash' });
@@ -626,6 +1031,13 @@ function playSound(e) {
     case 'riser': noise(at, e.len, 'bandpass', 200, 0.1, 6500, e.len * 0.9); break;
     case 'click': noise(at, 0.025, 'bandpass', 2600, 0.24); tone(at, 0.09, 'sine', 1200, 500, 0.12); break;
     case 'cut': noise(at, 0.4, 'bandpass', 7500, 0.22, 900); break;
+    case 'type': noise(at, 0.014, 'highpass', 4200 * r, 0.07); tone(at, 0.02, 'triangle', 900 * r, 500, 0.02); break;
+    case 'whoosh': noise(at, 0.17, 'bandpass', 500, 0.26, 2800, 0.12); break;
+    case 'punch': tone(at, 0.24, 'sine', 170, 38, 0.6); noise(at, 0.09, 'lowpass', 2600, 0.45, 300); noise(at, 0.03, 'highpass', 3000, 0.2); break;
+    case 'smash':      // the big hit: a crack, a deep drop, then rubble falling away
+      tone(at, 0.9, 'sine', 150, 26, 0.75); noise(at, 0.12, 'lowpass', 4200, 0.6, 250); noise(at, 0.04, 'highpass', 3800, 0.3); noise(at + 0.05, 1.1, 'lowpass', 900, 0.16, 90); break;
+    case 'draw': noise(at, 0.6, 'bandpass', 2600, 0.13, 9000, 0.4); tone(at + 0.08, 1.0, 'sine', 2650, 2600, 0.045, 0.05); tone(at + 0.08, 0.8, 'sine', 4170, 4120, 0.02, 0.05); break;
+    case 'rain': noise(at, e.len, 'highpass', 1800, 0.028, 2100, 0.7); break;
     case 'morph': tone(at, 0.16, 'sine', 700 + e.i * 90, 1300 + e.i * 110, 0.09); noise(at, 0.08, 'highpass', 6000, 0.05); break;
     case 'blip': tone(at, 0.09, 'sine', (e.i % 2 ? 520 : 640) * r, (e.i % 2 ? 600 : 560) * r, 0.05, 0.01); break;
     case 'key': case 'space': {
@@ -667,9 +1079,10 @@ function playSound(e) {
 
 /* ------------------------------------------- the 3D renderer (WebGL) */
 
-const UNIFORMS = ['uRes', 'uT', 'uMat', 'uP', 'uYaw', 'uPitch', 'uDist', 'uLift', 'uLight', 'uWipe', 'uFocus', 'uMarch', 'uShadow', 'uInside', 'uBounce'];
-// The opening shot first, then the poster, then the film's shots, with the people (the biggest to build) last.
-const BUILD_ORDER = [6, 0, 4, 5, 1, 2];
+const UNIFORMS = ['uRes', 'uT', 'uMat', 'uP', 'uYaw', 'uPitch', 'uDist', 'uLift', 'uLight', 'uWipe', 'uFocus', 'uMarch', 'uShadow', 'uInside', 'uBounce',
+  'uFixed', 'uA', 'uB', 'uRods', 'uF', 'uBox', 'uSword', 'uTxtA', 'uTxtP', 'uTxtS', 'uTxt', 'uJ', 'uL', 'uLc'];
+// The opening shot first, then the poster, then the film's shots, in the order they appear.
+const BUILD_ORDER = [6, 0, 7, 4, 1, 2];
 const gl3 = (() => {
   try {
     const c = document.createElement('canvas');
@@ -682,12 +1095,12 @@ const gl3 = (() => {
     // between, so the graphics driver never has to swallow everything at once and the page stays
     // responsive. Until a shot is ready a simple 2D version stands in for it.
     const parallel = g.getExtension('KHR_parallel_shader_compile');
-    const body = document.getElementById('shader').textContent;
+    const source = (id) => { const s = document.getElementById(id).textContent; return two ? s.replace(/gl_FragColor/g, 'fragColor') : s; };
+    const bodies = [source('shader'), source('street')];
     // With WebGL 2 the loop lengths come from the page, so the driver cannot unroll them.
     const head = two
-      ? '#version 300 es\nuniform int uMarch, uShadow, uInside, uBounce;\n#define N_MARCH uMarch\n#define N_SHADOW uShadow\n#define N_INSIDE uInside\n#define N_BOUNCE uBounce\nout highp vec4 fragColor;\n'
-      : '#define N_MARCH 88\n#define N_SHADOW 26\n#define N_INSIDE 32\n#define N_BOUNCE 4\n';
-    const frag = two ? body.replace(/gl_FragColor/g, 'fragColor') : body;
+      ? '#version 300 es\nuniform int uMarch, uShadow, uInside, uBounce, uFixed[6];\n#define N_MARCH uMarch\n#define N_SHADOW uShadow\n#define N_INSIDE uInside\n#define N_BOUNCE uBounce\n#define INK(p) textureLod(uTxt, p, 0.0)\n#define N_ROD uFixed[0]\n#define N_SIGN uFixed[1]\n#define N_LAMP uFixed[2]\n#define N_STEP uFixed[3]\n#define N_LIGHT uFixed[4]\nout highp vec4 fragColor;\n'
+      : '#define N_MARCH 88\n#define N_SHADOW 26\n#define N_INSIDE 32\n#define N_BOUNCE 4\n#define INK(p) texture2D(uTxt, p)\n#define N_ROD 45\n#define N_SIGN 6\n#define N_LAMP 14\n#define N_STEP 4\n#define N_LIGHT 9\n';
     const vert = two
       ? '#version 300 es\nin vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }'
       : 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }';
@@ -696,11 +1109,19 @@ const gl3 = (() => {
     g.enableVertexAttribArray(0);
     g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
 
+    // the street's lettering
+    g.bindTexture(g.TEXTURE_2D, g.createTexture());
+    g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true);
+    g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 1, 1, 0, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4));
+    for (const w of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, w, g.CLAMP_TO_EDGE);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
+
     const progs = {};
     let building = [], wait = performance.now() + 150, warned = false;
     const gl = { c, g, two, off: false, want: null, current: null };
     function start(scene) {
-      const shaders = [[g.VERTEX_SHADER, vert], [g.FRAGMENT_SHADER, `${head}#define SCENE ${scene}\n${frag}`]]
+      const shaders = [[g.VERTEX_SHADER, vert], [g.FRAGMENT_SHADER, `${head}#define SCENE ${scene}\n${bodies[scene === 7 ? 1 : 0]}`]]
         .map(([type, src]) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); return s; });
       const p = g.createProgram();
       shaders.forEach((s) => g.attachShader(p, s));
@@ -719,6 +1140,8 @@ const gl3 = (() => {
         return true;
       }
       for (const n of UNIFORMS) b.u[n] = g.getUniformLocation(b.p, n);
+      // one unseen dot now, so the driver finishes its own preparation before the shot is needed
+      g.useProgram(b.p); gl.current = b; g.viewport(0, 0, 1, 1); g.drawArrays(g.TRIANGLES, 0, 3);
       b.state = 'ready';
       return true;
     }
@@ -730,13 +1153,14 @@ const gl3 = (() => {
       // A slow build never holds up the rest: after 2.5 s the next one starts alongside it.
       if (ready || (building.length && (building.length > 1 || performance.now() - building[0].since < 2500))) return ready;
       if (performance.now() < wait) return false;
-      const next = gl.want != null && !progs[gl.want] ? gl.want : BUILD_ORDER.find((s) => !progs[s]);
+      const next = gl.want != null && !progs[gl.want] ? gl.want : BUILD_ORDER.find((s) => !progs[s] && (two || s !== 7));
       if (next != null) start(next);
       return false;
     };
     gl.busy = () => building.length > 0;
     gl.loading = (scene) => !gl.off && (!progs[scene] || progs[scene].state === 'building');
     gl.use = (scene) => {
+      if (scene === 7 && !two) return null;     // older browsers show the drawn version of the street
       const b = progs[scene];
       // only playback jumps the queue; the poster frame waits its turn
       if (gl.off || !b || b.state !== 'ready') { if (!b && playing) gl.want = scene; return null; }
@@ -753,10 +1177,12 @@ const gl3 = (() => {
 // Dragging on the video spins the 3D shot; letting go eases it back.
 const drag = { yaw: 0, pitch: 0, on: false, x: 0, y: 0 };
 // Sharpness follows the graphics card: it drops if frames get slow and climbs back when they don't.
-let quality = 0.5;
+let quality = 0.6;
 
 const bloomCv = document.createElement('canvas');
 const bx = bloomCv.getContext('2d');
+const streakCv = document.createElement('canvas');
+const stx = streakCv.getContext('2d');
 function bloom() {
   if (!bx || !('filter' in bx)) return;
   const w = Math.round(W / 5), h = Math.round(H / 5);
@@ -766,13 +1192,20 @@ function bloom() {
   bx.filter = 'none';
   x.save();
   x.globalCompositeOperation = 'lighter';
-  x.globalAlpha = 0.55;
+  x.globalAlpha = 0.42;
   x.drawImage(bloomCv, 0, 0, W, H);
+  // bright lights also smear sideways, as they do through a cinema lens
+  streakCv.width = 48; streakCv.height = h;
+  stx.globalAlpha = 1;
+  stx.drawImage(bloomCv, 0, 0, 48, h);
+  x.globalAlpha = 0.13;
+  x.drawImage(streakCv, 0, 0, W, H);
   x.restore();
 }
 
-function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2, lift = 0, light = 1, wipe = 3, focus = [0, 0, 0] }) {
+function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2, lift = 0, light = 1, wipe = 3, focus = [0, 0, 0], ...more }) {
   const prog = gl3 && gl3.use(scene);
+  if (!prog && scene === 7) { flatStreet(more, light); return; }
   if (!prog) {
     if (scene === 6) {       // the cloudscape's stand-in: a sunset sky over dark water
       const sky = x.createLinearGradient(0, 0, 0, H * 0.62);
@@ -799,7 +1232,7 @@ function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2,
     return;
   }
   drew3D = true;
-  const { c, g } = gl3, u = prog.u, w = Math.round(W * quality), h = Math.round(H * quality);
+  const { c, g } = gl3, u = prog.u, sharp = !playing && !drag.on ? 1 : quality, w = Math.round(W * sharp), h = Math.round(H * sharp);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   g.viewport(0, 0, w, h);
   g.uniform2f(u.uRes, w, h);
@@ -813,12 +1246,30 @@ function shot({ scene, t = 0, mat = 0, p = 0, yaw = 0, pitch = 0.16, dist = 5.2,
   g.uniform1f(u.uLight, light);
   g.uniform1f(u.uWipe, wipe);
   g.uniform3f(u.uFocus, focus[0], focus[1], focus[2]);
+  if (scene === 7) {
+    const { joints: J, sword = 0, lights = [], ink, inkAt, inkSize, inkA } = more, L = new Float32Array(24), C = new Float32Array(18);
+    lights.slice(0, 6).forEach((l, i) => { L.set(l.slice(0, 4), i * 4); C.set(l.slice(4, 7), i * 3); });
+    g.uniform3fv(u.uJ, J.flat());
+    const D = dress(J, sword);
+    g.uniform4fv(u.uA, D.a); g.uniform4fv(u.uB, D.b); g.uniform3fv(u.uF, D.f); g.uniform3fv(u.uBox, D.box); g.uniform3f(u.uRods, ...D.ends);
+    g.uniform4fv(u.uL, L);
+    g.uniform3fv(u.uLc, C);
+    g.uniform1f(u.uSword, sword);
+    g.uniform1f(u.uTxtA, ink ? inkA : 0);
+    g.uniform1i(u.uTxt, 0);
+    if (ink) {
+      if (drawInk(ink.lines, ink.n, ink.caret, ink.left)) g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, inkCv);
+      g.uniform3fv(u.uTxtP, inkAt);
+      g.uniform2fv(u.uTxtS, inkSize);
+    }
+  }
   if (gl3.two) {
     // on a struggling graphics card the rays bounce one time fewer
     g.uniform1i(u.uMarch, 88);
     g.uniform1i(u.uShadow, 26);
+    if (scene === 7) { const D = { n: RODS }; g.uniform1iv(u.uFixed, [D.n, 6, 14, 4, 3 + Math.min(6, (more.lights || []).length), 0]); g.uniform1i(u.uMarch, 170); }
     g.uniform1i(u.uInside, 32);
-    g.uniform1i(u.uBounce, quality < 0.36 ? 3 : 4);
+    g.uniform1i(u.uBounce, quality < 0.56 ? 3 : 4);
   }
   g.drawArrays(g.TRIANGLES, 0, 3);
   x.imageSmoothingQuality = 'high';
@@ -858,18 +1309,48 @@ function text(s, px, py, size, color, weight = 700, maxW = W * 0.88, align = 'ce
   x.textBaseline = 'middle';
   x.fillText(s, px, py);
 }
-// One short headline: punches in, holds, gets out of the way.
-function word(t, from, to, s) {
-  const a = span(t, from, from + 0.22) * (1 - ease(span(t, to - 0.25, to)));
-  if (a <= 0) return;
+// A caption typed onto the picture: each letter arrives soft and settles sharp, with a caret ahead of it.
+function word(t, from, to, s, y = portrait ? 0.14 : 0.13) {
+  const n = typedCount(t, from, s), fade = 1 - ease(span(t, to - 0.25, to));
+  if (t < from || fade <= 0) return;
   x.save();
-  x.globalAlpha = a;
-  x.translate(W / 2, H * (portrait ? 0.14 : 0.13));
-  const k = lerp(1.28, 1, back(span(t, from, from + 0.5))) + span(t, from, to) * 0.035;
+  let size = portrait ? 104 : 118;
+  if ('letterSpacing' in x) x.letterSpacing = `${(-0.028 * size).toFixed(1)}px`;
+  x.font = `600 ${size}px ${FONT}`;
+  const full = x.measureText(s).width;
+  if (full > W * 0.86) { size *= W * 0.86 / full; x.font = `600 ${size}px ${FONT}`; }
+  const w = x.measureText(s).width, k = 1 + span(t, from, to) * 0.025;
+  // the picture dims softly behind the words
+  x.save();
+  x.translate(W / 2, H * y); x.scale(w * 0.85, size * 1.7);
+  const dim = x.createRadialGradient(0, 0, 0, 0, 0, 1);
+  dim.addColorStop(0, `rgba(4,7,14,${0.62 * fade * ease(span(t, from, from + 0.4))})`); dim.addColorStop(0.5, `rgba(4,7,14,${0.40 * fade * ease(span(t, from, from + 0.4))})`); dim.addColorStop(1, 'rgba(4,7,14,0)');
+  x.fillStyle = dim; x.fillRect(-1, -1, 2, 2);
+  x.restore();
+  x.translate(W / 2, H * y);
   x.scale(k, k);
-  text(s, 0, 0, portrait ? 112 : 126, '#f5f5f7');
+  x.textAlign = 'left';
+  x.textBaseline = 'middle';
+  const face = x.createLinearGradient(0, -size * 0.5, 0, size * 0.5);
+  face.addColorStop(0, '#ffffff'); face.addColorStop(1, '#b9c2d4');
+  for (let i = 0; i < n; i++) {
+    const a = out(span(t, from + i * TYPE_STEP, from + i * TYPE_STEP + 0.22));
+    x.globalAlpha = a * fade;
+    x.shadowColor = `rgba(150,205,255,${0.35 + 0.6 * (1 - a)})`;
+    x.shadowBlur = 14 + 40 * (1 - a);
+    x.fillStyle = face;
+    x.fillText(s[i], -w / 2 + x.measureText(s.slice(0, i)).width, (1 - a) * size * 0.16);
+  }
+  const done = from + s.length * TYPE_STEP;
+  if (t < done || (t < done + 1.3 && Math.floor((t - done) * 2.4) % 2 === 1)) {
+    x.globalAlpha = fade;
+    x.fillStyle = '#8fd8ff'; x.shadowColor = '#4fc3ff'; x.shadowBlur = 26;
+    x.fillRect(-w / 2 + x.measureText(s.slice(0, n)).width + 8, -size * 0.42, 5, size * 0.84);
+  }
+  if ('letterSpacing' in x) x.letterSpacing = '0px';
   x.restore();
 }
+const caption = (name, k) => CAPTIONS[name].forEach((c) => word(k, c.from, c.to, c.lines.join(' ')));
 function cursor(px, py, press = 0) {
   x.save();
   x.translate(px, py);
@@ -1020,17 +1501,18 @@ function sceneBoot(k) {
   cloudShot(k, false);
   const f = 1 - out(q / 0.4);
   if (f > 0) { x.fillStyle = `rgba(255,255,255,${f * 0.35})`; x.fillRect(0, 0, W, H); }
-  word(q, 0.35, 2.3, 'Imagine.');
+  caption('dive', q);
 }
 
 function sceneMaterials(k) {
   const i = Math.min(MATERIALS.length - 1, Math.floor(k / BEAT)), b = k - i * BEAT;
-  shot({ scene: 0, t: k + 3, mat: MATERIALS[i].mat, yaw: 0.2 + k * 0.28, pitch: 0.24, dist: 5.6 - out(b / BEAT) * 0.45 });
+  shot({ scene: 0, t: k + 3, mat: MATERIALS[i].mat, yaw: 0.2 + k * 0.28, pitch: 0.24, lift: 0.07, dist: 5.9 - out(b / BEAT) * 0.35 });
   x.save();
   x.translate(W / 2, H * (portrait ? 0.14 : 0.13));
   const s = lerp(1.3, 1, back(b / 0.35));
   x.scale(s, s);
-  text(MATERIALS[i].name, 0, 0, portrait ? 96 : 110, '#f5f5f7');
+  x.shadowColor = 'rgba(0,0,0,.8)'; x.shadowBlur = 40;
+  text(MATERIALS[i].name, 0, 0, portrait ? 92 : 104, '#f5f5f7', 600);
   x.restore();
   const flash = 1 - out(b / 0.2);
   if (flash > 0) { x.fillStyle = `rgba(255,255,255,${flash * 0.16})`; x.fillRect(0, 0, W, H); }
@@ -1038,11 +1520,11 @@ function sceneMaterials(k) {
 
 function sceneRays(k) {
   const wipe = ease(span(k, 0.1, 0.6)) + ease(span(k, 0.65, 1.15)) + ease(span(k, 1.2, 1.7));
-  shot({ scene: 4, t: k, wipe, yaw: -0.55 + k * 0.25, pitch: 0.2 + span(k, 1.5, 2.35) * 0.1, dist: lerp(6.4, 5.3, ease(k / 2.35)) });
+  shot({ scene: 4, t: k, wipe, yaw: -0.55 + k * 0.25, pitch: 0.2 + span(k, 1.5, 2.35) * 0.1, dist: lerp(6.8, 5.9, ease(k / 2.35)), lift: 0.08 });
   const names = ['Wireframe', 'Clay', 'Studio', 'Ray traced.'];
   if (wipe < 2.98) text(names[Math.min(3, Math.round(wipe))], W / 2, H * (portrait ? 0.14 : 0.13), portrait ? 92 : 104, '#f5f5f7');
   else {
-    word(k, 1.75, 2.35, 'Ray traced.');
+    caption('rays', k);
     chip('GPU RAY TRACING · LIGHT BOUNCES', W / 2, H * (portrait ? 0.9 : 0.9), portrait ? 30 : 28);
   }
 }
@@ -1096,7 +1578,7 @@ function sceneSearch(k) {
   }
   burst(W / 2 + bw * 0.3 * s, cy + 14, span(k, 0.85, 1.6));
   if (k > 1.0 && k < 3.3) chip(`${(zoom).toFixed(1)}×`, W / 2, H * (portrait ? 0.88 : 0.9), portrait ? 30 : 28);
-  word(k, 0.2, 5.8, '771 models.');
+  caption('search', k);
 }
 
 function sceneF3(k) {
@@ -1136,51 +1618,602 @@ function sceneF3(k) {
     x.restore();
   }
   burst(cx, cy, span(k, c, c + 0.6));
-  word(k, 0.15, 1.8, 'One key.');
+  caption('f3', k);
 }
 
-// a living person, filmed close: blinking, changing expression, walking, jacket wiggling
-function sceneHumans(k) {
-  const sT = slowClock(k), sp = speedAt(k);
-  const pp = clamp(sT / 5.6) * 0.97;
-  const dive = ease(span(k, 0.2, 2.8)) * (1 - ease(span(k, 7.9, 9)));
-  const hx = -(1.25 - 0.78 * pp);
-  shot({
-    scene: 5, t: 5 + sT, p: pp,
-    yaw: lerp(-0.35, 1.2, dive) + Math.sin(sT * 0.5) * 0.05 * dive,
-    pitch: lerp(0.12, 0.03, dive),
-    dist: Math.exp(lerp(Math.log(6.4), Math.log(0.95), dive)),
-    focus: [lerp(0, hx, dive), lerp(0.1, 0.62, dive), 0],
-  });
-  const slowAmt = clamp((1 - sp) / 0.65);
-  blurEdges(dive * slowAmt * 0.95);
-  // the heartbeat pulses the edges while time is slow
-  if (k > 2.2 && k < 8.3) {
-    const ph = (((k - 2.4) % 1.1) + 1.1) % 1.1;
-    const pulse = Math.exp(-ph * 6) + 0.6 * Math.exp(-Math.abs(ph - 0.22) * 18);
-    const g = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-    g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(1, `rgba(0,0,0,${0.35 + 0.35 * pulse})`);
-    x.fillStyle = g;
-    x.fillRect(0, 0, W, H);
+/* ---------------------------------------------- the street and its fighter */
+
+// Moves are keyframes of a few targets (hips, neck, fists, feet); elbows and knees are solved from
+// them. Everything is a pure function of time, so seeking, recording and playback always match.
+const V = {
+  add: (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k],
+  sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  norm: (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
+  mix: (a, b, k) => a.map((v, i) => v + (b[i] - v) * k),
+};
+// pel hips, neck offset from the hips, tw shoulder twist, hw hip twist, hl/hr fists, fl/fr ankles, pl/pr toe pitch, sw sword direction, lk look
+const GUARD = { pel: [0, 0.86, 0], neck: [0.09, 0.50, 0], tw: -0.62, hw: -0.55, hl: [0.40, 1.36, -0.10], hr: [0.24, 1.34, 0.15], fl: [0.27, 0.09, -0.15], fr: [-0.33, 0.10, 0.17], pl: 0, pr: -0.15, sw: [0.45, 0.88, 0.1], lk: [1, -0.06, 0.12], out: 0.5 };
+const pose = (o, from = GUARD) => ({ ...from, ...o });
+const P = {
+  guard: GUARD,
+  wind: pose({ pel: [-0.12, 0.80, 0.02], neck: [-0.04, 0.49, 0.03], tw: -1.30, hw: -0.95, hl: [0.36, 1.33, -0.16], hr: [-0.36, 1.16, 0.34], pr: 0 }),
+  cross: pose({ pel: [0.17, 0.81, 0], neck: [0.21, 0.455, -0.01], tw: 0.86, hw: 0.55, hl: [0.33, 1.36, -0.20], hr: [1.06, 1.36, 0.02], fr: [-0.33, 0.15, 0.15], pr: -0.7, lk: [1, -0.02, 0.1] }),
+  jab: pose({ pel: [0.10, 0.84, 0], neck: [0.14, 0.49, 0], tw: -0.95, hw: -0.7, hl: [0.92, 1.38, -0.06], hr: [0.27, 1.34, 0.12] }),
+  chamber: pose({ pel: [0.02, 0.92, 0], neck: [-0.08, 0.50, 0], tw: 0.1, hw: 0.3, hl: [0.28, 1.36, -0.2], hr: [0.05, 1.22, 0.30], fr: [0.18, 0.62, 0.16], fl: [0.06, 0.09, -0.08], pr: 0.2 }),
+  kick: pose({ pel: [0.06, 0.95, 0], neck: [-0.27, 0.43, 0.02], tw: 0.35, hw: 0.75, hl: [0.02, 1.36, -0.24], hr: [-0.34, 1.02, 0.36], fr: [0.86, 1.42, 0.07], fl: [0.03, 0.09, -0.06], pr: 1.15, lk: [1, 0.05, 0.1] }),
+  blade: pose({ hr: [0.33, 1.08, 0.20], hl: [0.12, 1.22, -0.26], sw: [0.62, 0.78, 0.06] }),
+  raise: pose({ pel: [-0.08, 0.84, 0], neck: [-0.03, 0.50, 0], tw: -1.05, hw: -0.7, hr: [-0.18, 1.74, 0.26], hl: [0.36, 1.30, -0.22], sw: [-0.72, 0.62, 0.32] }),
+  cut: pose({ pel: [0.20, 0.74, 0], neck: [0.27, 0.42, 0], tw: 0.72, hw: 0.4, hr: [0.68, 0.86, -0.06], hl: [-0.12, 1.05, -0.34], fl: [0.42, 0.09, -0.15], fr: [-0.42, 0.15, 0.17], pr: -0.7, sw: [0.86, -0.42, -0.28] }),
+  back: pose({ pel: [0.10, 0.80, 0], neck: [0.10, 0.47, 0], tw: 1.0, hw: 0.5, hr: [0.18, 1.12, -0.36], hl: [0.10, 1.16, -0.32], fl: [0.36, 0.09, -0.15], sw: [-0.42, 0.52, -0.74] }),
+  sweep: pose({ pel: [0.18, 0.80, 0], neck: [0.12, 0.48, 0.02], tw: -0.5, hw: -0.2, hr: [0.62, 1.42, 0.40], hl: [0.10, 1.10, -0.34], fl: [0.40, 0.09, -0.15], sw: [0.70, 0.52, 0.50] }),
+  power: pose({ pel: [0, 0.89, 0], neck: [0.0, 0.52, 0], tw: -0.25, hw: -0.25, hl: [0.30, 1.02, -0.46], hr: [0.28, 0.98, 0.48], sw: [0.55, 0.80, 0.24], lk: [1, 0.04, 0.35] }),
+};
+P.over = pose({ pel: [0.06, 0.82, 0], neck: [0.12, 0.49, 0], tw: -0.15, hw: -0.1, hr: [0.34, 1.80, 0.12], hl: [0.12, 1.2, -0.30], fl: [0.40, 0.12, -0.15], pr: -0.4, sw: [0.34, 0.94, 0.05] });
+P.cutAcross = pose({ pel: [0.16, 0.80, 0], neck: [0.13, 0.48, 0], tw: 0.3, hw: 0.1, hr: [0.58, 1.28, -0.12], hl: [0.10, 1.12, -0.34], fl: [0.38, 0.09, -0.15], sw: [0.80, 0.42, -0.42] });
+// the two blade cuts, landing at t
+const down = (t) => [[t - 0.12, P.raise], [t - 0.045, P.over, 'i'], [t, P.cut, 'l']];
+const across = (t) => [[t - 0.14, P.back], [t - 0.05, P.cutAcross, 'i'], [t, P.sweep, 'l']];
+const POSE_KEYS = Object.keys(GUARD);
+const mixPose = (a, b, k) => {
+  const o = {};
+  for (const n of POSE_KEYS) o[n] = Array.isArray(a[n]) ? V.mix(a[n], b[n], k) : lerp(a[n], b[n], k);
+  return o;
+};
+const EASES = { s: ease, o: (k) => 1 - Math.pow(1 - k, 4), i: (k) => k * k * k, l: (k) => k };
+// keys: [time, pose, ease into it]
+function moveAt(keys, k) {
+  if (k <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    if (k < keys[i][0]) return mixPose(keys[i - 1][1], keys[i][1], EASES[keys[i][2] || 's'](span(k, keys[i - 1][0], keys[i][0])));
   }
-  const bar = H * 0.06 * ease(span(sp, 1, 0.4));
+  return keys[keys.length - 1][1];
+}
+// a slow breath, so nobody ever stands perfectly still
+function breathe(p, k, amt = 1) {
+  const a = Math.sin(k * 2.6) * 0.008 * amt, b = Math.sin(k * 1.3 + 1) * 0.008 * amt;
+  return { ...p, pel: V.add(p.pel, [b, a, 0]), neck: V.add(p.neck, [0, a * 0.5, 0]), hl: V.add(p.hl, [b, a * 1.8, 0]), hr: V.add(p.hr, [b, a * 1.6, 0]) };
+}
+// walking towards +x, one full stride every 1.1 s
+function walkPose(k) {
+  const q = k * TAU / 1.1, leg = (o) => {
+    const c = Math.cos(q + o), s = Math.sin(q + o), up = Math.max(0, -s);
+    return { a: [c * 0.31, 0.09 + up * 0.13 + Math.max(0, -c) * 0.05, 0], p: c > 0.2 ? 0.28 * c : -0.75 * clamp(-c) - up * 0.3 };
+  };
+  const l = leg(0), r = leg(Math.PI), c = Math.cos(q);
+  return pose({
+    pel: [0, 0.905 + Math.cos(q * 2) * -0.018, Math.sin(q) * 0.018], neck: [0.045, 0.53, -Math.sin(q) * 0.012], tw: c * 0.20, hw: -c * 0.14,
+    hl: [0.07 - c * 0.23, 0.835 + Math.abs(c) * 0.035, -0.235], hr: [0.07 + c * 0.23, 0.835 + Math.abs(c) * 0.035, 0.235], out: 0.12,
+    fl: [l.a[0], l.a[1], -0.095], fr: [r.a[0], r.a[1], 0.095], pl: l.p, pr: r.p, lk: [1, -0.05, 0.02],
+  });
+}
+function bend(a, target, l1, l2, pole) {
+  let d = V.sub(target, a), len = Math.hypot(...d);
+  const max = (l1 + l2) * 0.998;
+  if (len > max) { target = V.add(a, d, max / len); d = V.sub(target, a); len = max; }
+  const n = V.norm(d), along = (l1 * l1 - l2 * l2 + len * len) / (2 * len), h = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  const side = V.norm(V.add(pole, n, -V.dot(pole, n)));
+  return [V.add(V.add(a, n, along), side, h), target];
+}
+// a pose becomes twenty joints; yaw turns the whole person, at moves them
+function joints(p, yaw = 0, at = [0, 0, 0]) {
+  const J = [], up = V.norm(p.neck), neck = V.add(p.pel, p.neck);
+  const across = (a) => V.norm(V.add([Math.sin(a), 0, Math.cos(a)], up, -V.dot([Math.sin(a), 0, Math.cos(a)], up)));
+  const sh = across(p.tw), hp = across(p.hw), shoulder = V.add(neck, up, -0.062);
+  const fwdS = V.cross(up, sh), fwdH = V.cross([0, 1, 0], hp);
+  const sl = V.add(shoulder, sh, -0.19), sr = V.add(shoulder, sh, 0.19);
+  const [el, hl] = bend(sl, p.hl, 0.285, 0.29, V.add(V.add([0, -1, 0], sh, -p.out), fwdS, -0.35));
+  const [er, hr] = bend(sr, p.hr, 0.285, 0.29, V.add(V.add([0, -1, 0], sh, p.out), fwdS, -0.35));
+  const hipl = V.add(p.pel, hp, -0.095), hipr = V.add(p.pel, hp, 0.095);
+  const kneeL = V.add([1, 0.1, 0], hp, -0.25), kneeR = V.add(V.add([0.8, 0.1, 0], fwdH, 0.5), hp, 0.2);
+  const [kl, al] = bend(hipl, p.fl, 0.435, 0.42, kneeL), [kr, ar] = bend(hipr, p.fr, 0.435, 0.42, kneeR);
+  const toe = (a, pitch, turn) => V.add(V.add(a, [Math.cos(pitch) * Math.cos(turn), Math.sin(pitch), Math.cos(pitch) * Math.sin(turn)], 0.165), [0, -0.045 * Math.cos(pitch), 0]);
+  const head = V.add(V.add(neck, up, 0.150), [0.03, 0, 0]);
+  J.push(p.pel, neck, head, sl, el, hl, sr, er, hr, hipl, kl, al, hipr, kr, ar, neck, toe(al, p.pl, 0.1), toe(ar, p.pr, p.pr > 0.6 ? 0 : 0.45));
+  const c = Math.cos(yaw), s = Math.sin(yaw), turn = ([a, b, d]) => [a * c - d * s, b, a * s + d * c];
+  const world = J.map((q) => V.add(turn(q), at));
+  world.push(turn(V.norm(p.sw)), turn(V.norm(p.lk)));
+  return world;
+}
+// The joints dressed for the shader: rods for jacket, trousers and leather, and ready-made directions.
+const RODS = 45;
+function dress(J, blade = 0) {
+  const up = V.norm(V.sub(J[1], J[0])), flat = (v, n) => V.norm(V.add(v, n, -V.dot(v, n)));
+  const R = flat(V.sub(J[6], J[3]), up), F = V.cross(up, R), hr = V.norm(V.sub(J[12], J[9])), hu = flat(V.mix([0, 1, 0], up, 0.5), hr), hf = V.cross(hu, hr);
+  const L = J[19], nu = V.norm(V.add(V.sub(J[2], J[1]), [0, 0.05, 0])), hs = V.norm(V.cross(L, nu));
+  const d = J[18], bs = V.norm(V.cross(d, [0.31, 0.2, 0.93]));
+  const jacket = [], legs = [], hide = [], rod = (list, a, b, r1, r2) => list.push([[...a, r1], [...b, r2]]);
+  rod(jacket, V.add(J[1], up, -0.03), V.add(J[1], up, 0.05), 0.096, 0.076);
+  for (const [s, e, h, side] of [[3, 4, 5, -1], [6, 7, 8, 1]]) {
+    const S = J[s], E = J[e], A = J[h], fd = V.norm(V.sub(A, E)), ud = V.norm(V.sub(E, S));
+    rod(jacket, V.add(J[1], up, 0.0), S, 0.060, 0.062);                                      // shoulder line
+    rod(jacket, V.add(S, ud, 0.015), V.add(S, ud, 0.13), 0.068, 0.060);                      // shoulder
+    rod(jacket, S, E, 0.062, 0.050);
+    rod(jacket, E, V.mix(E, A, 0.42), 0.052, 0.055);                                         // forearm, fuller near the elbow
+    rod(jacket, V.mix(E, A, 0.4), V.add(A, fd, -0.07), 0.054, 0.041);
+    rod(jacket, V.add(V.add(J[1], up, -0.13), R, side * 0.085), V.add(V.add(J[1], up, -0.12), R, side * 0.12), 0.088, 0.080);   // chest and back
+    // glove: cuff, palm, knuckles and thumb
+    const kn = V.norm(V.cross(fd, [0.05, 1, 0.1])), pd = V.cross(kn, fd);
+    rod(hide, V.add(A, fd, -0.085), V.add(A, fd, -0.055), 0.043, 0.042);
+    rod(hide, V.add(A, fd, -0.05), V.add(A, fd, 0.0), 0.030, 0.034);
+    for (let i = 0; i < 4; i++) { const o = V.add(A, kn, (i - 1.5) * 0.0195); rod(hide, V.add(V.add(o, fd, 0.036), pd, 0.018), V.add(V.add(o, fd, 0.030), pd, -0.020), 0.0125, 0.0120); }
+    rod(hide, V.add(V.add(A, kn, -0.034), pd, -0.006), V.add(V.add(V.add(A, fd, 0.032), kn, -0.022), pd, -0.030), 0.014, 0.011);
+    rod(hide, V.add(E, ud, -0.012), V.add(E, fd, 0.03), 0.057, 0.056);                       // elbow pad
+  }
+  for (const [h, k, a, t] of [[9, 10, 11, 16], [12, 13, 14, 17]]) {
+    const H = J[h], K = J[k], A = J[a], sd = V.norm(V.sub(A, K)), td = V.norm(V.sub(K, H)), fw = V.norm(V.sub(J[t], A));
+    rod(legs, H, V.mix(H, K, 0.5), 0.091, 0.084);
+    rod(legs, V.mix(H, K, 0.45), K, 0.084, 0.063);
+    rod(legs, K, V.add(V.mix(K, A, 0.32), fw, -0.018), 0.062, 0.066);                        // calf
+    rod(legs, V.mix(K, A, 0.3), V.mix(K, A, 0.78), 0.064, 0.052);
+    rod(hide, V.add(V.add(K, td, -0.045), fw, 0.026), V.add(V.add(K, sd, 0.07), fw, 0.022), 0.047, 0.043);   // knee pad
+    rod(hide, V.mix(K, A, 0.66), V.add(A, sd, -0.01), 0.055, 0.048);
+    rod(hide, V.add(A, fw, -0.045), V.add(A, sd, 0.035), 0.038, 0.040);
+    rod(hide, V.add(A, sd, 0.012), J[t], 0.046, 0.036);
+  }
+  const lo = [9, 9, 9], hi = [-9, -9, -9], fit = (q, r) => q.forEach((v, i) => { if (i < 3) { lo[i] = Math.min(lo[i], v - r); hi[i] = Math.max(hi[i], v + r); } });
+  const all = [...jacket, ...legs, ...hide];
+  all.forEach(([a, b]) => { fit(a, a[3] + 0.02); fit(b, b[3] + 0.02); });
+  fit(J[2], 0.17); fit(J[0], 0.19);
+  if (blade) { fit(V.add(J[HAND], d, 0.1 + 0.98 * blade), 0.03); fit(V.add(J[HAND], d, -0.18), 0.03); fit(J[HAND], 0.12); }
+  return { box: [...lo, ...hi], a: all.flatMap((r) => r[0]), b: all.flatMap((r) => r[1]), n: all.length, ends: [jacket.length, jacket.length + legs.length, all.length], f: [R, up, F, hr, hu, hf, hs, V.cross(hs, L), L, bs, d, V.cross(d, bs)].flat() };
+}
+const HAND = 8, TIP = 1.06;
+
+// Lettering that stands in the street behind the fighter and shines on the wet road. It is typed on
+// a hidden canvas, then handed to the shader as a picture.
+const inkCv = document.createElement('canvas');
+const ix = inkCv.getContext('2d');
+inkCv.width = 2048; inkCv.height = 1024;
+let inkKey = '';
+function typedCount(k, from, s) { return clamp(Math.floor((k - from) / TYPE_STEP) + 1, 0, s.length); }
+function drawInk(lines, n, caret, left) {
+  const key = `${lines.join('|')}:${n}:${caret}:${left}`;
+  if (key === inkKey) return false;
+  inkKey = key;
+  ix.setTransform(1, 0, 0, 1, 0, 0);
+  ix.fillStyle = '#000';
+  ix.globalCompositeOperation = 'source-over';
+  ix.clearRect(0, 0, 2048, 1024);
+  ix.textBaseline = 'middle';
+  ix.textAlign = 'left';
+  let size = 330;
+  if ('letterSpacing' in ix) ix.letterSpacing = '-9px';
+  ix.font = `600 ${size}px ${FONT}`;
+  const widest = Math.max(...lines.map((l) => ix.measureText(l).width));
+  size = Math.min(size, size * 1820 / widest);
+  ix.font = `600 ${size}px ${FONT}`;
+  let seen = 0;
+  lines.forEach((line, i) => {
+    const w = ix.measureText(line).width, px = left ? 90 : 1024 - w / 2, py = 512 + (i - (lines.length - 1) / 2) * size * 1.08;
+    const show = line.slice(0, clamp(n - seen, 0, line.length));
+    ix.fillStyle = '#fff';
+    // a soft dark falloff first, so the words stay readable over bright signs, then a thin cool glow
+    ix.shadowColor = 'rgba(3,6,16,.62)'; ix.shadowBlur = 120;
+    ix.fillText(show, px, py);
+    ix.shadowColor = 'rgba(110,170,255,.5)'; ix.shadowBlur = 18;
+    ix.fillText(show, px, py);
+    ix.shadowBlur = 0;
+    const here = n >= seen && n <= seen + line.length && (n < seen + line.length || i === lines.length - 1);
+    if (caret && here) { ix.fillStyle = '#8fd8ff'; ix.shadowColor = '#4fc3ff'; ix.shadowBlur = 40; ix.fillRect(px + ix.measureText(show).width + 16, py - size * 0.40, 13, size * 0.80); ix.shadowBlur = 0; }
+    seen += line.length;
+  });
+  return true;
+}
+
+// where a point in the street lands on the picture
+let view = null;
+function camera(o) {
+  const yaw = o.yaw + drag.yaw, pitch = clamp(o.pitch + drag.pitch, -0.05, 1.2), dist = o.dist * (portrait ? 1.22 : 1);
+  const ro = V.add(o.focus, [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)], dist);
+  ro[1] = Math.max(ro[1], 0.08);
+  const f = V.norm(V.sub(o.focus, ro)), s = V.norm(V.cross(f, [0, 1, 0])), u = V.cross(s, f);
+  view = { ro, f, s, u, lift: o.lift || 0 };
+}
+function onScreen(p) {
+  const v = V.sub(p, view.ro), z = Math.max(0.05, V.dot(v, view.f)), m = Math.min(W, H);
+  return [W / 2 + 2.05 * V.dot(v, view.s) / z * m, H / 2 - (2.05 * V.dot(v, view.u) / z - view.lift) * m, 2.05 * m / z];
+}
+// one picture of the street. words: the lettering from CAPTIONS for this moment
+function streetShot(o) {
+  o = { yaw: 0, pitch: 0.04, dist: 4.6, focus: [0, 1.05, 0], light: 1, lift: 0, sword: 0, lights: [], ...o };
+  camera(o);
+  if (o.ink) {
+    // the words float at a chosen spot in the picture, on an upright sheet behind the fighter
+    const m = Math.min(W, H), at = o.inkSpot, { ro, f, s, u, lift } = view;
+    const d = V.add(V.add(V.add([0, 0, 0], f, 2.05), s, (at.x - 0.5) * W / m), u, (0.5 - at.y) * H / m + lift);
+    const z = o.focus[2] - 1.5, k = (z - ro[2]) / d[2], half = at.w * W / m * k / Math.max(0.4, s[0]);
+    o.inkAt = V.add(ro, d, k); o.inkSize = [half, half / 2];
+  }
+  shot({ ...o, scene: 7 });
+  if (o.ink && drew3D) floatInk(o);
+}
+
+// The words themselves, drawn at full sharpness and tilted to match the camera.
+function floatInk({ inkAt: [cx, cy, cz], inkSize: [w, h], inkA }) {
+  const c = onScreen([cx, cy, cz]), l = onScreen([cx - w * 0.5, cy, cz]), r = onScreen([cx + w * 0.5, cy, cz]), u = onScreen([cx, cy + h * 0.5, cz]), d = onScreen([cx, cy - h * 0.5, cz]);
+  x.save();
+  x.globalAlpha = clamp(inkA);
+  x.imageSmoothingQuality = 'high';
+  x.setTransform((r[0] - l[0]) / 1024, (r[1] - l[1]) / 1024, (d[0] - u[0]) / 512, (d[1] - u[1]) / 512, c[0], c[1]);
+  x.drawImage(inkCv, -1024, -512);
+  x.restore();
+}
+
+// the glowing trail a blade or fist leaves: its path over the last moments, newest edge brightest
+function trail(at, k, len, rgb, width = 1) {
+  const N = 64, pts = [];
+  for (let i = 0; i <= N; i++) {
+    const [a, b] = at(k - len * i / N);
+    pts.push([onScreen(a), onScreen(b)]);
+  }
+  const reach = pts.reduce((n, p, i) => (i ? n + Math.hypot(p[1][0] - pts[i - 1][1][0], p[1][1] - pts[i - 1][1][1]) : 0), 0);
+  const a = clamp(reach / (Math.min(W, H) * 0.35));
+  if (a < 0.05) return;
+  x.save();
+  x.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < N; i++) {
+    const [p, q] = [pts[i], pts[i + 1]], f = Math.pow(1 - i / N, 1.6) * a;
+    const g = x.createLinearGradient(p[0][0], p[0][1], p[1][0], p[1][1]);
+    g.addColorStop(0, `rgba(${rgb},0)`);
+    g.addColorStop(0.7, `rgba(${rgb},${Math.min(0.42, 0.20 * f * width)})`);
+    g.addColorStop(0.96, `rgba(235,248,255,${Math.min(0.8, 0.45 * f * width)})`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(p[0][0], p[0][1]); x.lineTo(p[1][0], p[1][1]); x.lineTo(q[1][0], q[1][1]); x.lineTo(q[0][0], q[0][1]);
+    x.closePath();
+    x.fill();
+  }
+  x.restore();
+}
+// sparks thrown from a hit; k is seconds since it landed
+function sparks(p, k, seed, dir = 1, n = 46) {
+  if (k < 0 || k > 0.75) return;
+  x.save();
+  x.globalCompositeOperation = 'lighter';
+  x.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const h = (j) => hash1(seed * 7.7 + i * 3.1 + j * 11.3);
+    const life = 0.25 + h(0) * 0.5;
+    if (k > life) continue;
+    const v = [dir * (0.5 + h(1) * 4.4), (h(2) - 0.35) * 4.2, (h(3) - 0.5) * 4.6], drg = (q) => (1 - Math.exp(-q * 4.5)) / 4.5;
+    const where = (q) => onScreen(V.add(p, [v[0] * drg(q), v[1] * drg(q) - 2.4 * q * q, v[2] * drg(q)]));
+    const a = where(k), b = where(Math.max(0, k - 0.028)), f = 1 - k / life;
+    x.strokeStyle = `rgba(255,${Math.round(150 + 90 * f)},${Math.round(70 + 150 * f * f)},${f})`;
+    x.lineWidth = Math.max(1, a[2] * 0.0075 * f);
+    x.beginPath(); x.moveTo(b[0], b[1]); x.lineTo(a[0] + 0.5, a[1]); x.stroke();
+  }
+  x.restore();
+}
+// the white-hot instant of contact, with a shock ring
+function impactFlash(p, k, rgb = '255,190,120') {
+  if (k < 0 || k > 0.4) return;
+  const [px, py, s] = onScreen(p), f = 1 - k / 0.4;
+  x.save();
+  x.globalCompositeOperation = 'lighter';
+  glow(px, py, s * (0.30 + k * 0.8), rgb, 0.42 * f * f);
+  glow(px, py, s * 0.10, '255,255,255', f * f);
+  x.translate(px, py);
+  x.scale(1, 0.13);
+  glow(0, 0, s * 1.5, rgb, 0.5 * f * f);          // a lens streak across the picture
+  x.restore();
+  x.save();
+  x.globalCompositeOperation = 'lighter';
+  x.strokeStyle = `rgba(255,235,215,${0.5 * f * f})`;
+  x.lineWidth = s * 0.03 * f;
+  x.beginPath(); x.ellipse(px, py, s * out(k / 0.4) * 0.34, s * out(k / 0.4) * 0.62, 0, 0, TAU); x.stroke();
+  x.restore();
+}
+const quake = (k, amt) => { const f = k < 0 || k > 0.45 ? 0 : amt * Math.pow(1 - k / 0.45, 2); return [Math.sin(k * 91) * f, Math.sin(k * 77 + 1) * f, 0]; };
+
+// the app's own handles: a glowing dot on every joint that can be pulled
+const DOTS = [2, 5, 8, 4, 7, 0, 10, 13, 11, 14];
+function handles(J, a, active = -1, grab = 0) {
+  if (a <= 0.01) return;
+  x.save();
+  x.globalAlpha = a;
+  x.globalCompositeOperation = 'lighter';
+  for (const i of DOTS) {
+    const [px, py, s] = onScreen(J[i]), on = i === active, r = s * (on ? 0.030 + 0.012 * grab : 0.019);
+    glow(px, py, r * (on ? 5.5 : 3.2), on ? '255,190,90' : '70,210,255', on ? 0.75 : 0.5);
+    x.strokeStyle = on ? '#ffd38a' : '#8be9ff';
+    x.lineWidth = Math.max(2, s * 0.005);
+    x.beginPath(); x.arc(px, py, r, 0, TAU); x.stroke();
+    x.fillStyle = on ? '#fff3dc' : '#d8f8ff';
+    x.beginPath(); x.arc(px, py, r * 0.42, 0, TAU); x.fill();
+  }
+  x.restore();
+}
+// clear glass panels, for the pieces of the app that float in the shot
+function glass(px, py, w, h, r, a = 1) {
+  x.save();
+  x.globalAlpha *= a;
+  x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 60; x.shadowOffsetY = 24;
+  rr(px, py, w, h, r);
+  const g = x.createLinearGradient(px, py, px + w * 0.3, py + h);
+  g.addColorStop(0, 'rgba(38,44,58,.80)'); g.addColorStop(1, 'rgba(11,13,19,.84)');
+  x.fillStyle = g; x.fill();
+  x.shadowColor = 'transparent';
+  const e = x.createLinearGradient(px, py, px, py + h);
+  e.addColorStop(0, 'rgba(255,255,255,.42)'); e.addColorStop(0.3, 'rgba(255,255,255,.10)'); e.addColorStop(1, 'rgba(255,255,255,.05)');
+  x.strokeStyle = e; x.lineWidth = 2; x.stroke();
+  x.restore();
+}
+// the timing strip: diamonds are poses, the red flag is the hit
+function strip(a, u, marks, hitAt, hold) {
+  if (a <= 0.01) return;
+  const w = portrait ? W * 0.86 : W * 0.52, h = 92, px = (W - w) / 2, py = H * (portrait ? 0.84 : 0.86) - h / 2 + 40 * (1 - a), at = (v) => px + 46 + v * (w - 92);
+  x.save();
+  x.globalAlpha = a;
+  glass(px, py, w, h, 26);
+  const mid = py + h / 2;
+  x.fillStyle = 'rgba(255,255,255,.13)'; rr(at(0), mid - 4, at(1) - at(0), 8, 4); x.fill();
+  if (hold) { x.fillStyle = 'rgba(255,190,90,.55)'; rr(at(hold[0]), mid - 4, at(hold[1]) - at(hold[0]), 8, 4); x.fill(); }
+  x.fillStyle = '#ff3b4e'; x.fillRect(at(hitAt) - 2, mid - 30, 4, 60);
+  x.beginPath(); x.moveTo(at(hitAt) + 2, mid - 30); x.lineTo(at(hitAt) + 24, mid - 22); x.lineTo(at(hitAt) + 2, mid - 14); x.fill();
+  for (const [v, k] of marks) {
+    if (k <= 0) continue;
+    x.save(); x.translate(at(v), mid); x.rotate(Math.PI / 4); const s = 11 * back(k);
+    x.fillStyle = '#78e0ff'; x.shadowColor = '#78e0ff'; x.shadowBlur = 22; x.fillRect(-s, -s, s * 2, s * 2); x.restore();
+  }
+  x.fillStyle = '#fff'; x.shadowColor = '#fff'; x.shadowBlur = 16; rr(at(clamp(u)) - 2.5, py + 12, 5, h - 24, 2.5); x.fill();
+  x.restore();
+}
+// Without a 3D-capable graphics card the fighter is a lit outline on a dark road.
+function flatStreet({ joints: J, ink, inkA }, light) {
+  const bg = x.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0a0d16'); bg.addColorStop(0.7, '#1a1420'); bg.addColorStop(1, '#04050a');
+  x.fillStyle = bg; x.fillRect(0, 0, W, H);
+  glow(W * 0.2, H * 0.3, W * 0.5, '255,150,70', 0.22 * light); glow(W * 0.85, H * 0.4, W * 0.4, '40,150,255', 0.22 * light);
+  const bone = (a, b, r) => { const p = onScreen(J[a]), q = onScreen(J[b]); x.lineWidth = r * p[2]; x.beginPath(); x.moveTo(p[0], p[1]); x.lineTo(q[0], q[1]); x.stroke(); };
+  x.save();
+  x.lineCap = 'round'; x.strokeStyle = '#1b1f2b'; x.shadowColor = '#5fb8ff'; x.shadowBlur = 24;
+  [[0, 1, 0.26], [3, 6, 0.14], [3, 4, 0.12], [4, 5, 0.1], [6, 7, 0.12], [7, 8, 0.1], [9, 10, 0.15], [10, 11, 0.11], [12, 13, 0.15], [13, 14, 0.11], [2, 2, 0.24]].forEach((b) => bone(...b));
+  x.restore();
+  if (ink) { x.save(); x.globalAlpha = inkA; text(ink.lines.join(' ').slice(0, ink.n + ink.lines.length - 1), W / 2, H * 0.12, 90, '#f5f5f7', 600); x.restore(); }
+}
+
+// The wide words for a street scene. In wide pictures they stand beside the fighter, in tall ones above.
+const WIDE = { x: 0.255, y: 0.25, w: 0.205 }, TALL = { x: 0.5, y: 0.17, w: 0.44 };
+function streetWords(name, k, wide = WIDE, tall = TALL) {
+  const c = CAPTIONS[name].find((q) => k >= q.from && k < q.to);
+  if (!c) return {};
+  const n = typedCount(k, c.from, c.lines.join(''));
+  const done = c.from + c.lines.join('').length * TYPE_STEP;
+  return {
+    ink: { lines: c.lines, n, caret: k < done || Math.floor((k - done) * 2.4) % 2 === 1, left: !portrait },
+    inkSpot: portrait ? tall : { ...wide, x: wide.x + (k - c.from) * 0.004 }, inkA: clamp((c.to - k) / 0.22),
+  };
+}
+
+// someone walking towards us through the rain, in slow motion
+function sceneHumans(k) {
+  const sT = slowClock(k), sp = speedAt(k), dive = ease(span(k, 0.5, 3.4));
+  const z = -2.7 + sT * 0.62, J = joints(walkPose(sT + 0.2), Math.PI / 2, [0, 0, z]);
+  const face = J[2];
+  streetShot({
+    t: 5 + sT, joints: J, yaw: lerp(0.30, -0.42, dive) + k * 0.012, pitch: lerp(-0.02, 0.03, dive),
+    dist: lerp(4.6, 1.62, dive), focus: V.mix([0, 0.95, z], V.add(face, [portrait ? 0 : -0.24, portrait ? 0.10 : -0.06, 0]), dive), light: ease(span(k, 0, 0.5)),
+    ...streetWords('humans', k),
+  });
+  blurEdges(dive * 0.55);
+  letterbox(ease(span(sp, 1, 0.4)));
+}
+function letterbox(a) {
+  const bar = H * (portrait ? 0.03 : 0.075) * a;
+  if (bar < 1) return;
   x.fillStyle = '#000';
   x.fillRect(0, 0, W, bar); x.fillRect(0, H - bar, W, bar);
-  if (k > 0.4 && k < 8.9) chip(`${sp.toFixed(2)}× SPEED`, portrait ? W / 2 : W * 0.14, H - bar - H * 0.05, portrait ? 28 : 26);
-  word(k, 0.2, 2.2, 'AI humans.');
-  word(k, 3.6, 6.8, 'Alive.');
-  word(k, 8.5, 9, 'Full speed.');
+}
+
+const AIM = () => (portrait ? [0.12, 1.28, 0] : [-0.42, 1.02, 0]);
+
+// pull a hand and the whole body follows
+function scenePose(k) {
+  const g1 = 1.0, r1 = 1.9, g2 = 2.05, r2 = 3.0, play = 3.55, hit = play + 0.62;
+  let p = P.guard;
+  if (k >= g1) p = mixPose(P.guard, P.wind, ease(span(k, g1, r1)));
+  if (k >= g2) p = mixPose(P.wind, P.cross, ease(span(k, g2, r2)));
+  if (k >= play) p = moveAt([[play, P.guard], [play + 0.42, P.wind, 'o'], [hit - 0.07, P.wind], [hit, P.cross, 'i'], [hit + 0.5, P.cross], [hit + 0.95, P.guard]], k);
+  const J = joints(breathe(p, k)), fist = J[HAND], since = k - hit;
+  const a = quake(since, 0.05), aim = AIM();
+  streetShot({
+    t: k + 20, joints: J, yaw: lerp(0.42, 0.10, ease(span(k, 0, 3.4))), dist: lerp(4.9, 4.35, ease(span(k, 0, 4))) - 0.25 * out(span(since, 0, 0.2)), focus: V.add(aim, a),
+    lights: since >= 0 && since < 0.5 ? [[...V.add(fist, [0.12, 0, 0.05]), 9 * Math.pow(1 - since / 0.5, 2), 1, 0.62, 0.3]] : [],
+    ...streetWords('pose', k),
+  });
+  if (k > play) trail((q) => { const j = joints(moveAt([[play, P.guard], [play + 0.42, P.wind, 'o'], [hit - 0.07, P.wind], [hit, P.cross, 'i'], [hit + 0.5, P.cross]], q)); return [j[7], V.add(j[HAND], [0.06, 0, 0])]; }, k, 0.09, '255,170,90', 0.7);
+  impactFlash(V.add(fist, [0.09, 0, 0]), since);
+  sparks(V.add(fist, [0.08, 0, 0]), since, 3);
+  const grabbed = (k > g1 - 0.05 && k < r1) || (k > g2 - 0.05 && k < r2);
+  handles(J, ease(span(k, 0.25, 0.7)) * (1 - ease(span(k, r2 + 0.15, play))), HAND, grabbed ? 1 : 0);
+  const [hx, hy] = onScreen(fist);
+  if (k < r2 + 0.45) {
+    const c = k < g1 ? bez([W * 0.98, H * 0.98], [W * 0.95, H * 0.5], [hx, hy], ease(span(k, 0.35, g1 - 0.08))) : [hx, hy];
+    x.save(); x.globalAlpha = 1 - span(k, r2 + 0.1, r2 + 0.45); cursor(c[0], c[1], grabbed ? 1 : 0); x.restore();
+  }
+  strip(ease(span(k, 0.5, 0.9)) * (1 - ease(span(k, 5.1, 5.45))), k < g1 ? 0.25 : k < play ? lerp(0.25, 0.5, ease(span(k, r1, g2))) : lerp(0, 0.95, span(k, play - 0.05, hit + 0.9)), [[0.25, span(k, r1, r1 + 0.3)], [0.5, span(k, r2, r2 + 0.3)]], 0.5);
+}
+
+// anime timing: a held wind-up, then a hit that freezes
+function timingMove(k) {
+  return moveAt([[0.1, P.guard], [0.55, P.wind, 'o'], [HITS[0] - 0.06, pose({ pel: [-0.16, 0.76, 0.02], hr: [-0.42, 1.12, 0.32] }, P.wind), 'l'], [HITS[0], P.cross, 'i'], [HITS[0] + 0.55, P.cross], [HITS[0] + 0.95, P.chamber, 's'], [HITS[1] - 0.10, pose({ pel: [-0.03, 0.88, 0], fr: [0.10, 0.66, 0.2] }, P.chamber), 'l'], [HITS[1], P.kick, 'i'], [HITS[1] + 0.55, P.kick], [HITS[1] + 1.0, P.guard]], k);
+}
+function sceneTiming(k) {
+  const J = joints(breathe(timingMove(k), k, 0.6));
+  const since = Math.min(...HITS.map((h) => (k >= h ? k - h : 99))), second = k >= HITS[1] - 0.7;
+  const at = k >= HITS[1] ? V.add(J[17], [0, 0, 0]) : V.add(J[HAND], [0.08, 0, 0]);
+  // the hit-stop: for a third of a second the sparks and the rain barely move
+  const frozen = since < 0.34 ? since * 0.16 : since - 0.34 * 0.84;
+  const charge = second ? ease(span(k, HITS[0] + 0.95, HITS[1] - 0.1)) * (k < HITS[1] ? 1 : 0) : ease(span(k, 0.5, HITS[0] - 0.1)) * (k < HITS[0] ? 1 : 0);
+  const aim = AIM(), push = ease(span(k, 0.3, HITS[0] - 0.05)) * (k < HITS[0] ? 1 : Math.max(0, 1 - (k - HITS[0]) / 0.08));
+  const lights = [];
+  if (charge > 0) lights.push([...(second ? J[14] : J[HAND]), charge * (1.3 + 0.35 * Math.sin(k * 47)), 1, 0.36, 0.10]);
+  if (since < 0.6) lights.push([...V.add(at, [0.06, 0, 0.1]), 11 * Math.pow(1 - since / 0.6, 2), 1, 0.66, 0.36]);
+  const cam = second ? { yaw: -0.36, dist: 4.7, pitch: -0.03 } : { yaw: lerp(0.30, 0.52, push), dist: lerp(4.5, 3.3, push), pitch: 0.02 };
+  streetShot({
+    t: 40 + k - Math.min(0.3, Math.max(0, since < 90 ? since : 0)) * 0.85, joints: J, ...cam, focus: V.add(second ? aim : V.add(aim, [0, 0.12 * push, 0]), quake(since, 0.085)), lights,
+    ...streetWords('timing', k),
+  });
+  const tip = (q) => { const j = joints(timingMove(q)); return second ? [j[13], j[17]] : [j[7], V.add(j[HAND], [0.06, 0, 0])]; };
+  trail(tip, k, 0.10, '255,130,60', 1);
+  impactFlash(at, since);
+  sparks(at, frozen, second ? 9 : 5, 1, 70);
+  letterbox(charge);
+  const u = second ? lerp(0.05, 0.95, span(k, HITS[0] + 0.7, HITS[1] + 0.95)) : k < HITS[0] ? lerp(0.05, 0.5, span(k, 0.3, HITS[0])) : 0.5;
+  strip(ease(span(k, 0.1, 0.5)) * (1 - ease(span(k, 4.1, 4.4))), second ? (k < HITS[1] ? lerp(0.05, 0.5, span(k, HITS[0] + 0.7, HITS[1])) : lerp(0.5, 0.95, span(k, HITS[1] + 0.5, HITS[1] + 1))) : u, [[0.2, 1], [0.5, 1]], 0.5, [0.2, 0.47]);
+}
+
+// a blade that appears in the hand, two cuts, then five orbs that light the street
+const ORBS = [[1, 0.36, 0.08], [0.06, 0.45, 1], [0.95, 0.85, 0.25], [0.45, 0.92, 1], [0.62, 0.12, 1]];
+const gearMove = (k) => moveAt([[0.2, P.guard], [0.7, P.blade], [1.15, P.blade], [1.5, P.raise, 'o'], ...down(1.74), [2.0, P.cut], [2.3, P.back], ...across(2.5), [2.85, P.sweep], [3.3, P.power]], k);
+function sceneGear(k) {
+  const J = joints(breathe(gearMove(k), k)), orbs = back(span(k, 2.9, 3.6)), sword = ease(span(k, 0.45, 1.05)), lights = [];
+  const d = J[18], tip = V.add(J[HAND], d, TIP * sword);
+  if (k > 0.4 && k < 1.35) lights.push([...tip, 2.4 * (1 - span(k, 1.0, 1.35)), 0.45, 0.8, 1]);
+  if (orbs > 0) ORBS.forEach((c, i) => {
+    const q = i * TAU / 5 + (k - 2.9) * 1.7, r = 0.92 * orbs;
+    lights.push([Math.cos(q) * r, 1.12 + Math.sin(q * 2 + i) * 0.13, Math.sin(q) * r, 1.15 * clamp(orbs), ...c]);
+  });
+  const since = k >= 2.5 ? k - 2.5 : k >= 1.74 ? k - 1.74 : 99, aim = AIM();
+  streetShot({
+    t: 60 + k, joints: J, sword, lights, yaw: k < 1.4 ? lerp(-0.42, -0.25, k / 1.4) : lerp(0.34, 0.02, ease(span(k, 1.4, 4.5))), pitch: 0.03,
+    dist: k < 1.4 ? lerp(3.4, 3.9, k / 1.4) : lerp(5.0, 4.6, span(k, 1.4, 4.5)), focus: V.add(V.add(aim, [0.08, 0.06, 0]), quake(since, 0.035)),
+    ...streetWords('gear', k),
+  });
+  if (k > 1.5) trail((q) => { const j = joints(gearMove(q)); return [V.add(j[HAND], j[18], 0.3), V.add(j[HAND], j[18], TIP)]; }, k, 0.13, '90,190,255', 1.25);
+}
+
+// jab, cross, kick, blade: one cut per beat
+const comboMove = (k) => moveAt([[0.1, P.guard], [0.42, P.guard], [0.5, P.jab, 'i'], [0.68, P.jab], [0.9, P.wind, 'o'], [1.0, P.cross, 'i'], [1.2, P.cross], [1.4, P.chamber, 'o'], [1.5, P.kick, 'i'], [1.7, P.kick], [1.86, P.raise, 'o'], ...down(2.0), [2.7, P.cut], [3.3, P.blade]], k);
+function sceneCombo(k) {
+  const J = joints(comboMove(k)), n = COMBO.filter((h) => k >= h - 0.12).length, i = Math.max(0, n - 1);
+  const since = Math.min(...COMBO.map((h) => (k >= h ? k - h : 99))), last = COMBO.filter((h) => k >= h).length;
+  const where = [J[5], J[HAND], J[17], V.add(J[HAND], J[18], 0.8)][Math.max(0, last - 1)];
+  const cams = [{ yaw: -0.55, dist: 3.5, pitch: 0.02 }, { yaw: 0.62, dist: 3.4, pitch: -0.02 }, { yaw: -0.18, dist: 4.4, pitch: -0.03 }, { yaw: 0.30, dist: 4.7, pitch: 0.10 }];
+  const c = cams[i], end = ease(span(k, 2.2, 4));
+  streetShot({
+    t: 80 + k * (k < 2 ? 1 : 1) - ease(span(k, 2, 3)) * 0.7, joints: J, sword: span(k, 1.72, 1.86), yaw: c.yaw - 0.28 * end * (i === 3 ? 1 : 0), dist: c.dist - 0.3 * out(since / 0.3), pitch: c.pitch,
+    focus: V.add(AIM(), quake(since, 0.10)), lights: since < 0.5 ? [[...V.add(where, [0.1, 0, 0.1]), 10 * Math.pow(1 - since / 0.5, 2), ...(last === 4 ? [0.45, 0.75, 1] : [1, 0.62, 0.32])]] : [],
+    ...streetWords('combo', k),
+  });
+  trail((q) => { const j = joints(comboMove(q)); return i === 0 ? [j[4], j[5]] : i === 1 ? [j[7], j[HAND]] : i === 2 ? [j[13], j[17]] : [V.add(j[HAND], j[18], 0.3), V.add(j[HAND], j[18], TIP)]; }, k, 0.12, i === 3 ? '90,190,255' : '255,140,70', 1.15);
+  if (last) { impactFlash(where, since, last === 4 ? '120,190,255' : '255,190,120'); sparks(where, since, 20 + last, 1, 60); }
+  // the chain, one tile per hit
+  const names = ['Jab', 'Cross', 'Kick', 'Slash'], a = ease(span(k, 0.1, 0.4)) * (1 - ease(span(k, 3.7, 4)));
+  const tw = portrait ? 210 : 220, gap = 24, x0 = W / 2 - (tw * 4 + gap * 3) / 2, y0 = H * (portrait ? 0.83 : 0.835);
+  x.save();
+  x.globalAlpha = a;
+  names.forEach((s, j) => {
+    const hit = COMBO[j], on = k >= hit, z = 1 + 0.18 * Math.max(0, 1 - (k - hit) / 0.25) * (on ? 1 : 0), cx = x0 + j * (tw + gap) + tw / 2;
+    x.save(); x.translate(cx, y0); x.scale(z, z);
+    glass(-tw / 2, -44, tw, 88, 24);
+    if (on) { rr(-tw / 2, -44, tw, 88, 24); x.strokeStyle = '#7fe3ff'; x.lineWidth = 3; x.shadowColor = '#46d5ff'; x.shadowBlur = 26; x.stroke(); x.shadowBlur = 0; }
+    text(s, 0, 2, 38, on ? '#fff' : 'rgba(255,255,255,.45)', 600);
+    x.restore();
+    if (j < 3) { x.fillStyle = k >= COMBO[j + 1] ? '#7fe3ff' : 'rgba(255,255,255,.25)'; x.fillRect(cx + tw / 2 + 4, y0 - 2, gap - 8, 4); }
+  });
+  x.restore();
+}
+
+// the guided first move: a ring of light and an arrow show where to press
+const STEPS = [
+  { at: 0.7, title: 'Pull the fist back', text: 'Grab the glowing dot on the right hand.' },
+  { at: 2.0, title: 'Throw the punch', text: 'Pull the same hand out in front.' },
+  { at: 3.2, title: 'Give it anime snap', text: 'The wind-up holds, the hit freezes.' },
+  { at: 4.4, title: 'Put it on a key', text: 'Now press 1 in your game.' },
+];
+function sceneTour(k) {
+  const p = moveAt([[0.9, P.guard], [1.7, P.wind], [2.2, P.wind], [2.9, P.cross], [3.5, P.cross], [3.6, P.wind, 'o'], [4.0, P.wind], [4.06, P.cross, 'i'], [4.4, P.cross], [4.7, P.guard], [5.0, P.wind, 'o'], [5.08, P.cross, 'i'], [5.5, P.cross]], k);
+  const J = joints(breathe(p, k)), i = Math.max(0, STEPS.filter((s) => k >= s.at).length - 1), st = STEPS[i], since = k >= 5.08 ? k - 5.08 : k >= 4.06 ? k - 4.06 : 99;
+  streetShot({ t: 100 + k, joints: J, yaw: 0.24 - k * 0.03, dist: portrait ? 5.0 : 4.7, focus: V.add(portrait ? [0.2, 0.86, 0] : [-0.45, 0.98, 0], quake(since, 0.04)), light: 0.82, lights: since < 0.5 ? [[...V.add(J[HAND], [0.1, 0, 0.05]), 8 * Math.pow(1 - since / 0.5, 2), 0.35, 0.85, 1]] : [], ...streetWords('tour', k) });
+  impactFlash(V.add(J[HAND], [0.09, 0, 0]), since, '120,215,255');
+  sparks(V.add(J[HAND], [0.09, 0, 0]), since, 31);
+  handles(J, 0.75 * ease(span(k, 0.2, 0.6)) * (1 - ease(span(k, 3.1, 3.4))), HAND, 1);
+  const a = ease(span(k, 0.55, 0.95));
+  if (a <= 0) return;
+  // the card
+  const cw = portrait ? 880 : 640, ch = 300, cx = portrait ? (W - cw) / 2 : W * 0.075, cy = portrait ? H * 0.735 : H * 0.55;
+  const fresh = ease(span(k, st.at, st.at + 0.3));
+  x.save();
+  x.globalAlpha = a;
+  x.save(); x.shadowColor = '#22d3ee'; x.shadowBlur = 46; rr(cx, cy, cw, ch, 32); x.fillStyle = 'rgba(8,14,24,.90)'; x.fill(); x.lineWidth = 3; x.strokeStyle = 'rgba(80,225,255,.85)'; x.stroke(); x.restore();
+  x.save(); x.globalAlpha = a * fresh;
+  text(st.title, cx + 44, cy + 76, 50, '#f5f8ff', 650, cw - 88, 'left');
+  text(st.text, cx + 44, cy + 142, 30, '#a9b6cc', 500, cw - 88, 'left');
+  x.restore();
+  STEPS.forEach((_, j) => { x.beginPath(); x.arc(cx + 54 + j * 34, cy + ch - 62, 9, 0, TAU); x.fillStyle = j <= i ? '#4fe4ff' : 'rgba(255,255,255,.2)'; x.shadowColor = '#22d3ee'; x.shadowBlur = j <= i ? 20 : 0; x.fill(); });
+  x.shadowBlur = 0;
+  const bx0 = cx + cw - 44 - 210, by0 = cy + ch - 100;
+  rr(bx0, by0, 210, 72, 36); x.fillStyle = '#35d6f5'; x.fill();
+  text('Show me', bx0 + 105, by0 + 38, 31, '#04141a', 700);
+  // the two buttons the last steps point at
+  const chips = [['Anime', 2], ['1', 3]], pw = portrait ? 260 : 230;
+  const ax = portrait ? W * 0.5 : W * 0.78, ay = portrait ? H * 0.655 : H * 0.87, target = [];
+  chips.forEach(([s, j], q) => {
+    const px = ax + (q ? pw * 0.62 : -pw * 0.62);
+    glass(px - pw / 2, ay - 42, pw, 84, 24);
+    text(s, px, ay + 2, 36, i >= j ? '#fff' : 'rgba(255,255,255,.55)', 650);
+    target[j] = [px, ay, pw / 2 + 16, 58];
+  });
+  const [hx, hy, hs] = onScreen(J[HAND]);
+  target[0] = target[1] = [hx, hy, hs * 0.10, hs * 0.10];
+  // the ring glides to each new target, and the arrow bobs beside it
+  const from = target[Math.max(0, i - 1)], to = target[i], g = ease(span(k, st.at, st.at + 0.42)), r = to.map((v, q) => lerp(from[q], v, g));
+  const beat = 0.5 + 0.5 * Math.sin(k * 7);
+  x.save();
+  x.shadowColor = '#22d3ee'; x.shadowBlur = 34 + 26 * beat;
+  x.strokeStyle = '#62ebff'; x.lineWidth = 5;
+  rr(r[0] - r[2], r[1] - r[3], r[2] * 2, r[3] * 2, Math.min(r[3], 60)); x.stroke(); x.stroke();
+  const ax2 = r[0], ay2 = r[1] - r[3] - 26 - beat * 16;
+  x.lineCap = x.lineJoin = 'round'; x.lineWidth = 9;
+  x.beginPath(); x.moveTo(ax2, ay2 - 74); x.lineTo(ax2, ay2); x.moveTo(ax2 - 26, ay2 - 28); x.lineTo(ax2, ay2); x.lineTo(ax2 + 26, ay2 - 28); x.stroke();
+  x.restore();
+  x.restore();
+}
+
+// the finished fighter leaves as one file
+function sceneExport(k) {
+  const m = moveAt([[0.2, P.blade], [0.55, P.raise, 'o'], ...down(0.8), [1.2, P.cut], [1.7, P.back], ...across(1.95), [2.4, P.sweep], [2.9, P.power]], k);
+  const J = joints(breathe(m, k));
+  streetShot({ t: 120 + k, joints: J, sword: 1, yaw: -0.5 + ease(k / 3.5) * 0.75, pitch: 0.05, dist: 4.9, focus: portrait ? [0.1, 1.05, 0] : [-0.55, 1.02, 0], ...streetWords('export', k) });
+  const S = (q) => { const mv = moveAt([...down(0.8), [1.2, P.cut], [1.7, P.back], ...across(1.95), [2.4, P.sweep]], q), j = joints(mv); return [V.add(j[HAND], j[18], 0.3), V.add(j[HAND], j[18], TIP)]; };
+  if (k > 0.68) trail(S, k, 0.13, '90,190,255', 1.25);
+  ['.FBX', '.GLB'].forEach((s, i) => {
+    const e = back(span(k, 0.95 + i * 0.22, 1.5 + i * 0.22));
+    if (e <= 0) return;
+    const w = portrait ? 380 : 330, h = portrait ? 210 : 190, px = portrait ? W / 2 + (i ? 1 : -1) * w * 0.56 : W * (0.155 + i * 0.19), py = (portrait ? H * 0.82 : H * 0.72) + Math.sin(k * 2 + i) * 7;
+    x.save();
+    x.translate(px, py); x.scale(lerp(0.5, 1, e), lerp(0.5, 1, e)); x.globalAlpha = clamp(e);
+    glass(-w / 2, -h / 2, w, h, 34);
+    text(s, 0, -12, portrait ? 92 : 80, '#fff', 650);
+    const done = ease(span(k, 1.5 + i * 0.2, 2.4 + i * 0.2));
+    rr(-w * 0.36, h * 0.27, w * 0.72, 8, 4); x.fillStyle = 'rgba(255,255,255,.16)'; x.fill();
+    rr(-w * 0.36, h * 0.27, Math.max(8, w * 0.72 * done), 8, 4); x.fillStyle = '#6fe6ff'; x.shadowColor = '#36d2ff'; x.shadowBlur = 20; x.fill();
+    x.restore();
+  });
+}
+
+// half-second flashes of the fighter for the finale, one move per word
+function finaleHit(i, k) {
+  const mv = [(q) => moveAt([[0, P.wind], [0.1, P.cross, 'i'], [0.5, P.cross]], q), (q) => moveAt([[0, P.chamber], [0.1, P.kick, 'i'], [0.5, P.kick]], q), (q) => moveAt([...down(0.13), [0.5, P.cut]], q), (q) => moveAt([...across(0.14), [0.5, P.sweep]], q)][i];
+  const J = joints(mv(k)), blade = i > 1 ? 1 : 0, since = k - 0.1, at = [J[HAND], J[17], V.add(J[HAND], J[18], 0.8), V.add(J[HAND], J[18], 0.8)][i], cool = blade ? [0.4, 0.72, 1] : [1, 0.6, 0.3];
+  streetShot({ t: 140 + i * 3 + k, joints: J, sword: blade, yaw: [0.5, -0.3, 0.25, -0.35][i], pitch: 0, dist: 3.9, focus: V.add([0.15, 1.05, 0], quake(since, 0.1)), lights: since >= 0 ? [[...V.add(at, [0.1, 0, 0.1]), 10 * Math.pow(Math.max(0, 1 - since / 0.4), 2), ...cool]] : [] });
+  trail((q) => { const j = joints(mv(q)); return blade ? [V.add(j[HAND], j[18], 0.3), V.add(j[HAND], j[18], TIP)] : i ? [j[13], j[17]] : [j[7], j[HAND]]; }, k, 0.1, blade ? '90,190,255' : '255,140,70', 1.1);
+  impactFlash(at, since, blade ? '120,190,255' : '255,190,120');
+  sparks(at, since, 50 + i, 1, 60);
 }
 
 function sceneGears(k) {
-  shot({ scene: 1, t: k, yaw: -0.95 + ease(k / 3) * 1.7, pitch: 0.34 - ease(k / 3) * 0.2, dist: lerp(7, 5, out(k / 2.4)) });
-  word(k, 0.15, 3.1, 'SparxLogics.');
+  shot({ scene: 1, t: k, yaw: -0.95 + ease(k / 3) * 1.7, pitch: 0.34 - ease(k / 3) * 0.2, dist: lerp(7.6, 5.9, out(k / 2.4)), lift: 0.085 });
+  caption('gears', k);
 }
 
 function sceneSlice(k) {
   const c = T.cutAt;
-  shot({ scene: 2, p: back(span(k, c, c + 1.3)) * 0.34, t: k, yaw: 0.2 + k * 0.28, pitch: 0.28, dist: lerp(6.6, 5.4, out(k / 1.6)) });
+  shot({ scene: 2, p: back(span(k, c, c + 1.3)) * 0.34, t: k, yaw: 0.2 + k * 0.28, pitch: 0.28, dist: lerp(7.0, 6.0, out(k / 1.6)), lift: 0.085 });
   const cut = ease(span(k, c - 0.28, c + 0.08));
   if (cut > 0 && k < c + 0.55) {
     const R = Math.min(W, H) * 0.46, cy = H * 0.5;
@@ -1200,7 +2233,7 @@ function sceneSlice(k) {
   }
   const flash = span(k, c, c + 0.05) * (1 - out(span(k, c + 0.05, c + 0.4)));
   if (flash > 0) { x.fillStyle = `rgba(255,255,255,${flash * 0.3})`; x.fillRect(0, 0, W, H); }
-  word(k, 0.1, 2.7, 'Precision slice.');
+  caption('slice', k);
 }
 
 // a battery, a switch, a resistor and an LED on a loop of wire, with current running round it
@@ -1307,7 +2340,7 @@ function sceneCircuits(k) {
     x.restore();
   }
   [['BATTERY', L + 100 * unit, cy + 70 * unit], ['RESISTOR', cx, Tp - 52 * unit], ['SWITCH', cx, B + 80 * unit], ['LED', R - 80 * unit, cy + 70 * unit]].forEach(([s, px, py]) => text(s, px, py, 26 * unit, 'rgba(180,230,210,.7)', 700));
-  word(k, 0.1, 2.9, 'Live circuits.');
+  caption('circuits', k);
 }
 
 // the volt yellow-green glass prism with the voice-activated overlay, over five people on a call
@@ -1316,7 +2349,7 @@ function sceneVoice(k) {
   bg.addColorStop(0, '#10140a'); bg.addColorStop(1, '#030403');
   x.fillStyle = bg;
   x.fillRect(0, 0, W, H);
-  const cx = W / 2, cy = H * (portrait ? 0.44 : 0.47), R = Math.min(W, H) * (portrait ? 0.37 : 0.4);
+  const cx = W / 2, cy = H * (portrait ? 0.44 : 0.52), R = Math.min(W, H) * (portrait ? 0.37 : 0.34);
   const colors = ['120,210,255', '255,120,190', '130,240,170', '255,185,100', '185,160,255'];
   const speaking = Math.floor(k * 2.4) % 5;
   colors.forEach((c, i) => {
@@ -1387,7 +2420,7 @@ function sceneVoice(k) {
       x.fill();
     }
   }
-  word(k, 0.1, 2.9, 'Talk it through.');
+  caption('voice', k);
 }
 
 // garage-rock kinetic type: hard cuts on every beat, heavy tight lettering, glitch and shake
@@ -1400,9 +2433,12 @@ function sceneFinale(k) {
   const sch = stacked ? SCHEMES[n % 4] : SCHEMES[wi];
   x.fillStyle = sch[0];
   x.fillRect(0, 0, W, H);
+  // on every second beat the street comes back, mid-hit, behind the word
+  const cutTo = !stacked && pair === 1;
+  if (cutTo) finaleHit(wi, local);
   // hazard stripes along the top and bottom, sliding
   x.save();
-  x.fillStyle = sch[1];
+  x.fillStyle = cutTo ? '#f5f5f7' : sch[1];
   x.globalAlpha = 0.9;
   const sh = H * 0.035, off = (k * 260) % 120;
   for (let sx = -240; sx < W + 240; sx += 120) {
@@ -1450,7 +2486,7 @@ function sceneFinale(k) {
       heavy(WORDS[wi], 26 * shake, 0, size, '#00e5ff');
       x.restore();
     }
-    heavy(WORDS[wi], 0, 0, size, sch[1]);
+    heavy(WORDS[wi], 0, 0, size, cutTo ? '#f5f5f7' : sch[1]);
   }
   x.restore();
   // glitch: a few strips of the picture knocked sideways on each hit
@@ -1490,10 +2526,11 @@ function sceneLogo(k) {
 
 const SCENES = [
   [T.open, sceneBoot], [T.search, sceneSearch], [T.f3, sceneF3], [T.materials, sceneMaterials], [T.rays, sceneRays],
-  [T.humans, sceneHumans], [T.gears, sceneGears], [T.slice, sceneSlice], [T.circuits, sceneCircuits], [T.voice, sceneVoice],
+  [T.humans, sceneHumans], [T.pose, scenePose], [T.timing, sceneTiming], [T.gear, sceneGear], [T.combo, sceneCombo], [T.tour, sceneTour], [T.export, sceneExport],
+  [T.gears, sceneGears], [T.slice, sceneSlice], [T.circuits, sceneCircuits], [T.voice, sceneVoice],
   [T.finale, sceneFinale], [T.logo, sceneLogo],
 ];
-const DIPS = [T.search, T.f3, T.materials, T.rays, T.humans, T.logo];   // cuts that dip to black
+const DIPS = [T.search, T.f3, T.materials, T.rays, T.humans, T.timing, T.tour, T.export, T.logo];   // cuts that dip to black
 const snapCv = document.createElement('canvas');
 const sx2 = snapCv.getContext('2d');
 // a whip-pan: the picture smears sideways into each cut and out the other side
@@ -1593,8 +2630,8 @@ function setPlaying(on) {
 function frame(now) {
   if (playing) {
     const took = now - last;
-    if (took > 34) { fast = 0; if (++slow > 8) { slow = 0; quality = Math.max(0.3, quality - 0.09); } }
-    else if (took < 20) { slow = 0; if (++fast > 90) { fast = 0; quality = Math.min(0.9, quality + 0.05); } }
+    if (took > 44) { fast = 0; if (++slow > 8) { slow = 0; quality = Math.max(0.5, quality - 0.08); } }
+    else if (took < 27) { slow = 0; if (++fast > 45) { fast = 0; quality = Math.min(1, quality + 0.05); } }
     // The film waits (up to 7 s) at the end of the boot for the cloudscape to be ready.
     const hold = !!gl3 && t >= (liveActive() ? T.dive - 0.05 : 0) && t < T.dive + 0.05 && gl3.loading(6) && now - playStart < 7000;
     if (!hold) t += Math.min(0.1, took / 1000);
@@ -1614,7 +2651,7 @@ function frame(now) {
   // versions take over for good so the page never locks up.
   if (gl3 && !gl3.off && drew3D && !gl3.busy() && document.visibilityState === 'visible') {
     const gap = now - prevNow;
-    if (gap > 400) { quality = 0.3; if (++stalls >= 4) { gl3.off = true; drawn = null; ui.msg.textContent = 'This graphics card is struggling with the 3D shots, so simple versions are showing.'; } }
+    if (gap > 400) { quality = 0.5; if (++stalls >= 4) { gl3.off = true; drawn = null; ui.msg.textContent = 'This graphics card is struggling with the 3D shots, so simple versions are showing.'; } }
     else if (gap < 120) stalls = 0;
   }
   prevNow = now;
