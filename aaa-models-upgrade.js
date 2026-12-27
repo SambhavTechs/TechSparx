@@ -6,15 +6,12 @@
 //                        darkening in folds, soft cushion puffing, and a gentle wind sway on trees and plants.
 //   Library thumbnails   one shared studio sky (PMREM, built once, on the first card), ACES tone mapping and
 //                        key + rim lights, so the cards look like studio renders. Cards render lazily as before.
-//   Hero models          flagship items (cars, chairs, lamps, radios, bottles) swap in a real high-poly CC0 model
-//                        when online, and fall back to the built-in model when offline or slow.
 // Buildings (userData.isArchUpgraded, see architecture-ultra.js) are never touched here.
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const LOG = '[TechSparx Model-Studio]';
-const HERO_STORE = 'techsparx.hero';
 const BUILDING = /house|building|tower|cabin|castle|shop|structure|cottage|church|barracks|tavern|market|home|hut|barn|garage|mill|store/i;
 const CATS = [
   [1, 'vehicle', /\b(cars?|trucks?|bus|van|taxi|jeep|bikes?|scooter|planes?|jets?|aircraft|helicopter|heli|rockets?|shuttle|ships?|boats?|rover|robots?|tank|drone|ufo|train|tractor|lander|satellite|spacecraft|vehicle|ambulance|racer|sedan|hatchback|supercar|coupe|suv|pickup|van|bus|motorcycle|bicycle|rotor|drone)\b|truck|robot/i],
@@ -237,34 +234,12 @@ function prepareThumb(object, url, isBuilding = false) {
   });
 }
 
-/* ----------------------------------------------------------------- hero models */
-
-// Real sculpted CC0 models (verified CC0 1.0), pinned to one release so they never change under us.
-const HERO_BASE = 'https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Assets@6927e3f720516e33929f0361d564a2c075f4b3d2/Models/';
-// Cars are not in this list: one stand-in made every sedan, taxi and police car come out as the same car.
-const HERO = [
-  [/chair|armchair/i, 'SheenChair'], [/lamp|lantern/i, 'Lantern'],
-  [/radio|boombox|stereo|speaker/i, 'BoomBox'], [/bottle|flask/i, 'WaterBottle'],
-];
-const heroOn = () => { try { return localStorage.getItem(HERO_STORE) !== 'off'; } catch { return true; } };
-// The address of a high-poly model for this library name, or null (offline, switched off, or no match).
-function heroUrl(name) {
-  if (!heroOn() || !navigator.onLine || BUILDING.test(name)) return null;
-  const hit = HERO.find(([re]) => re.test(name));
-  return hit ? `${HERO_BASE}${hit[1]}/glTF-Binary/${hit[1]}.glb` : null;
-}
-
 function init(app) {
+  app.commands ??= [];      // the command list other files add to
   app.frameHooks.push((dt) => {
     clock.uAqTime.value += dt;
     for (const o of app.world.children) if (o.userData.aaa) upgrade(o);
   });
-  app.commands ??= [];
-  app.commands.push({ name: 'High-poly CC0 models on/off', run: () => {
-    const next = heroOn() ? 'off' : 'on';
-    try { localStorage.setItem(HERO_STORE, next); } catch { /* private mode */ }
-    app.toast?.(`High-poly CC0 models ${next}`);
-  } });
 }
 
-window.TechSparxModels = { init, project, upgrade, studioThumbs, prepareThumb, heroUrl, heroCredit: 'CC0 public-domain model' };
+window.TechSparxModels = { init, project, upgrade, studioThumbs, prepareThumb };

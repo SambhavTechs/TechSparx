@@ -1039,10 +1039,8 @@ async function addModelFromUrl(url, name, credit = '') {
     const city = window.TechSparxArchitecture?.libraryBuilding(url);        // city buildings A to H are rebuilt in code (architecture-ultra.js)
     if (city) { spawn(city.geometry, name, { credit, archBuilding: city.spec }); return; }
     const gltf = await loadModel(url);
-    let hero = null, heroSource = !catalog.models.some((m) => m.url === url) ? null : window.TechSparxModels?.heroUrl(name);       // real CC0 high-poly model when online, for library cards only: opened files, searches and AI models stay what they are
-    if (heroSource) hero = await Promise.race([loadModel(heroSource), new Promise((r) => setTimeout(r, 6000))]).catch(() => null);
     const car = url.startsWith('proc:') && CARS[url.slice(5)] ? url.slice(5) : null;       // our own cars keep their design, so the Panel Workshop can swap parts
-    spawn(await bakeModelAway((hero ?? gltf).scene), name, { ...(car ? { car: { id: car } } : {}), credit: hero ? "CC0 model (Khronos glTF Sample Assets)" : credit, jiggle: guessJiggle(name), aaa: true });
+    spawn(await bakeModelAway(gltf.scene), name, { ...(car ? { car: { id: car } } : {}), credit, jiggle: guessJiggle(name), aaa: true });
   } catch (error) {
     console.error(error);
     toast(`Sorry, "${name}" could not be loaded.`);
