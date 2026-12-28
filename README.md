@@ -82,7 +82,9 @@ While drawing, **right-drag** turns the view.
 - **Part Workshop:** in **Parts**, add an editable part or machine, click a face and drag it. Opens STEP, STL, 3MF, OBJ and GLB files, and exports 3MF.
 - **AI Maker:** in **People**, **Make a person with AI** uses Meshy with your own account and credits. The key stays in your browser. You can also open any character saved as a `.glb` file, with no account.
 
-- **Scanned Face:** open **People** and choose **Scanned Face** for a close-up of a real scanned human head. Pick a mood, or move any of its 53 expressions yourself: skin folds appear where the face squeezes, and the eyes follow your pointer. Drag to look around it.
+- **Scanned Face:** open **People** and choose **Scanned Face** for a studio around a real scanned human head. Pick a mood, blend **Rage**, **Exhaustion**, **Focus**, **Smirk** and **Breathless**, or move any of its 53 expressions: skin folds appear where the face squeezes and the neck tightens. **Skin** adds sweat, blush, dirt and age lines. **Shape** changes the jaw, cheekbones, chin, brow, nose and lips by mixing 100 scanned people. **Light** has four set-ups, with 35, 50 and 85 mm lenses at the top.
+- **Faces on a timeline:** press **Add pose** at different moments, or **Record** while you move the sliders. **Copy my face** uses your webcam; the video stays on your computer. **Film take** saves a video, **Take photo** a cleaner still, and **Export .GLB** or **.FBX** a face with its expressions and your take.
+- **Open a character:** a .glb, .gltf or .fbx with a face gets the same skin, eyes and hair, found by the names of its parts. Pictures over 4096 pixels are fitted to size.
 
 ## Show and share
 

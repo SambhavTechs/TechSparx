@@ -3,7 +3,7 @@
 
 Every point of the face, mouth, eyes, tearline and lashes comes from the scan files. Nothing here
 sculpts or invents a face: the script blends scanned identities, splits the head into materials,
-turns the 53 scanned expressions into morph targets, measures how the skin stretches in them, and
+turns the 53 scanned expressions and nine face-shape sliders into morph targets, measures how the skin stretches in them, and
 packs it all small. The shirt is the scanned neck and shoulders, moved outwards by a few millimetres.
 The colour, pore and wrinkle pictures are painted here (the light scan release has none) unless
 --textures-dir points at scanned ones.
@@ -96,12 +96,38 @@ def asymmetry(points):
     return float(cKDTree(skin * [-1, 1, 1]).query(skin)[0].mean() * 10)
 
 
-def blend_identity(neutral, weights):
-    result = neutral.copy()
-    for i, w in enumerate(weights):
-        if w:
-            result += w * (read_points(SCANS / f"identity{i:03d}.obj") - neutral)
-    return result
+# What each face-shape slider measures between landmarks (weight, landmark, axis), and how far it goes, in centimetres.
+SHAPES = {
+    "jawWidth": ([(1, 12, 0), (-1, 4, 0)], 0.75),
+    "cheekbones": ([(1, 14, 0), (-1, 2, 0)], 0.65),
+    "chinLength": ([(1, 57, 1), (-1, 8, 1)], 0.40),
+    "chinForward": ([(1, 8, 2), (-0.5, 48, 2), (-0.5, 54, 2)], 0.40),
+    "browRidge": ([(0.5, 21, 2), (0.5, 22, 2), (0.5, 19, 2), (0.5, 24, 2), (-1, 27, 2), (-0.5, 36, 2), (-0.5, 45, 2)], 0.28),
+    "noseWidth": ([(1, 35, 0), (-1, 31, 0)], 0.35),
+    "noseLength": ([(1, 27, 1), (-1, 33, 1)], 0.35),
+    "noseForward": ([(1, 30, 2), (-0.5, 31, 2), (-0.5, 35, 2)], 0.28),
+    "lipFullness": ([(1, 51, 1), (-1, 57, 1)], 0.30),
+}
+
+
+def face_shapes(people, landmarks):
+    """One movement per slider: the smallest mix of the 100 scanned people that changes one measurement while the
+    eyes stay put, the middle stays in the middle and the other measurements hardly change."""
+    n = len(people)
+    rows = np.array([sum(w * people[:, landmarks[i], axis] for w, i, axis in parts) for parts, _ in SHAPES.values()])
+    still = people[:, np.r_[21451:24591:9, 24591:VERTS:5]].reshape(n, -1).T
+    middle = people[:, landmarks[[8, 27, 30, 33, 51, 57]], 0].T
+    quiet = np.eye(n) * 0.004 + still.T @ still / len(still) * 40 + middle.T @ middle * 2
+    out = []
+    for k, (name, (_, reach)) in enumerate(SHAPES.items()):
+        others = np.delete(rows, k, 0)
+        w = np.linalg.solve(quiet + others.T @ others * 0.6, rows[k])
+        w *= reach / (rows[k] @ w)
+        moved = np.einsum("i,ijk->jk", w, people)
+        eye = np.linalg.norm(moved[21451:24591], axis=1).max() * 10
+        print(f"  {name:12s} {reach * 10:.1f} mm, most of one person {np.abs(w).max():.2f}, furthest point {np.linalg.norm(moved[:SOCKET_END], axis=1).max() * 10:.1f} mm, eyes {eye:.2f} mm")
+        out.append(moved)
+    return np.stack(out)
 
 
 # ------------------------------------------------------------------ measuring
@@ -507,7 +533,8 @@ def build(args):
         weights = (np.random.default_rng(args.seed).normal(0, 0.62, 100) * np.interp(np.arange(100), [0, 30, 99], [1, 1, 0.7])).tolist()
     if len(weights) > 100:
         raise SystemExit("There are 100 identities, so at most 100 weights.")
-    base = blend_identity(neutral, weights)
+    people = np.stack([read_points(SCANS / f"identity{i:03d}.obj") - neutral for i in range(100)])
+    base = neutral + np.einsum("i,ijk->jk", np.array(weights + [0] * (100 - len(weights)), dtype=np.float64), people)
     print(f"Identity from {sum(1 for w in weights if w)} scans, left and right differ by {asymmetry(base):.2f} mm (average face {asymmetry(neutral):.2f} mm)")
 
     names = index["expressions"]
@@ -516,6 +543,10 @@ def build(args):
     deltas = np.stack([read_points(SCANS / f"{n}.obj") - neutral for n in names])
     deltas[np.linalg.norm(deltas, axis=-1) < 2e-4] = 0
     marks = base[index["idx_to_landmark_verts"]]
+    print("Face-shape sliders")
+    expressions = list(names)
+    names = expressions + [f"shape_{n}" for n in SHAPES]
+    deltas = np.concatenate([deltas, face_shapes(people, np.array(index["idx_to_landmark_verts"]))])
 
     tri = faces[:, :, 0]
     first = tri.min(1)
@@ -717,7 +748,7 @@ def build(args):
                     indices.append(glb.accessor(glb.view(place[level].astype(np.uint16), 2, "TRIANGLES"), "SCALAR", 5123, level.size))
             primitive = {"attributes": attrs, "indices": indices[0], "material": number_of(glb.materials, name)}
             extras = {"lods": indices[1:]}
-            active = [i for i in range(53) if np.abs(shape[i]).max() > 5e-4]
+            active = [i for i in range(len(names)) if np.abs(shape[i]).max() > 5e-4]
             if active:                                                        # only the expressions that move this part
                 m = len(pts)
                 q = np.zeros((len(active), m, 4), np.int16)
@@ -738,15 +769,15 @@ def build(args):
                 entry["weights"] = [0.0] * len(active)
             glb.meshes.append(entry)
             glb.nodes.append({"name": name, "mesh": number, "scale": [scale * CM] * 3})
-            print(f"  {name:10s}{len(pts):6d} points {[len(v) for v in levels]} triangles {len(active):3d} expressions")
+            print(f"  {name:10s}{len(pts):6d} points {[len(v) for v in levels]} triangles {len(active):3d} blend shapes")
         out = Path(args.out)
         glb.write(out, node, {
-            "expressions": names, "wrinkles": WRINKLES, "wrinkleTexture": T["wrinkles"], "poreTexture": T["pores"],
+            "expressions": expressions, "shapes": list(SHAPES), "landmarks": [[round(float(v) * CM, 5) for v in m] for m in marks], "wrinkles": WRINKLES, "wrinkleTexture": T["wrinkles"], "poreTexture": T["pores"],
             "eyeCentres": [[float(v) * CM for v in eyes[i][0][0]] for i in range(2)], "eyeRadius": eyes[0][0][1] * CM, "scannedTextures": sorted(found),
         })
         check = pygltflib.GLTF2().load(str(out))
         longest = max(len(m.primitives[0].targets or []) for m in check.meshes)
-        print(f"{out}: {out.stat().st_size / 1e6:.2f} MB, {len(check.meshes)} draw calls, {longest} expressions, triangles per level {counts}")
+        print(f"{out}: {out.stat().st_size / 1e6:.2f} MB, {len(check.meshes)} draw calls, {longest} blend shapes, triangles per level {counts}")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

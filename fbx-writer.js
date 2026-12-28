@@ -60,10 +60,11 @@ const P = (name, type, label, flags, ...values) => node('P', [S(name), S(type), 
 const num = (name, v) => P(name, 'Number', '', 'A', D(v)), int = (name, v) => P(name, 'int', 'Integer', '', I(v)), color = (name, c) => P(name, 'Color', '', 'A', D(c.r), D(c.g), D(c.b));
 const props = (...list) => node('Properties70', [], list), called = (name, kind) => `${name}\x00\x01${kind}`;
 
-export function writeFBX(root, clips) {
+// pictures: for each texture that should travel inside the file, its PNG as bytes. Expressions (morph targets) become blend shapes.
+export function writeFBX(root, clips, pictures = new Map()) {
   root.updateMatrixWorld(true);
   let next = 1000000; const id = () => (next += 10);
-  const objects = [], links = [], counts = {}, ids = new Map(), byName = new Map(), poses = [];
+  const objects = [], links = [], counts = {}, ids = new Map(), byName = new Map(), poses = [], sliders = new Map(), drawn = new Map();
   const add = (kind, n) => { counts[kind] = (counts[kind] ?? 0) + 1; objects.push(n); }, link = (a, b) => links.push(node('C', [S('OO'), L(a), L(b)])), into = (a, b, slot) => links.push(node('C', [S('OP'), L(a), L(b), S(slot)]));
   const euler = new THREE.Euler(), v = new THREE.Vector3(), m = new THREE.Matrix4(), c = new THREE.Color();
   // A file that turns X, then Y, then Z is what three.js calls ZYX.
@@ -101,6 +102,11 @@ export function writeFBX(root, clips) {
       most.r *= top[0]; most.g *= top[1]; most.b *= top[2];
       layers.push(layer('LayerElementColor', ['ByPolygonVertex', 'IndexToDirect'], [node('Colors', [['d', colors]]), node('ColorIndex', [['i', index]])]));
     }
+    const uv = g.attributes.uv, seen = [['DiffuseColor', o.material.map], ['NormalMap', o.material.normalMap]].filter(([, t]) => pictures.has(t));
+    if (uv && seen.length) {
+      const flat = new Float64Array(p.count * 2), up = seen[0][1].flipY === false; for (let i = 0; i < p.count; i++) { flat[i * 2] = uv.getX(i); flat[i * 2 + 1] = up ? 1 - uv.getY(i) : uv.getY(i); }
+      layers.push(layer('LayerElementUV', ['ByPolygonVertex', 'IndexToDirect'], [node('UV', [['d', flat]]), node('UVIndex', [['i', index]])]));
+    }
     layers.push(layer('LayerElementMaterial', ['AllSame', 'IndexToDirect'], [node('Materials', [['i', [0]]])]));
     add('Geometry', node('Geometry', [L(self), S(called(name, 'Geometry')), S('Mesh')], [node('Properties70', [], [], true), node('GeometryVersion', [I(124)]), node('Vertices', [['d', points]]), node('PolygonVertexIndex', [['i', faces]]), ...layers,
       node('Layer', [I(0)], [node('Version', [I(100)]), ...layers.map((l) => node('LayerElement', [], [node('Type', [S(l.name)]), node('TypedIndex', [I(0)])]))])]));
@@ -111,6 +117,8 @@ export function writeFBX(root, clips) {
     add('Material', node('Material', [L(mat), S(called(o.material.name || name, 'Material')), S('')], [node('Version', [I(102)]), node('ShadingModel', [S('phong')]), node('MultiLayer', [I(0)]),
       props(color('DiffuseColor', most), num('DiffuseFactor', 1), color('EmissiveColor', glow), num('EmissiveFactor', glow.r + glow.g + glow.b > 0 ? Math.min(1, strength) : 0), num('TransparencyFactor', 1 - (o.material.opacity ?? 1)), num('Shininess', 2 + 98 * (1 - (o.material.roughness ?? 0.6)) ** 2), num('ReflectionFactor', o.material.metalness ?? 0))]));
     link(mat, ids.get(o));
+    if (uv) for (const [slot, t] of seen) into(picture(t), mat, slot);
+    blendShapes(o, self);
     if (!o.isSkinnedMesh) return;
 
     /* which bone moves which point, and by how much */
@@ -125,6 +133,29 @@ export function writeFBX(root, clips) {
       link(part, skin); link(ids.get(bone), part);
     }
   }
+  function picture(t) {
+    if (drawn.has(t)) return drawn.get(t);
+    const video = id(), self = id(), name = `${(t.name || 'picture').replace(/[^\w-]+/g, '_')}_${drawn.size + 1}`, file = `${name}.png`; drawn.set(t, self);
+    add('Video', node('Video', [L(video), S(called(name, 'Video')), S('Clip')], [node('Type', [S('Clip')]), props(P('Path', 'KString', 'XRefUrl', '', S(file))), node('UseMipMap', [I(0)]), node('Filename', [S(file)]), node('RelativeFilename', [S(file)]), node('Content', [['R', pictures.get(t)]])]));
+    add('Texture', node('Texture', [L(self), S(called(name, 'Texture')), S('')], [node('Type', [S('TextureVideoClip')]), node('Version', [I(202)]), node('TextureName', [S(called(name, 'Texture'))]), node('Media', [S(called(name, 'Video'))]), node('FileName', [S(file)]), node('RelativeFilename', [S(file)])]));
+    link(video, self); return self;
+  }
+  // Each expression: only the points it moves, and how far.
+  function blendShapes(o, geometry) {
+    const targets = o.geometry.morphAttributes.position; if (!targets?.length) return;
+    const p = o.geometry.attributes.position, whole = !o.geometry.morphTargetsRelative, names = [], blend = id(), channels = [];
+    for (const [k, i] of Object.entries(o.morphTargetDictionary ?? {})) names[i] ??= k;
+    add('Deformer', node('Deformer', [L(blend), S(called(o.name || 'Part', 'Deformer')), S('BlendShape')], [node('Version', [I(100)])])); link(blend, geometry);
+    targets.forEach((t, i) => {
+      const moved = [], by = [];
+      for (let k = 0; k < t.count; k++) { const x = t.getX(k) - (whole ? p.getX(k) : 0), y = t.getY(k) - (whole ? p.getY(k) : 0), z = t.getZ(k) - (whole ? p.getZ(k) : 0); if (Math.abs(x) + Math.abs(y) + Math.abs(z) > 1e-7) { moved.push(k); by.push(x * CM, y * CM, z * CM); } }
+      const channel = id(), shape = id(), name = names[i] ?? `shape${i}`; channels[i] = channel;
+      add('Deformer', node('Deformer', [L(channel), S(called(name, 'SubDeformer')), S('BlendShapeChannel')], [node('Version', [I(100)]), node('DeformPercent', [D((o.morphTargetInfluences?.[i] ?? 0) * 100)]), node('FullWeights', [['d', [100]]])]));
+      add('Geometry', node('Geometry', [L(shape), S(called(name, 'Geometry')), S('Shape')], [node('Version', [I(100)]), node('Indexes', [['i', moved]]), node('Vertices', [['d', by]]), node('Normals', [['d', new Float64Array(by.length)]])]));
+      link(channel, blend); link(shape, channel);
+    });
+    sliders.set(o, channels);
+  }
   if (poses.length) add('Pose', node('Pose', [L(id()), S(called(root.name, 'Pose')), S('BindPose')], [node('Type', [S('BindPose')]), node('Version', [I(100)]), node('NbPoseNodes', [I(poses.length)]), ...poses]));
 
   /* the moves */
@@ -136,6 +167,7 @@ export function writeFBX(root, clips) {
     link(layer, stack);
     for (const track of clip.tracks) {
       const dot = track.name.lastIndexOf('.'), target = byName.get(track.name.slice(0, dot)), turn = track.name.endsWith('.quaternion');
+      if (target && sliders.has(target) && track.name.endsWith('.morphTargetInfluences')) { faces(track, sliders.get(target), layer); continue; }
       if (!target || (!turn && !track.name.endsWith('.position'))) continue;
       const count = track.times.length, axes = [new Float32Array(count), new Float32Array(count), new Float32Array(count)];
       let was = null;
@@ -160,6 +192,17 @@ export function writeFBX(root, clips) {
         into(curve, channel, slot);
       });
     }
+  }
+
+  function faces(track, channels, layer) {                          // how far on each expression is, in percent
+    const times = Array.from(track.times, ticks), n = channels.length;
+    channels.forEach((channel, i) => {
+      const v = new Float32Array(times.length); let most = 0; for (let k = 0; k < times.length; k++) { v[k] = track.values[k * n + i] * 100; most = Math.max(most, Math.abs(v[k])); }
+      if (most < 0.01) return; const self = id(), curve = id();
+      add('AnimationCurveNode', node('AnimationCurveNode', [L(self), S(called('DeformPercent', 'AnimCurveNode')), S('')], [props(P('d|DeformPercent', 'Number', '', 'A', D(v[0])))])); link(self, layer); into(self, channel, 'DeformPercent');
+      add('AnimationCurve', node('AnimationCurve', [L(curve), S(called('', 'AnimCurve')), S('')], [node('Default', [D(v[0])]), node('KeyVer', [I(4008)]), node('KeyTime', [['l', times]]), node('KeyValueFloat', [['f', v]]), node('KeyAttrFlags', [['i', [LINEAR]]]), node('KeyAttrDataFloat', [['f', [0, 0, 0, 0]]]), node('KeyAttrRefCount', [['i', [times.length]]])]));
+      into(curve, self, 'd|DeformPercent');
+    });
   }
 
   const when = new Date(), longest = ticks(Math.max(0, ...clips.map((k) => k.duration)));
