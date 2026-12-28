@@ -81,6 +81,8 @@ While drawing, **right-drag** turns the view.
 - **Part Workshop:** in **Parts**, add an editable part or machine, click a face and drag it. Opens STEP, STL, 3MF, OBJ and GLB files, and exports 3MF.
 - **AI Maker:** in **People**, **Make a person with AI** uses Meshy with your own account and credits. The key stays in your browser. You can also open any character saved as a `.glb` file, with no account.
 
+- **Scanned Face:** open **People** and choose **Scanned Face** for a close-up of a real scanned human head. Pick a mood, or move any of its 53 expressions yourself: skin folds appear where the face squeezes, and the eyes follow your pointer. Drag to look around it.
+
 ## Show and share
 
 | Button | What you get |
@@ -101,6 +103,22 @@ While drawing, **right-drag** turns the view.
 - **Friends** (next to your name) lets you add friends and chat with them.
 - **Promo video:** **Account Settings → Play Promo Video** plays a 35 s film of TechSparx. **Save to account** records it and keeps it under your account on this device (up to 5, in **My videos**, where you can play, send, download or delete them). **Send** records it and opens your device's share sheet (or downloads it if the browser cannot send files).
 
+## Rebuilding the scanned face
+
+`public/models/actor_head.glb` is made on your own computer from the scans. It needs Python 3 and Node.js.
+
+```
+pip install numpy scipy trimesh pygltflib pillow
+python scripts/build_actor_glb.py                                   # the face in the app
+python scripts/build_actor_glb.py --seed 7                          # another blend of the 100 scanned people
+python scripts/build_actor_glb.py --identity-weights "0.8,-0.4,0.3" # your own blend
+python scripts/build_actor_glb.py --textures-dir path/to/maps       # with your own scanned skin pictures
+```
+
+The scans (456 MB) are downloaded into `assets/scans/ICT-FaceKit` the first time and are not part of this repository.
+
 ## Credits
+
+Scanned face: [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit), © 2020 USC Institute for Creative Technologies, [MIT License](public/models/actor_head.LICENSE.txt).
 
 Library models by [Kay Lousberg](https://www.kaylousberg.com) (CC0). Built with Three.js, three-mesh-bvh, three-bvh-csg and MediaPipe.

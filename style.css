@@ -1280,3 +1280,27 @@ body.cad-editing .action-pill { display: none; }
 .mk-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; }
 .mk-foot .note { margin: 0; }
 #meshyBtn { margin-bottom: 9px; }
+
+/* ===================================================== Scanned Face (actor-studio.js) */
+.actor-studio { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; color: var(--text); background: var(--bg); overflow: hidden; }
+.actor-studio[open] { display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+.actor-view { position: relative; min-width: 0; min-height: 0; background: #14161a; overflow: hidden; }
+.actor-view canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.actor-view canvas:active { cursor: grabbing; }
+.actor-status { position: absolute; inset: 50% 24px auto; margin: 0; text-align: center; font-size: 15px; color: #e8ebef; }
+.actor-stats { position: absolute; left: 16px; bottom: 12px; margin: 0; font-size: 12px; color: #b9c0ca; font-variant-numeric: tabular-nums; pointer-events: none; }
+.actor-panel { display: flex; flex-direction: column; gap: 10px; padding: 16px; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); }
+.actor-panel > * { flex: none; }
+.actor-panel header { display: flex; align-items: center; justify-content: space-between; }
+.actor-moods { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.actor-tick { display: flex; align-items: center; gap: 8px; }
+.actor-slide { display: grid; gap: 2px; }
+.actor-slide i { font-style: normal; color: var(--muted); }
+.actor-panel:not(.both) .actor-slide.second, .actor-panel:not(.both) .actor-slide i { display: none; }
+.actor-panel details { border-top: 1px solid var(--line); padding-top: 10px; }
+.actor-panel summary { cursor: pointer; font-weight: 600; }
+.actor-panel details .actor-slide { margin-top: 8px; }
+@media (max-width: 720px) {
+  .actor-studio[open] { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) 42dvh; }
+  .actor-panel { border-left: 0; border-top: 1px solid var(--line); }
+}

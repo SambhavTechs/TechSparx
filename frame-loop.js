@@ -137,6 +137,7 @@ export function startLoop(app, { update, draw }) {
   app.frame = { watch, sharp, dt: 0 };
   warmLater(app);
   renderer.setAnimationLoop((now) => {
+    if (app.paused) { last = now; return; }               // a full-screen studio of its own is open (actor-studio.js)
     const took = now - last, dt = Math.min(Math.max(took, 0) / 1000, 1 / 30);
     last = now;
     app.frame.dt = dt;

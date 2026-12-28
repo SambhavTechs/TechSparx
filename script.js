@@ -1190,6 +1190,8 @@ function buildLibrary() {
     peopleGrid.append(libraryButton({ name: spec.name, image, tip: spec.tip },
       () => working('Adding', () => { const person = window.TechSparxHumans?.newcomer(kind) ?? defaultPerson(kind); spawn(makePerson(person), spec.name, { person }); })));
   }
+  peopleGrid.append(libraryButton({ name: 'Scanned Face', image: 'public/models/actor_head.png', tip: 'Look at a real scanned human face up close, and move its brows, eyes and mouth.' },
+    () => import('./actor-studio.js').then((m) => m.openActorStudio(app)).catch((e) => { console.warn('actor-studio.js did not load', e); toast('The face could not be opened. Check your connection and try again.'); })));
   $('#peopleSection').hidden = true;
   section('local', 'Class Models');
   section('library', 'Model Library');
