@@ -77,7 +77,7 @@ export function layerInto(out, part, keys, u) {
   if (!n) return false;
   let i = 0;
   while (i < n && keys[i][0] < u) i++;
-  const b = keys[Math.min(i, n - 1)], a = i > 0 ? keys[i - 1] : b, k = a === b ? 0 : smooth(clamp((u - a[0]) / Math.max(1e-4, b[0] - a[0]), 0, 1)), size = a[1].length;
+  const b = keys[Math.min(i, n - 1)], a = i > 0 ? keys[i - 1] : b, line = a === b ? 0 : clamp((u - a[0]) / Math.max(1e-4, b[0] - a[0]), 0, 1), k = b[2] ? line : smooth(line), size = a[1].length;      // recorded keys (a third entry) follow one another at an even pace
   if (turning(part)) for (let o = 0; o < size; o += 4) qA.fromArray(a[1], o).slerp(qB.fromArray(b[1], o), k).toArray(out, o);
   else for (let o = 0; o < size; o++) out[o] = mix(a[1][o], b[1][o], k);
   return true;
@@ -289,8 +289,42 @@ export function poser(edit, part, u, end, scope, width = 0.16) {
 // The moments that have a pose of yours, over all parts.
 export function editTimes(edit) {
   const out = [];
-  for (const keys of Object.values(edit?.layer ?? {})) for (const [t] of keys) if (!out.some((x) => Math.abs(x - t) < NEAR)) out.push(t);
+  for (const keys of Object.values(edit?.layer ?? {})) for (const [t, , live] of keys) if (!live && !out.some((x) => Math.abs(x - t) < NEAR)) out.push(t);
   return out.sort((a, b) => a - b);
 }
+
+/* ------------------------------------------------ pose by pose, and live */
+
+// Makes sure a part has a key of its own at each of these moments, looking just as it does now. After that, changing
+// one pose never changes another. A recorded part already has its own path and is left alone.
+export function pinPoses(edit, part, moments) {
+  const keys = (edit.layer ??= {})[part] ??= []; if (isRecorded(edit, part)) return;
+  const add = moments.filter((u) => !keyAt(keys, u)).map((u) => { const v = blank(part); layerInto(v, part, keys, u); return [u, v]; });
+  keys.push(...add); keys.sort((a, b) => a[0] - b[0]);
+}
+export const isRecorded = (edit, part) => !!edit?.layer?.[part]?.some((k) => k[2]);
+export const recordedParts = (edit) => Object.keys(edit?.layer ?? {}).filter((part) => isRecorded(edit, part));
+export function forgetRecording(edit, part) { const left = (edit?.layer?.[part] ?? []).filter((k) => !k[2]); if (left.length) edit.layer[part] = left; else if (edit?.layer) delete edit.layer[part]; }
+
+// Gives the stretch between two moments a new length. What lies inside is squeezed or spread, what comes later moves along.
+export function stretch(edit, from, to, length) {
+  const rate = to > from ? length / (to - from) : 1, by = length - (to - from), move = (t) => (t <= from + 1e-4 ? t : Math.round((t < to - 1e-4 ? from + (t - from) * rate : t + by) * 1e4) / 1e4);
+  for (const keys of Object.values(edit?.layer ?? {})) for (const k of keys) k[0] = move(k[0]);
+  if (edit?.feel?.hitSet && edit.feel.hit != null) edit.feel.hit = move(edit.feel.hit);
+}
+export const lastKey = (edit) => Math.max(0, ...Object.values(edit?.layer ?? {}).flat().map((k) => k[0]));
+
+// Leaves out every recorded key that a straight line between its neighbours already gives.
+export function thin(part, keys, slack = 0.02) {
+  if (keys.length < 3) return keys;
+  const [a, b] = [keys[0], keys.at(-1)], v = blank(part), pair = [a, [b[0], b[1], 1]]; let worst = slack, at = 0;
+  for (let i = 1; i < keys.length - 1; i++) {
+    layerInto(v, part, pair, keys[i][0]); let d = 0;
+    if (turning(part)) for (let o = 0; o < v.length; o += 4) { let dot = 0; for (let j = 0; j < 4; j++) dot += v[o + j] * keys[i][1][o + j]; d = Math.max(d, 2 * Math.acos(Math.min(1, Math.abs(dot)))); } else for (let o = 0; o < v.length; o++) d = Math.max(d, Math.abs(v[o] - keys[i][1][o]));
+    if (d > worst) { worst = d; at = i; }
+  }
+  return at ? [...thin(part, keys.slice(0, at + 1), slack), ...thin(part, keys.slice(at), slack).slice(1)] : [a, b];
+}
+
 export function dropKeys(edit, u) { for (const [part, keys] of Object.entries(edit?.layer ?? {})) { const left = keys.filter((k) => Math.abs(k[0] - u) >= NEAR); if (left.length) edit.layer[part] = left; else delete edit.layer[part]; } }
 export function shiftKeys(edit, from, to) { for (const keys of Object.values(edit?.layer ?? {})) { for (const k of keys) if (Math.abs(k[0] - from) < NEAR) k[0] = to; keys.sort((a, b) => a[0] - b[0]); } }

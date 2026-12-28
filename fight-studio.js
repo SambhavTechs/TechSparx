@@ -1,5 +1,7 @@
 // The Animate screen: grab a hand, foot, elbow, hip or blade in the ordinary 3D view and pull it where it should go.
 //
+//   Simple    the screen most people see. A move of your own is a row of pictures: pull a pose, press Add pose, repeat.
+//             Record live keeps the path of a hand or foot while you drag it. "All controls" opens everything below.
 //   Poses     every pull is kept by itself as a key on a layer over the move. The move underneath is never changed, so
 //             the layer can be turned down, switched off or cleared at any time.
 //   Timing    snap (drawn on twos or threes), a hold at the wind-up, a freeze at the hit, speed, trail and shake.
@@ -11,8 +13,8 @@
 // while a move plays or a limb is pulled. The maths is in fight-clips.js, trails and shake in fight-juice.js.
 
 import * as THREE from 'three';
-import { FPS, LIMBS, SOCKETS, newRig, moveList, clipOf, comboOf, keysOf, layerInto, blank, poser, tidy, editTimes, dropKeys, shiftKeys } from './fight-clips.js';
-import { makePerson } from './people.js';
+import { FPS, LIMBS, SOCKETS, newRig, moveList, clipOf, comboOf, keysOf, layerInto, blank, poser, tidy, editTimes, dropKeys, shiftKeys, pinPoses, isRecorded, recordedParts, forgetRecording, stretch, lastKey, thin } from './fight-clips.js';
+import { BODY, makePerson } from './people.js';
 import { initAnimateTour } from './animate-tour.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q4 = () => new THREE.Quaternion();
@@ -31,6 +33,8 @@ const LINES = [[2, 3], [3, 4], [5, 6], [6, 7], [8, 9], [9, 10], [11, 12], [12, 1
 const FEEL = { snap: 0, hold: 0, stop: 0, speed: 1 };
 const PRESETS = { Smooth: { ...FEEL }, Anime: { snap: 2, hold: 3 / FPS, stop: 2, speed: 1.15 }, 'Heavy hit': { snap: 2, hold: 7 / FPS, stop: 4, speed: 0.9 }, Quick: { snap: 3, hold: 0, stop: 1, speed: 1.6 } };
 const HELP = 'Grab a hand, foot, elbow or hip and pull it. Drag empty space to look around.';
+const PACE = [['Quick', 0.15], ['Normal', 0.35], ['Slow', 0.7]], GAP = 0.35, MOST = 12, LONGEST = 5;                       // time between pictures, how many, seconds of recording
+const PART = { armR: 'left arm', armL: 'right arm', legR: 'left leg', legL: 'right leg', spine: 'body', head: 'head', hips: 'hips', hand: 'right weapon', left: 'left weapon' };
 
 export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
   const { $, state, world, scene, camera, controls, renderer } = app, dom = renderer.domElement;
@@ -47,30 +51,33 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
       <button type="button" class="btn square" data-do="undo" aria-label="Undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2"/></svg></button>
       <button type="button" class="btn square" data-do="redo" aria-label="Redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7l5 5-5 5M20 12H10a5 5 0 0 0 0 10h2"/></svg></button>
       <i class="an-gap"></i>
-      <div class="an-seg" role="group" aria-label="Graphics">${chips('gfx', [['high', 'Ultra', 'All light, shadow and glow effects'], ['fast', 'Performance', 'Leaves out corner shadows and glow for a smoother picture. Just as sharp.']])}</div>
+      <div class="an-seg" role="group" aria-label="Controls">${chips('mode', [['easy', 'Simple', 'Make moves picture by picture'], ['full', 'All controls', 'The full timeline, blending and timing']])}</div>
+      <div class="an-seg an-more" role="group" aria-label="Graphics">${chips('gfx', [['high', 'Ultra', 'All light, shadow and glow effects'], ['fast', 'Performance', 'Leaves out corner shadows and glow for a smoother picture. Just as sharp.']])}</div>
       <button type="button" class="btn square" data-do="tour" aria-label="Tutorial" title="Make your first move, step by step"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9a3 3 0 1 1 4.2 2.8c-.8.4-1.2 1-1.2 2.2M12 17.5h.01"/><circle cx="12" cy="12" r="9.5"/></svg></button>
       <button type="button" class="btn" data-do="glb"><span>Export .GLB</span></button><button type="button" class="btn" data-do="fbx"><span>Export .FBX</span></button>
-      <button type="button" class="btn primary" data-do="close"><span>Done</span></button></header>
-    <aside class="an-moves" aria-label="Moves"><div id="anMoves"></div>
-      <div class="an-row"><button type="button" class="btn" data-do="new"><span>New move</span></button><button type="button" class="btn" data-do="copy" title="Makes your own version of this move"><span>Copy</span></button><button type="button" class="btn danger" data-do="remove" hidden><span>Delete</span></button></div>
+      <button type="button" class="btn" data-do="close"><span>Done</span></button></header>
+    <aside class="an-moves" aria-label="Moves"><button type="button" class="btn primary wide" data-do="new" id="anNew"><span>New move</span></button><div id="anMoves"></div>
+      <div class="an-row"><button type="button" class="btn" data-do="copy" title="Makes your own version of this move"><span>Copy</span></button><button type="button" class="btn danger" data-do="remove" hidden><span>Delete</span></button></div>
       <div class="an-row" id="anKeys"><span>Play it with key</span>${chips('slot', [[1, '1'], [2, '2'], [3, '3']])}</div></aside>
     <aside class="an-side"><div class="an-seg an-tabs" role="tablist">${[['timing', 'Timing'], ['gear', 'Gear'], ['combo', 'Combo']].map(([k, l]) => `<button type="button" class="chip" role="tab" data-tab="${k}">${l}</button>`).join('')}</div>
       <div data-page="timing"><p class="note" id="anLoopNote">Changes to Walk, Run and Idle go into your exported files. In the app, people keep their own way of walking.</p>
-        <div id="anOwn"><label class="an-field">Name <input type="text" id="anRename" maxlength="30" autocomplete="off"></label>${slide('len', 'Length', 0.3, 3, 0.05)}</div>
+        <div id="anOwn"><label class="an-field">Name <input type="text" id="anRename" maxlength="30" autocomplete="off"></label><div class="an-more">${slide('len', 'Length', 0.3, 3, 0.05)}</div></div>
         <div class="an-row">${chips('preset', Object.keys(PRESETS).map((k) => [k, k]))}</div>
-        <h4>Anime snap</h4><div class="an-seg" role="group" aria-label="Anime snap">${chips('snap', [[0, 'Smooth', 'A new drawing every frame'], [2, 'On twos', 'Holds each drawing for two frames'], [3, 'On threes', 'Holds each drawing for three frames']])}</div>
-        ${slide('hold', 'Wind-up hold', 0, 12, 1)}${slide('stop', 'Hit-stop', 0, 4, 1)}${slide('speed', 'Speed', 0.5, 2, 0.05)}
-        <div class="an-row"><button type="button" class="btn" data-do="hit" title="The freeze, the trail and the shake happen at the hit"><span>Put the hit here</span></button><button type="button" class="btn" data-do="plain"><span>Reset timing</span></button></div>
+        <div class="an-more"><h4>Anime snap</h4><div class="an-seg" role="group" aria-label="Anime snap">${chips('snap', [[0, 'Smooth', 'A new drawing every frame'], [2, 'On twos', 'Holds each drawing for two frames'], [3, 'On threes', 'Holds each drawing for three frames']])}</div>
+        ${slide('hold', 'Wind-up hold', 0, 12, 1)}${slide('stop', 'Hit-stop', 0, 4, 1)}</div>${slide('speed', 'Speed', 0.5, 2, 0.05)}
+        <div class="an-row an-more"><button type="button" class="btn" data-do="hit" title="The freeze, the trail and the shake happen at the hit"><span>Put the hit here</span></button><button type="button" class="btn" data-do="plain"><span>Reset timing</span></button></div>
         <h4>Hit effects</h4><div class="an-row"><label class="check"><input type="checkbox" id="anTrail"> Slash trail</label><input type="color" id="anColor" aria-label="Trail color"><label class="check"><input type="checkbox" id="anShake"> Camera shake</label></div></div>
       <div data-page="gear"><p class="note">Pick a place on the body, then what goes there.</p><div id="anSockets"></div><div class="an-row">${Object.entries(GEAR).map(([k, [name]]) => `<button type="button" class="chip" data-gear="${k}">${name}</button>`).join('')}</div></div>
       <div data-page="combo"><div id="anSteps"></div><div class="an-row"><select id="anPick" aria-label="Move to add"></select><button type="button" class="btn" data-do="add"><span>Add</span></button></div><p class="note">While you play as someone, key 4 runs their combo.</p></div></aside>
     <footer class="an-strip"><div class="an-row an-bar">
         <button type="button" class="btn square" data-do="play" aria-label="Play or pause" title="Play or pause (Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="an-play" d="M8 5l11 7-11 7z"/><path class="an-pause" d="M8 5v14M16 5v14"/></svg></button>
+        <button type="button" class="btn an-rec" data-do="record" aria-pressed="false" title="Drag a hand or foot and its path is recorded"><i aria-hidden="true"></i><span>Record live</span></button>
         <span id="anTime"></span><span id="anHint" role="status"></span>
-        <div class="an-seg" role="group" aria-label="What pulling a hand or foot does">${chips('reach', [[1, 'Reach', 'The whole arm or leg follows your hand'], [0, 'Bend', 'Only the lower arm or leg turns']])}</div>
-        <div class="an-seg" role="group" aria-label="How much of the move a pose changes">${chips('scope', [['here', 'This moment', 'Changes the pose here and blends back into the move'], ['all', 'Whole move', 'Shifts the pose the same way all through the move']])}</div>
-        <label class="check" title="Switch your poses off to see the move underneath"><input type="checkbox" id="anOn"> My poses</label><input type="range" id="anWeight" min="0" max="1" step="0.05" aria-label="Strength of my poses">
-        <button type="button" class="btn" data-do="drop" title="Delete"><span>Remove pose here</span></button><button type="button" class="btn" data-do="clear"><span>Clear poses</span></button></div>
+        <div class="an-seg an-more" role="group" aria-label="What pulling a hand or foot does">${chips('reach', [[1, 'Reach', 'The whole arm or leg follows your hand'], [0, 'Bend', 'Only the lower arm or leg turns']])}</div>
+        <div class="an-seg an-more" role="group" aria-label="How much of the move a pose changes">${chips('scope', [['here', 'This moment', 'Changes the pose here and blends back into the move'], ['all', 'Whole move', 'Shifts the pose the same way all through the move']])}</div>
+        <label class="check an-more" title="Switch your poses off to see the move underneath"><input type="checkbox" id="anOn"> My poses</label><input type="range" class="an-more" id="anWeight" min="0" max="1" step="0.05" aria-label="Strength of my poses">
+        <button type="button" class="btn" data-do="drop" title="Delete"><span>Remove pose</span></button><button type="button" class="btn an-more" data-do="clear"><span>Clear poses</span></button></div>
+      <div class="an-cards" id="anCards" role="group" aria-label="Your poses, in order" hidden></div>
       <div class="an-film" id="anFilm"><canvas></canvas><canvas></canvas></div></footer>`;
   $('#stage').append(ui);
   const q = (s) => ui.querySelector(s), all = (s) => ui.querySelectorAll(s), film = q('#anFilm'), [strip, needle] = film.querySelectorAll('canvas'), ink = strip.getContext('2d'), pen = needle.getContext('2d');
@@ -83,6 +90,11 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
   const anim = () => (who.userData.person.anim ??= {}), record = () => who.userData.person.anim?.clips?.[move] ?? null, own = () => move.startsWith('new:');
   const edit = () => { const e = (anim().clips ??= {})[move] ??= {}; if (a && !chain) a.clip.edit = e; return e; };
   const feelOf = () => ({ ...FEEL, ...(record()?.feel ?? {}) });
+  // Simple mode: a move made from nothing is shown as pictures, one for each pose.
+  let easy = true; try { easy = localStorage.getItem('techsparxAnimateMode') !== 'full'; } catch { /* private window */ }
+  const scratch = () => own() && !record()?.base, book = () => easy && !chain && scratch();
+  const cards = () => { const list = editTimes(record()); return list.length ? list : [0]; };
+  const cardNow = () => { const u = a.clip.at(a.t); let k = 0; cards().forEach((c, i, l) => { if (Math.abs(c - u) < Math.abs(l[k] - u)) k = i; }); return k; };
   const drawn = (e) => Object.keys(e?.layer ?? {}).length > 0, touched = (e) => drawn(e) || Object.entries(e?.feel ?? {}).some(([k, v]) => v != null && v !== FEEL[k]);
 
   // Every change goes through here: the build as it was is kept before the first of them and given to Undo at the end.
@@ -90,16 +102,26 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
   const commit = () => { if (!before) return; app.pushUndo(before); before = null; };
   const once = (work) => { begin(); work(); commit(); show(); };
 
+  // Snap holds each drawing for a few frames. While a picture stands still it is shown exactly, so a pull never lags behind.
+  const steady = () => { if (!chain) a.clip.snap = a.paused && book() ? 0 : feelOf().snap; };
   function load(t = 0, paused = true) {                            // the chosen move, or the combo, on the live figure
     const combo = tab === 'combo' ? comboOf(who.userData.person) : null; chain = !!combo;
     let clip = combo ?? clipOf(who.userData.person, move);
     if (!clip) { move = 'slash'; clip = clipOf(who.userData.person, move); }
-    a = act(who, clip, { loop: true, paused, from: clamp(t, 0, clip.duration) }); stale = true;
+    a = act(who, clip, { loop: true, paused, from: clamp(t, 0, clip.duration) }); steady(); stale = true;
   }
-  const retime = () => { if (!chain) { const u = a.clip.at(a.t); a.clip.retime(); app.actions.seek(a, a.paused ? a.clip.when(u) : Math.min(a.t, a.clip.duration)); } stale = true; };
-  const pause = (on) => { if (a.paused === on) return; a.paused = on; app.actions.seek(a, a.t >= a.clip.duration ? 0 : a.t); ui.classList.toggle('playing', !on); };
+  const retime = () => { if (!chain) { const u = a.clip.at(a.t); a.clip.retime(); steady(); app.actions.seek(a, a.paused ? a.clip.when(u) : Math.min(a.t, a.clip.duration)); } stale = true; };
+  const pause = (on) => { if (a.paused === on) return; a.paused = on; steady(); app.actions.seek(a, a.t >= a.clip.duration ? 0 : a.t); ui.classList.toggle('playing', !on); };
   const goTo = (t) => { pause(true); app.actions.seek(a, clamp(t, 0, a.clip.duration)); };
   function choose(next, t = 0, paused = true) { move = next; if (tab === 'combo') tab = 'timing'; load(t, paused); show(); ui.classList.toggle('playing', !paused); }
+
+  // After the pictures change: the move ends just after the last one, and its hit is the picture the body travels furthest to.
+  function settle(u) {
+    const e = edit(); e.len = Math.max(0.5, Math.round((lastKey(e) + 0.3) * 1e3) / 1e3); load(0);
+    if (!e.feel?.hitSet) { const list = cards(); let most = 0, hit = e.len / 2; for (let i = 1; i < list.length; i++) { a.clip.sampleAt(list[i - 1], one); a.clip.sampleAt(list[i], two); const d = far(one, two); if (d > most) { most = d; hit = list[i]; } } (e.feel ??= {}).hit = hit; a.clip.retime(); steady(); }
+    app.actions.seek(a, a.clip.when(u));
+  }
+  const change = (work) => { begin(); const u = work(); settle(u); commit(); show(); };       // work gives back the moment to show next
 
   /* ------------------------------------------------------------ the dots */
 
@@ -195,26 +217,72 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
       const p = a.clip.parts[i]; choose(p.id, Math.min(p.used, (a.t - p.start) * p.speed));
     }
     pause(true); begin();
-    const x = edit(), u = a.clip.at(a.t), part = h.part, live = app.livingBody.parts(who), scratch = own() && !x.base;
+    const pages = book(), blankMove = scratch(), u = pages ? cards()[cardNow()] : a.clip.at(a.t), part = h.part;
+    let x = edit();
+    if (armed) { if (blankMove) { x.len = Math.max(x.len ?? 1, u + LONGEST); load(0); app.actions.seek(a, a.clip.when(u)); x = edit(); } rec = { from: u, u, last: u, end: Math.min(a.clip.end, u + LONGEST), parts: {} }; }
+    const live = app.livingBody.parts(who);
     x.on = true; x.weight = 1;
     a.clip.sampleAt(u, base, false); a.clip.sampleAt(u, shown, true); mark();
-    const key = (p) => { put[p] = poser(x, p, u, a.clip.end, scope, scratch ? 99 : undefined); }; put = {};      // a move from nothing glides from pose to pose
+    const list = pages ? cards() : null; put = {};
+    const key = (p) => {
+      if (rec) { put[p] = track(x, p); return; }
+      if (isRecorded(x, p)) x.layer[p] = x.layer[p].filter((k) => !k[2] || Math.abs(k[0] - u) >= 0.16);                     // a pose inside a recording replaces a short piece of it
+      else if (list) pinPoses(x, p, list);
+      const live_ = isRecorded(x, p), had = new Set(x.layer?.[p]);
+      put[p] = poser(x, p, u, a.clip.end, scope, blankMove && !live_ ? 99 : undefined);                                      // a move from nothing glides from pose to pose
+      if (live_) for (const k of x.layer[p]) if (!had.has(k) && Math.abs(k[0] - u) > 1e-3) k[2] = 1;                         // the ends of the replaced piece belong to the recording
+    };
     key(part); for (const p in start) { start[p].fill(0); layerInto(start[p], p, x.layer?.[p], u); }
     goal.copy(h.p); from.copy(h.p); twist = 0; right.setFromMatrixColumn(camera.matrixWorld, 0);
     const limb = LIMB[part], parent = limb ? live.bones[limb[0]] : h.kind === 'head' ? live.bones[1] : h.kind === 'tip' ? live.bones[SOCKETS[part].bone] : live.bones[0];
-    inverse.copy(parent.matrixWorld).invert();
+    inverse.copy(parent.matrixWorld).invert(); if (rec) rec.parent = h.kind === 'hips' || h.kind === 'chest' ? null : parent;
     if (limb) { bendOf(part, pole); upper0.fromArray(shown[part][0]).normalize(); lower0.fromArray(shown[part][1]).normalize(); }
     if (h.kind === 'hips') {
       slack = start.hips[0] > 0.01 ? 0 : 1;                        // how far they can stand up before the feet leave the ground
       for (const l of LEGS) { const [, u0, l0, e0] = LIMB[l], f = feet[l]; key(l); f.at.setFromMatrixPosition(live.bones[e0].matrixWorld).applyMatrix4(inverse); bendOf(l, f.pole); slack = Math.min(slack, Math.max(0, live.bones[l0].position.length() + live.bones[e0].position.length() - 0.004 - f.at.distanceTo(live.bones[u0].position))); }
     }
     vA.setFromMatrixColumn(who.matrixWorld, 0); sign = vA.dot(right) < 0 ? -1 : 1;                    // seen from behind, left and right swap over
-    held = h; moved = { x: e.clientX, y: e.clientY }; dom.style.cursor = 'grabbing'; tell(h.label);
+    held = h; moved = { x: e.clientX, y: e.clientY }; dom.style.cursor = 'grabbing'; tell(rec ? 'Recording. Let go to stop.' : h.label); ui.classList.toggle('recording', !!rec);
+  }
+
+  /* ----------------------------------------------------- recording a pull */
+
+  let armed = false, rec = null, spent = false;
+  function arm(on) { armed = on; const b = q('[data-do="record"]'); b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }
+  // One part's path: what was there before, the keys kept so far, one that moves with the clock, and what comes after.
+  function track(x, p) {
+    const was = (x.layer ??= {})[p] ?? [], v = blank(p); layerInto(v, p, was, rec.u);
+    const t = { was, done: [[rec.u, [...v], 1]], tip: [rec.u, [...v], 1] }; rec.parts[p] = t;
+    return (to) => { for (let o = 0; o < to.length; o++) t.tip[1][o] = to[o]; };
+  }
+  const joined = (t, path) => [...t.was.filter((k) => k[0] < rec.from - 1e-3), ...path, ...t.was.filter((k) => k[0] > rec.u + 0.03)];
+  function roll(dt) {                                              // called every frame while recording
+    rec.u = Math.min(rec.end, rec.u + dt * clamp(feelOf().speed, 0.25, 4) * a.clip.own);
+    if (rec.parent) inverse.copy(rec.parent.matrixWorld).invert();
+    a.clip.sampleAt(rec.u, base, false); solve();
+    const keep = rec.u - rec.last >= 1 / 15; if (keep) rec.last = rec.u; const x = edit();
+    for (const [p, t] of Object.entries(rec.parts)) { t.tip[0] = rec.u; if (keep) t.done.push([rec.u, [...t.tip[1]], 1]); x.layer[p] = joined(t, [...t.done.filter((k) => k[0] < rec.u - 1e-4), t.tip]); }
+    app.actions.seek(a, a.clip.when(rec.u)); stale = true;
+    if (rec.u >= rec.end - 1e-4) { spent = true; letGo(false); }
+  }
+  function keepRecording() {                                       // false if it was too short to be one
+    const { from: first, u, parts } = rec; if (u - first < 0.12) return false;
+    const x = edit(), pages = scratch() ? editTimes(x) : [];
+    for (const [p, t] of Object.entries(parts)) {
+      const path = thin(p, [...t.done.filter((k) => k[0] < u - 1e-4), t.tip]); path[0] = [first, path[0][1]];       // the first key belongs to the pose it starts from
+      x.layer[p] = joined(t, path);
+    }
+    if (pages.length && !editTimes(x).length) pinPoses(x, 'spine', [0]);
+    return true;
   }
   function pull(e) {
     const h = held, dx = e.clientX - moved.x, dy = e.clientY - moved.y, px = perPixel(goal), turning = h.kind === 'chest' && e.shiftKey; moved.x = e.clientX; moved.y = e.clientY;
     right.setFromMatrixColumn(camera.matrixWorld, 0); up.setFromMatrixColumn(camera.matrixWorld, 1); camera.getWorldDirection(facing);
     if (turning) twist += dx * 0.012 * sign; else if (e.shiftKey) goal.addScaledVector(right, dx * px).addScaledVector(facing, -dy * px * 1.6); else goal.addScaledVector(right, dx * px).addScaledVector(up, -dy * px);
+    solve();
+  }
+  function solve() {                                               // bends the body so the held spot is at the goal
+    const h = held;
     local.copy(goal).applyMatrix4(inverse); step.copy(from).applyMatrix4(inverse); step.subVectors(local, step);
     if (h.kind === 'end') {
       if (reach) reachFor(h.part, local, pole);
@@ -237,16 +305,20 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
     stale = true;
   }
   function letGo(cancelled) {
-    held = null; dom.style.cursor = ''; put = {};
-    if (cancelled) { const was = before?.items.find((i) => i.userData.id === id)?.userData.person.anim; before = null; who.userData.person.anim = was ? structuredClone(was) : undefined; if (!was) delete who.userData.person.anim; load(a.t); } else { pulls++; for (const keys of Object.values(record()?.layer ?? {})) for (const k of keys) k[1] = tidy(k[1]); commit(); }
+    const live = rec, first = rec?.from ?? 0, pages = book(), here = pages && !live ? cards()[cardNow()] : 0;
+    if (live && !cancelled && !keepRecording()) { cancelled = true; tell('That was too short. Hold on and keep moving, then let go.'); } else if (live && !cancelled) arm(false);
+    held = null; rec = null; dom.style.cursor = ''; put = {}; ui.classList.remove('recording');
+    if (cancelled) { const was = before?.items.find((i) => i.userData.id === id)?.userData.person.anim; before = null; who.userData.person.anim = was ? structuredClone(was) : undefined; if (!was) delete who.userData.person.anim; load(a.t); } else { pulls++; for (const keys of Object.values(record()?.layer ?? {})) for (const k of keys) k[1] = tidy(k[1]); if (live ? scratch() : pages) settle(live ? first : here); commit(); }
+    if (live && !cancelled) { goTo(a.clip.when(first)); pause(false); tell('Recorded. Record another part to add to it, or press Undo to try again.'); }
     show();
   }
   app.pointerTools.animate = {
     hint: () => HELP,
     down(e) {
       const h = who && find(e.clientX, e.clientY, e.pointerType === 'touch'); if (!h) return null;
-      const x = e.clientX, y = e.clientY;
-      return { type: 'custom', move(m) { if (!held) { if (Math.hypot(m.clientX - x, m.clientY - y) < 3) return; grab(h, e); } pull(m); }, up(_, cancelled) { if (held) letGo(cancelled); else tell(h.label); } };
+      const x = e.clientX, y = e.clientY; spent = false;
+      if (book()) { goTo(a.clip.when(cards()[cardNow()])); show(); }                 // a pull always changes the picture you are on
+      return { type: 'custom', move(m) { if (spent) return; if (!held) { if (Math.hypot(m.clientX - x, m.clientY - y) < 3) return; grab(h, e); } pull(m); }, up(_, cancelled) { if (held) letGo(cancelled); else if (!spent) tell(h.label); } };
     },
   };
   const pointer = { x: 0, y: 0, fresh: false, touch: false };
@@ -289,6 +361,41 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
     if (!times.length) { x.fillStyle = hue.muted; x.fillText('Your poses appear here as you pull.', PAD, ROW); }
     for (const u of times) { const k = xOf(clip.when(u)); x.beginPath(); x.moveTo(k, ROW - 7); x.lineTo(k + 7, ROW); x.lineTo(k, ROW + 7); x.lineTo(k - 7, ROW); x.closePath(); x.fillStyle = hue.cyan; x.strokeStyle = hue.cyan; x.lineWidth = 1.5; if (off) x.stroke(); else x.fill(); }
   }
+
+  /* --------------------------------------------- the pictures (simple mode) */
+
+  // Each picture is the pose itself, drawn from its joints: a small figure turned a little to the side.
+  const joints = Array.from({ length: 6 }, () => V3()), bodyTurn = Q4(), headTurn = Q4(), angle = new THREE.Euler(0, 0, 0, 'YXZ'), COS = Math.cos(0.6), SIN = Math.sin(0.6);
+  function sketch(canvas, u) {
+    const r = Math.min(2, devicePixelRatio || 1), W = 68, H = 80; if (canvas.width !== W * r) { canvas.width = W * r; canvas.height = H * r; }
+    const x = canvas.getContext('2d'), css = getComputedStyle(ui); x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, W, H); a.clip.sampleAt(u, one);
+    const [hip, chest, neck, face, mid, end] = joints, X = (p) => W / 2 + (p.x * COS - p.z * SIN) * 36, Y = (p) => H - 6 - p.y * 36, near = css.getPropertyValue('--text').trim(), back = css.getPropertyValue('--muted').trim();
+    const line = (p, q_, w, color) => { x.strokeStyle = color; x.lineWidth = w; x.beginPath(); x.moveTo(X(p), Y(p)); x.lineTo(X(q_), Y(q_)); x.stroke(); };
+    x.lineCap = 'round'; hip.copy(BODY.hip); hip.y += one.hop; bodyTurn.setFromEuler(angle.set(one.spine[0], one.spine[1], one.spine[2], 'YXZ'));
+    const limb = (part, over) => {
+      const side = LIMB[part][4], arm = part[0] === 'a', len = arm ? BODY.arm : BODY.leg, color = over ? near : back;
+      chest.set(side * (arm ? BODY.shoulderX : 0.09), arm ? BODY.shoulderY : BODY.hip.y, 0); if (arm) chest.sub(BODY.hip).applyQuaternion(bodyTurn).add(hip); else chest.y += one.hop;
+      const go = (d, from_, out, l) => { out.set(d[0] * side, d[1], d[2]).normalize(); if (arm) out.applyQuaternion(bodyTurn); out.multiplyScalar(l).add(from_); };
+      go(one[part][0], chest, mid, len[0]); go(one[part][1], mid, end, len[1]); line(chest, mid, arm ? 4.5 : 6, color); line(mid, end, arm ? 3.8 : 5, color);
+    };
+    limb('armL', false); limb('legL', false); neck.copy(BODY.neck).sub(BODY.hip).applyQuaternion(bodyTurn).add(hip); line(hip, neck, 11, near); limb('legR', true); limb('armR', true);
+    headTurn.setFromEuler(angle.set(one.head[0], one.head[1], 0, 'YXZ')); face.set(0, 0.16, 0).applyQuaternion(headTurn).applyQuaternion(bodyTurn).add(neck); x.fillStyle = near; x.beginPath(); x.arc(X(face), Y(face), 5.4, 0, 6.2832); x.fill();
+  }
+  let lit = -1;
+  function drawCards() {
+    const list = cards(), box = q('#anCards'), focus = document.activeElement?.closest?.('#anCards button')?.dataset, k = cardNow(), rows = [];
+    list.forEach((u, i) => {
+      rows.push(`<button type="button" class="an-card" data-card="${i}" aria-label="Pose ${i + 1}"><canvas width="1" height="1" aria-hidden="true"></canvas><span>${i + 1}</span></button>`);
+      if (i < list.length - 1) { const gap = list[i + 1] - u, [name] = PACE.reduce((m, p) => (Math.abs(p[1] - gap) < Math.abs(m[1] - gap) ? p : m)); rows.push(`<button type="button" class="an-pace" data-pace="${i}" title="How long it takes to get to the next pose. Press to change." aria-label="From pose ${i + 1} to ${i + 2}: ${name}. Press to change.">${name}</button>`); }
+    });
+    rows.push(`<button type="button" class="btn primary an-add" data-do="pose"${list.length >= MOST ? ' disabled' : ''}><span>Add pose</span></button>`);
+    for (const p of recordedParts(record())) rows.push(`<button type="button" class="chip" data-unrec="${p}" aria-label="Delete the recording of the ${PART[p]}">Recorded ${PART[p]} &times;</button>`);
+    box.innerHTML = rows.join(''); lit = -1; paintCards(); lightCard(); q(`[data-card="${k}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (focus) for (const key of ['card', 'pace', 'do']) if (focus[key] != null) box.querySelector(`[data-${key}="${focus[key]}"]`)?.focus({ preventScroll: true });
+  }
+  function paintCards() { const list = cards(); all('#anCards canvas').forEach((c, i) => { if (list[i] != null) sketch(c, list[i]); }); }
+  function lightCard() { const k = cardNow(); if (k === lit) return; lit = k; all('.an-card').forEach((b, i) => { b.classList.toggle('active', i === k); b.setAttribute('aria-pressed', String(i === k)); }); }
+
   function flag(at_, color, label) { ink.fillStyle = color; ink.fillRect(at_ - 1, TOP - 6, 2, FLOOR - TOP + 6); ink.beginPath(); ink.moveTo(at_ - 1, TOP - 8); ink.lineTo(at_ + 9, TOP - 3); ink.lineTo(at_ - 1, TOP + 2); ink.fill(); ink.fillText(label, at_ + 12, TOP - 1); }
   const clockText = [];
   function drawNeedle() {
@@ -312,7 +419,7 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
     if (slip.what === 'time') { goTo((x - PAD) / scale()); return; }
     const { clip } = a, to = clamp(slip.u + (x - slip.x) * slip.rate, 0, clip.end); if (Math.abs(x - slip.x) < 2 && !slip.on) return; slip.on = true; begin();
     if (slip.what === 'pose') { const next = Math.round(to * 1e4) / 1e4; if (times.some((t) => Math.abs(t - next) < 0.03 && Math.abs(t - (slip.now ?? slip.u)) > 1e-3)) return; shiftKeys(edit(), slip.now ?? slip.u, next); slip.now = next; goTo(clip.when(next)); stale = true; times.length = 0; times.push(...editTimes(record())); return; }
-    const f = edit().feel ??= {}; f[slip.what] = Math.round(to * 1e3) / 1e3; clip.retime(); app.actions.seek(a, clip.when(to)); stale = true;
+    const f = edit().feel ??= {}; f[slip.what] = Math.round(to * 1e3) / 1e3; if (slip.what === 'hit') f.hitSet = true; clip.retime(); app.actions.seek(a, clip.when(to)); stale = true;
   });
   const drop = (e) => { if (!slip || e.pointerId !== slip.id) return; const on = slip.on; slip = null; if (on) { commit(); show(); } };
   film.addEventListener('pointerup', drop); film.addEventListener('pointercancel', drop); new ResizeObserver(() => { stale = true; }).observe(film);
@@ -342,9 +449,11 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
         ${i < steps.length - 1 ? `<label class="check" title="Goes to the next move right after the hit"><input type="checkbox" data-link="cancel"${s.cancel !== false ? ' checked' : ''}> Quick chain</label>` : ''}</li>`).join('')}</ol>` : '<p class="note">Line up moves and they play as one chain. Add the first one below, or start with a ready-made one.</p><button type="button" class="btn wide" data-do="starter"><span>Start with a four-hit combo</span></button>';
       const pick = q('#anPick'), was = pick.value; pick.innerHTML = list.filter(([, , g]) => g !== 'loop').map(([k, name]) => `<option value="${esc(k)}">${esc(name)}</option>`).join(''); if (list.some(([k]) => k === was)) pick.value = was; q('[data-do="add"]').disabled = steps.length >= 8;
     }
+    // simple or everything
+    const pages = book(); ui.classList.toggle('easy', easy); set('[data-mode]', (b) => (b.dataset.mode === 'easy') === easy); steady(); q('#anCards').hidden = !pages; film.hidden = pages; q('#anTime').hidden = easy; q('[data-do="record"]').hidden = chain || !own(); if (pages) drawCards();
     // the bar
     set('[data-reach]', (b) => !!+b.dataset.reach === reach); set('[data-scope]', (b) => b.dataset.scope === scope); set('[data-gfx]', (b) => (b.dataset.gfx === 'fast') === (app.graphics?.mode === 'fast'));
-    q('#anOn').checked = e?.on !== false; q('#anWeight').value = e?.weight ?? 1; for (const s of ['#anOn', '#anWeight', '[data-do="drop"]', '[data-do="clear"]']) q(s).disabled = chain || !drawn(e);
+    q('#anOn').checked = e?.on !== false; q('#anWeight').value = e?.weight ?? 1; for (const s of ['#anOn', '#anWeight', '[data-do="drop"]', '[data-do="clear"]']) q(s).disabled = chain || !drawn(e); if (pages) q('[data-do="drop"]').disabled = cards().length < 2;
     ui.classList.toggle('playing', !a.paused); steps_();
   }
   const steps_ = () => { q('[data-do="undo"]').disabled = $('#undoBtn').disabled; q('[data-do="redo"]').disabled = $('#redoBtn').disabled; };
@@ -360,12 +469,37 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
   }
   const jobs = {
     tour: () => { tour.finish(false); tour.start(); }, close: () => close(), glb: () => save('glb'), fbx: () => save('fbx'), undo: () => app.undo(), redo: () => app.redo(), play: () => { pause(!a.paused); show(); },
-    new() { begin(); const k = fresh(), num = k.slice(4); (anim().clips ??= {})[k] = { name: `My move ${num}`, len: 1, layer: {}, feel: { hit: 0.5 } }; commit(); choose(k); tell('Move the playhead, pull a pose, and repeat. It glides from pose to pose.'); },
+    new() { begin(); const k = fresh(), num = k.slice(4); (anim().clips ??= {})[k] = { name: `My move ${num}`, len: 1, layer: easy ? { spine: [[0, [0, 0, 0]]] } : {}, feel: { hit: 0.5 } }; commit(); choose(k); tell(easy ? 'This is pose 1. Pull the body into shape, then press Add pose.' : 'Move the playhead, pull a pose, and repeat. It glides from pose to pose.'); },
+    // a new picture after this one. It starts as a copy, so you only pull what should change
+    pose() {
+      const list = cards(), k = cardNow(), u = list[k], next = Math.round((u + GAP) * 1e4) / 1e4; if (list.length >= MOST) { tell(`A move can have ${MOST} poses. Start another move and join them in Combo.`); return; }
+      change(() => {
+        const e = edit(), layer = e.layer ??= {}; layer.spine ??= []; for (const p in layer) pinPoses(e, p, list);
+        if (k < list.length - 1) for (const keys of Object.values(layer)) for (const x of keys) if (x[0] > u + 1e-3) x[0] = Math.round((x[0] + GAP) * 1e4) / 1e4;
+        if (k < list.length - 1 && e.feel?.hitSet && e.feel.hit > u + 1e-3) e.feel.hit += GAP;
+        for (const [p, keys] of Object.entries(layer)) if (!isRecorded(e, p)) { const v = blank(p); layerInto(v, p, keys, u); keys.push([next, v]); keys.sort((m, n_) => m[0] - n_[0]); }
+        if (!editTimes(e).some((t) => Math.abs(t - next) < 0.01)) { (layer.head ??= []); if (!isRecorded(e, 'head')) { pinPoses(e, 'head', [...list, next]); } else { layer.hips ??= []; pinPoses(e, 'hips', [...list, next]); } }
+        return next;
+      });
+      tell(`Pose ${k + 2} is a copy of the last one. Pull it to where the body goes next.`);
+    },
+    record() { if (armed) { arm(false); tell(HELP); return; } pause(true); show(); arm(true); tell('Now grab a hand or foot and move it. Recording runs until you let go.'); },
     copy() { begin(); const k = fresh(), was = structuredClone(record() ?? {}), old = nameFor(move); (anim().clips ??= {})[k] = { layer: {}, feel: {}, ...was, name: `${old} copy`.slice(0, 30), ...(own() ? {} : { base: move }) }; commit(); choose(k, a.t); tell('This copy is yours to change.'); },
     remove() { begin(); const p = who.userData.person, gone = move; delete p.anim.clips[gone]; if (p.anim.combo) p.anim.combo = p.anim.combo.filter((s) => s.id !== gone); commit(); choose('slash'); },
-    hit() { const u = Math.round(a.clip.at(a.t) * 1e3) / 1e3; once(() => feel({ hit: u, wind: null })); goTo(a.clip.when(u)); },
+    hit() { const u = Math.round(a.clip.at(a.t) * 1e3) / 1e3; once(() => feel({ hit: u, wind: null })); edit().feel.hitSet = true; goTo(a.clip.when(u)); },
     plain: () => once(() => { const e = edit(); e.feel = own() && !e.base ? { hit: 0.5 * (e.len ?? 1) } : {}; retime(); }),
-    drop() { const u = chain ? 0 : a.clip.at(a.t), k = times.find((t) => Math.abs(t - u) < 0.03); if (chain || k == null) { tell('Put the playhead on a diamond to remove that pose.'); return; } once(() => dropKeys(edit(), k)); },
+    drop() {
+      if (book()) {
+        const list = cards(), k = cardNow(); if (list.length < 2) { tell('A move needs at least one pose.'); return; }
+        change(() => {
+          const e = edit(); for (const p in e.layer) pinPoses(e, p, list); dropKeys(e, list[k]);
+          if (!k) { const by = list[1]; for (const keys of Object.values(e.layer)) { for (const x of keys) x[0] = Math.max(0, Math.round((x[0] - by) * 1e4) / 1e4); } if (e.feel?.hitSet) e.feel.hit = Math.max(0, e.feel.hit - by); return 0; }
+          if (k < list.length - 1) stretch(e, list[k - 1], list[k + 1], list[k] - list[k - 1]);
+          return list[k - 1];
+        });
+        tell('Pose removed. Undo brings it back.'); return;
+      }
+      const u = chain ? 0 : a.clip.at(a.t), k = times.find((t) => Math.abs(t - u) < 0.03); if (chain || k == null) { tell('Put the playhead on a diamond to remove that pose.'); return; } once(() => dropKeys(edit(), k)); },
     clear: () => once(() => { edit().layer = {}; }),
     add: () => relink((c) => c.push({ id: q('#anPick').value, speed: 1, blend: 0.08, cancel: true })),
     starter: () => relink((c) => c.push(...['jab', 'kick', 'uppercut', 'slam'].map((k) => ({ id: k, speed: 1, blend: 0.06, cancel: true })))),
@@ -373,7 +507,12 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
   ui.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || !who || b.disabled) return; const d = b.dataset;
     if (d.preset) clicks.preset = (clicks.preset ?? 0) + 1; if (d.slot) clicks.slot = (clicks.slot ?? 0) + 1;
-    if (d.do) jobs[d.do]();
+    if (d.do !== 'record' && armed) arm(false);
+    if (d.do) jobs[d.do]?.();
+    else if (d.card) { goTo(a.clip.when(cards()[+d.card])); show(); tell(HELP); }
+    else if (d.pace) { const list = cards(), k = +d.pace, gap = list[k + 1] - list[k], was = PACE.reduce((m, p, i) => (Math.abs(p[1] - gap) < Math.abs(PACE[m][1] - gap) ? i : m), 0), to = PACE[(was + 1) % 3]; change(() => { stretch(edit(), list[k], list[k + 1], to[1]); return list[k]; }); goTo(a.clip.when(cards()[k])); pause(false); show(); tell(`${to[0]} from pose ${k + 1} to ${k + 2}.`); }
+    else if (d.unrec) { const list = cards(), u = list[cardNow()]; change(() => { const e = edit(); for (const p of d.unrec === 'hips' ? ['hips', 'legR', 'legL'] : [d.unrec]) forgetRecording(e, p); if (!editTimes(e).length) { e.layer ??= {}; pinPoses(e, 'spine', [0]); } return u; }); }
+    else if (d.mode) { easy = d.mode === 'easy'; try { localStorage.setItem('techsparxAnimateMode', d.mode); } catch { /* private window */ } if (easy) { scope = 'here'; reach = true; } show(); tell(HELP); }
     else if (d.move) { choose(d.move, 0, false); tell(HELP); } else if (d.tab) { const was = chain; tab = d.tab; if (was || tab === 'combo') load(0, tab !== 'combo' || !comboOf(who.userData.person)); show(); }
     else if (d.gfx) { app.graphics?.set(d.gfx); show(); tell(d.gfx === 'fast' ? 'Performance: smoother, and just as sharp.' : 'Ultra: every effect is on.'); } else if (d.reach) { reach = !!+d.reach; show(); } else if (d.scope) { scope = d.scope; show(); }
     else if (d.snap) once(() => feel({ snap: +d.snap })); else if (d.preset) { once(() => feel({ ...PRESETS[d.preset] })); goTo(0); pause(false); show(); }
@@ -417,20 +556,21 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
     who = o; id = o.userData.id; app.sit.held = o; app.animator.person = o; app.cleanView = true; controls.minDistance = 0.8; state.tool = 'animate'; dom.style.cursor = '';
     ui.hidden = false; document.body.classList.add('in-animator'); button.classList.add('active'); button.setAttribute('aria-pressed', 'true');
     tab = 'timing'; if (!keysOf(o.userData.person, move)) move = 'slash';
-    load(0, false); show(); tell(HELP); requestAnimationFrame(() => { if (who) frameView(); }); tour.first();
+    load(0, false); arm(false); show(); tell(easy ? 'Press New move to make your own, or pick one to watch.' : HELP); requestAnimationFrame(() => { if (who) frameView(); }); tour.first();
   }
   function close() {
     if (!who) return;
     tour.finish(false);
-    if (held) { app.cancelGesture(); letGo(true); } if (before) commit(); if (slip) slip = null;
+    if (held) { app.cancelGesture(); letGo(true); } arm(false); if (before) commit(); if (slip) slip = null;
     const o = who; who = a = hover = null; app.sit.held = null; app.animator.person = null; points.visible = skeleton.visible = false;
     ui.hidden = true; document.body.classList.remove('in-animator'); button.classList.remove('active'); button.setAttribute('aria-pressed', 'false');
     camera.position.copy(saved.at); controls.target.copy(saved.to); controls.minDistance = saved.near; app.cleanView = saved.clean; controls.update(); app.setTool(saved.tool);
     if (o.parent === world) { app.actions.stop(o); app.npc?.settle?.(o); app.select(o); }
   }
   let rev = -1;
-  app.frameHooks.push(() => {
+  app.frameHooks.push((dt) => {
     if (!who) return;
+    if (rec && held) roll(Math.min(dt, 0.05));
     if (who.parent !== world) {                                    // Undo and Redo build everyone again
       const o = app.byId(id); if (!isPerson(o)) { close(); return; }
       const { t, paused } = a; before = null; who = o; app.sit.held = o; app.animator.person = o; load(t, paused); show();
@@ -438,9 +578,8 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
     if (state.selected) app.select(null);
     if (rev !== app.revision) { rev = app.revision; steps_(); }
     const seen = mark(); skeleton.visible = seen; points.visible = seen;
-    if (pointer.fresh && !held && seen) { pointer.fresh = false; const h = pointer.touch || app.gestureType() ? null : find(pointer.x, pointer.y, false); if (h !== hover) { hover = h; dom.style.cursor = h ? 'grab' : ''; tell(h ? h.label : HELP); } }
-    if (stale) drawStrip();
-    drawNeedle();
+    if (pointer.fresh && !held && seen) { pointer.fresh = false; const h = pointer.touch || app.gestureType() ? null : find(pointer.x, pointer.y, false); if (h !== hover) { hover = h; dom.style.cursor = h ? 'grab' : ''; tell(h ? h.label : armed ? 'Grab a hand or foot and move it. Recording runs until you let go.' : HELP); } }
+    if (!film.hidden) { if (stale) drawStrip(); drawNeedle(); } else { if (stale) { stale = false; paintCards(); } lightCard(); }
   });
   // while it is open the keys belong to it, apart from Undo, Redo and Tab
   window.addEventListener('keydown', (e) => {
@@ -450,7 +589,7 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
     if (e.key === 'Escape') { e.stopImmediatePropagation(); if (typing) t.blur(); else if (tour.on && !held) tour.finish(); else if (held) { app.cancelGesture(); letGo(true); } else close(); return; }
     if (typing || ((e.key === ' ' || e.key === 'Enter') && t.matches?.('button, input')) || (e.key.startsWith('Arrow') && t.matches?.('input'))) { if (!ui.contains(t)) e.stopImmediatePropagation(); return; }
     e.stopImmediatePropagation(); if (e.ctrlKey || e.metaKey || held) return;
-    if (e.key === ' ') { e.preventDefault(); jobs.play(); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const s = (a.clip.snap || 1) / FPS; goTo((Math.round(a.t / s) + (e.key === 'ArrowLeft' ? -1 : 1)) * s); show(); } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); jobs.drop(); }
+    if (e.key === ' ') { e.preventDefault(); jobs.play(); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); if (book()) { const list = cards(); goTo(a.clip.when(list[clamp(cardNow() + (e.key === 'ArrowLeft' ? -1 : 1), 0, list.length - 1)])); show(); return; } const s = (a.clip.snap || 1) / FPS; goTo((Math.round(a.t / s) + (e.key === 'ArrowLeft' ? -1 : 1)) * s); show(); } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); jobs.drop(); }
   }, true);
   ui.addEventListener('keydown', (e) => { if (!(e.ctrlKey || e.metaKey)) e.stopPropagation(); });
   app.closers.push(close);
@@ -465,7 +604,7 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
   const seenNow = { clicks }, ring = { left: 0, top: 0, right: 0, bottom: 0, width: 88, height: 88, away: 'left' };
   const tour = initAnimateTour(app, {
     ui,
-    now() { if (!who) return null; return Object.assign(seenNow, { move, own: own(), paused: a.paused, u: chain ? -1 : a.clip.at(a.t), held: !!held, pulls, saves }); },
+    now() { if (!who) return null; return Object.assign(seenNow, { move, own: own(), cards: book() ? cards().length : 0, paused: a.paused, u: chain ? -1 : a.clip.at(a.t), held: !!held, pulls, saves }); },
     seek(u) { if (chain) { tab = 'timing'; load(); } goTo(a.clip.when(u)); show(); },
     hand() {                                                       // a square on the screen around the right hand, and the side the body is not on
       if (!points.visible) return null; const r = dom.getBoundingClientRect(), h = HANDLES[1]; vA.copy(h.p).project(camera); vB.copy(HANDLES[9].p).project(camera);
@@ -473,9 +612,10 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
       return { ...ring, left: x - 44, right: x + 44, top: y - 44, bottom: y + 44, away: vA.x < vB.x ? 'left' : 'right' };
     },
     pose(u, l) {                                                   // sets the right arm, just as a pull would
-      if (chain) return; pause(true); begin(); const x = edit(), t = a.clip.at(a.t); x.on = true; x.weight = 1; a.clip.sampleAt(t, base, false);
-      put = { armL: poser(x, 'armL', t, a.clip.end, 'here', own() && !x.base ? 99 : undefined) }; setLimb('armL', upper.fromArray(u).normalize(), lower.fromArray(l).normalize()); put = {}; pulls++; commit(); show();
+      if (chain) return; pause(true); begin(); const pages = book(), x = edit(), t = pages ? cards()[cardNow()] : a.clip.at(a.t); x.on = true; if (pages) pinPoses(x, 'armL', cards()); x.weight = 1; a.clip.sampleAt(t, base, false);
+      put = { armL: poser(x, 'armL', t, a.clip.end, 'here', own() && !x.base ? 99 : undefined) }; setLimb('armL', upper.fromArray(u).normalize(), lower.fromArray(l).normalize()); put = {}; pulls++; if (pages) settle(t); commit(); show();
     },
+    simple() { if (!easy) { easy = true; show(); } arm(false); },
   });
   app.animator = { open, close, tour, person: null, get on() { return !!who; } };
   app.commands?.push({ name: 'Animate: poses, timing and combos', run: () => open() }, { name: 'Animate tutorial: make your first move', run: () => { open(); setTimeout(() => tour.start(), 300); } }, { name: 'Graphics: Performance', run: () => { app.graphics?.set('fast'); app.toast('Graphics: Performance'); } }, { name: 'Graphics: Ultra', run: () => { app.graphics?.set('high'); app.toast('Graphics: Ultra'); } });

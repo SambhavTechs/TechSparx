@@ -5,7 +5,7 @@
 
 import { pointAt } from './tour.js';
 
-const DONE = 'techsparx.tour.animate.v1';
+const DONE = 'techsparx.tour.animate.v2';
 const STUDIOS = {
   roblox: { name: 'Roblox Studio', kind: 'fbx', how: ['Choose Import 3D and pick your .FBX file. Set Rig Type to Custom, then import.', 'Open the Animation Editor and click your character.', 'Press the ⋯ button, then Import, then From FBX Animation, and pick the same file.', 'Publish the move to Roblox from the ⋯ menu so your game can play it.'] },
   unity: { name: 'Unity', kind: 'fbx', how: ['Drag the .FBX file into the Project window.', 'Click it. In the Inspector, open the Rig tab, set Animation Type to Generic and press Apply.', 'Open the Animation tab. Every move is a clip in the list.', 'Drag the character into your scene and use the clips in an Animator Controller.'] },
@@ -20,11 +20,10 @@ export function initAnimateTour(app, stage) {                     // stage: what
 
   // done(now, from): has it been done since the step began? help: does it for them.
   const STEPS = [
-    { card: true, title: 'Make your first move', text: 'You will make a punch: pose it, give it anime timing, and save it for your game. Do each step yourself, or press Show me.', next: 'Start' },
-    { at: '[data-do="new"]', title: 'Start a new move', text: 'Press New move. Your fighter stands ready, waiting for poses.', done: (n, f) => n.own && n.move !== f.move, help: () => press('[data-do="new"]') },
-    { at: '#anFilm', title: 'Go to the wind-up', text: 'This strip is time. Drag along it to about 0.25 seconds, before the red Hit flag.', done: (n) => n.paused && n.u > 0.14 && n.u < 0.37, help: () => stage.seek(0.25) },
-    { hand: true, title: 'Pull the fist back', text: 'Grab the glowing dot on the right hand and pull it back behind the body. Let go, and the pose is saved.', done: (n, f) => n.pulls > f.pulls, help: () => stage.pose([0.35, -0.75, -0.55], [0.1, 0.1, 1]) },
-    { at: '#anFilm', title: 'Go to the hit', text: 'Your pose is the diamond on the strip. Now drag to the red Hit flag, at 0.5 seconds.', done: (n) => n.paused && n.u > 0.44 && n.u < 0.58, help: () => stage.seek(0.5) },
+    { card: true, title: 'Make your first move', text: 'You will make a punch with just two poses, give it anime timing, and save it for your game. Do each step yourself, or press Show me.', next: 'Start' },
+    { at: '[data-do="new"]', title: 'Start a new move', text: 'Press New move. Your fighter stands ready. The picture below is pose 1.', done: (n, f) => n.own && n.move !== f.move, help: () => press('[data-do="new"]') },
+    { hand: true, title: 'Pull the fist back', text: 'Grab the glowing dot on the right hand and pull it back behind the body. Let go, and pose 1 is saved.', done: (n, f) => n.pulls > f.pulls, help: () => stage.pose([0.35, -0.75, -0.55], [0.1, 0.1, 1]) },
+    { at: '[data-do="pose"]', title: 'Add the next pose', text: 'Press Add pose. Pose 2 starts as a copy, so you only pull what changes.', done: (n, f) => n.cards > f.cards, help: () => press('[data-do="pose"]') },
     { hand: true, title: 'Throw the punch', text: 'Pull the same hand out in front, as far as it goes. The moves in between are filled in for you.', done: (n, f) => n.pulls > f.pulls, help: () => stage.pose([0.05, 0, 1], [-0.1, 0.05, 1]) },
     { at: '[data-preset="Anime"]', ready: () => press('[data-tab="timing"]'), title: 'Give it anime snap', text: 'Press Anime. The wind-up holds, the hit freezes for a moment, and your punch plays.', done: (n, f) => n.clicks.preset > (f.clicks.preset ?? 0), help: () => press('[data-preset="Anime"]') },
     { at: '#anKeys', title: 'Put it on a key', text: 'Press 1. When you play as this person, key 1 now throws your punch.', done: (n, f) => n.clicks.slot > (f.clicks.slot ?? 0), help: () => press('[data-slot="1"]') },
@@ -38,7 +37,7 @@ export function initAnimateTour(app, stage) {                     // stage: what
   const button = (label, className, run) => { const b = make('button', `btn ${className}`); b.type = 'button'; b.append(make('span', '', label)); b.addEventListener('click', run); return b; };
 
   function start() {
-    if (root || !stage.now()) return;
+    if (root || !stage.now()) return; stage.simple();
     root = make('div', 'tour live'); root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Animate tutorial');
     const arrow = make('div', 'tour-arrow'); arrow.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 24h28M24 10l14 14-14 14"/></svg>';
     const card = make('div', 'tour-card'); card.setAttribute('aria-live', 'polite');
