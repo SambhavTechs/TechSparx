@@ -84,7 +84,6 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="retro.css">
   <link rel="stylesheet" href="studio-tools.css">
-  <link rel="stylesheet" href="shell.css">
   <script type="importmap">
   {
     "imports": {
@@ -163,6 +162,7 @@
     <button class="btn" id="undoBtn" data-tip="Takes back the last thing you did." disabled><i data-icon="undo"></i><span>Undo</span></button>
     <button class="btn" id="redoBtn" data-tip="Brings back what you just undid." disabled><i data-icon="redo"></i><span>Redo</span></button>
     <div class="spacer"></div>
+    <button class="btn accent" id="playGameBtn" data-tip="Jump into your scene and play it. Alt+P"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.500v15l12-7.500z" fill="currentColor"/></svg><span>Play Game</span></button>
     <button class="btn" id="saveBtn" data-tip="Saves your work so you can come back to it."><i data-icon="save"></i><span>Save</span></button>
     <button class="btn" id="projectsBtn" data-tip="Opens your saved projects and project files."><i data-icon="folder"></i><span>Projects</span></button>
     <div class="menu">
@@ -171,6 +171,7 @@
         <button class="btn" id="collabBtn" data-tip="Build this project together with up to 4 friends, live."><i data-icon="people"></i><span>Work Together</span></button>
         <button class="btn" id="presentBtn" data-tip="Shows your model full screen while it slowly spins."><i data-icon="present"></i><span>Present</span></button>
         <button class="btn" id="pictureBtn" data-tip="Saves a picture with a clear background for your slides."><i data-icon="camera"></i><span>Picture</span></button>
+        <button class="btn" id="viewPhotoBtn" data-tip="Saves a sharp picture of exactly what you see."><i data-icon="camera"></i><span>Photo of This View</span></button>
         <button class="btn" id="glbBtn" data-tip="Saves a 3D file you can insert into PowerPoint."><i data-icon="slides"></i><span>3D for Slides</span></button>
       </div>
     </div>
@@ -321,6 +322,7 @@
               <input type="range" id="brushSize" min="0.15" max="2" step="0.05" value="0.6"></label>
             <label data-when="pull puff dent smudge smooth pinch" data-tip="Changes how hard your brush works.">Brush power
               <input type="range" id="brushPower" min="1" max="10" step="1" value="5"></label>
+            <label class="check" data-when="pull puff dent smudge smooth pinch" data-tip="What you do on the left also happens on the right."><input type="checkbox" id="symmetry"> Symmetry</label>
             <label data-when="slot" data-tip="Changes how wide the gap will be.">Gap width <output id="slotOut"></output>
               <input type="range" id="slotWidth" min="0.1" max="1.5" step="0.05" value="0.2"></label>
             <label class="check" data-when="slice slot" data-tip="Keeps cuts level and square instead of following your view."><input type="checkbox" id="straight" checked> Straight cut</label>

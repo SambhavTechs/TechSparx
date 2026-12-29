@@ -297,6 +297,7 @@ export function initRaytracer(app) {
 
   async function setMode(next) {
     if (next === mode) return;
+    if (next === 'spark' && app.openMap) { app.toast('Ray tracing works on your own build in the studio, not in the open worlds.'); return; }
     if (mode === 'spark') leaveTrace();
     mode = next;
     document.body.dataset.shading = next;

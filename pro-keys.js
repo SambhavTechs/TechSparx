@@ -862,7 +862,7 @@ export function initProKeys(app) {
     if (e.shiftKey && key === 'o') { e.preventDefault(); setOutliner(!prefs.outliner); return; }
     if (!pie.hidden && /^[1-6]$/.test(e.key)) { e.preventDefault(); closePie(); PIE[+e.key - 1].run(); return; }
     if (e.code === 'NumpadDecimal') { e.preventDefault(); frameSelection(); return; }
-    if (e.shiftKey || !(app.shell ? ['g', 's'] : ['g', 'r', 's']).includes(key) || !state.selected || app.isBusy()) return;
+    if (e.shiftKey || !['g', 'r', 's'].includes(key) || !state.selected || app.isBusy()) return;
     if (!app.lastPointer.inside) return;               // only while the mouse is over the 3D view
     e.preventDefault();
     e.stopImmediatePropagation();

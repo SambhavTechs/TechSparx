@@ -6,9 +6,8 @@ import { picker, previewFonts } from './appearance.js';
 
 const DONE = 'techsparx.tour.v1';
 const STEPS = [
-  { target: '#library', phone: '#libToggle', title: 'Your vault', text: 'Real people, cars, buildings, shapes and 771 ready-made models. Click one to add it, or type in the search box.' },
-  { target: '#dock', title: 'Your tool dock', text: 'Move, Rotate, Scale, Clay Sculpt, Carve Hole and the Camera Lens. More opens walls and rooms, machines and circuits.' },
-  { target: '#shellBar', title: 'Two modes and a green button', text: 'Mode 1 builds things and characters. Mode 2 draws roads, cities and weather. Play Game drops you into whatever you made.' },
+  { target: '#library', phone: '#libToggle', title: 'The model library', text: 'Shapes, machine parts, people and 771 ready-made models. Click one to add it, or type in the search box.' },
+  { target: '#tools', title: 'Your tool dock', text: 'Move, Resize and Rotate. Build walls and rooms, Sculpt like clay, run machines with SparxLogics, and wire up a Circuit.' },
   { target: '#inspector', phone: false, title: 'Part Settings and Wiggle', text: 'Click any shape you added: its size, colour, Part Settings and Wiggle show up here.' },
   { target: '#accountBtn', title: 'Your profile', text: 'Your badges, photo, banner and effects. Account Settings on your profile is where you change the look again.', out: 'Sign in here to get a profile with badges, a photo and effects. Its Account Settings is where you change the look again.' },
 ];

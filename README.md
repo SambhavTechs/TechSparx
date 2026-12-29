@@ -53,18 +53,16 @@ Build 3D models, mechanics and scapes in your web browser. No coding and nothing
 
 While drawing, **right-drag** turns the view.
 
-## Two modes
+## Worlds and games
 
-The bar under the top row switches between **1 Blender Cycles Studio** (build things and characters) and **2 Unreal 5.8 World** (roads, cities, weather and games). These are nicknames for two ways of working. TechSparx is not made by, or connected with, Blender or Epic Games.
-
-- **Starter Worlds:** Spline Metropolis, Cinematic Portrait Studio, Misty Highlands, Neon Rain Street and Blank Creator Grid.
-- **Draw Spline Highway / City** (mode 2): drag the white balls to bend the road, or their arrows to lift it into a bridge. **City Density**, **AI Traffic** and **AI People** fill it. Click the ground, or **Add Curve Point**, to carry on.
-- **Lighting moods:** Sunny Day, Golden Sunset, Misty Overcast, Cyber Neon Night, Thunderstorm Rain and Clear Night.
-- **World brushes:** raise hills, plant trees, and place crowds, ramps, ziplines and cars.
-- **Blueprints:** give any shape cards that read like a sentence: WHEN the player touches it, DO shatter it.
-- **PLAY GAME (Alt + P):** W A S D and Shift to run, Space to jump or climb, **E** for the rope, a zipline or a chat, **F** to drive, **T** for slow motion, **C** for Photo Mode, **V** for first person, **R** to tumble.
-- **Ray-Trace:** follows real light on your own build. Hold still and it sharpens. The open worlds always use High-Graphics.
-- **Import MetaHuman / 3D Scan:** opens a .glb, .gltf or .fbx from your computer in the face studio.
+- **Starter Worlds:** open **Scapes** and pick Spline Metropolis, Cinematic Portrait Studio, Misty Highlands, Neon Rain Street or Blank Creator Grid.
+- **Road and City** (in **Scapes**): **Draw a Road and City**, then drag the white balls to bend the road, or their arrows to lift it into a bridge. **City size**, **Traffic** and **People** fill it.
+- **Weather** and **Brushes and Game Pieces** (in **Scapes**): six skies, hills, trees, crowds, ramps, ziplines, cars, a grapple post, an exploding barrel and a jump pad.
+- **Game Cards:** pick a shape and open **Game Cards** on the right: WHEN the player touches it, DO shatter it.
+- **Play Game (Alt + P):** W A S D and Shift to run, Space to jump or climb, **E** for the rope, a zipline or a chat, **F** to drive, **T** for slow motion, **C** for Photo Mode, **V** for first person, **R** to tumble.
+- **Face and Skin:** pick a person to set their mood, eyes and skin, or to frame their face. The camera **Lens** is under **Look**.
+- **Import Character** (in **People**): opens a .glb, .gltf or .fbx from your computer in the face studio.
+- **Studio Ray Trace** (key **Z**) follows real light on your own build. The open worlds use the normal graphics.
 
 ## Making things
 
@@ -72,7 +70,7 @@ The bar under the top row switches between **1 Blender Cycles Studio** (build th
 - **Make a hole:** set one shape to **Hole**, then group it with a solid shape.
 - **Make copies:** use **Repeat** for a row or a circle.
 - **Machines:** open **Parts** for gears, bolts, wheels and motors. Drag one gear near another and they lock together.
-- **People:** twelve real scanned people. Add one from the vault or from **People**, then choose a pose, a mood, or somebody else to be. They blink, breathe, shift their weight and follow you with their eyes, and they chat with each other when they meet.
+- **People:** twelve real scanned people. Add one from **People**, then choose a pose, a mood, or somebody else to be. They blink, breathe, shift their weight and follow you with their eyes, and they chat with each other when they meet.
 - **Sitting and posing:** drag a person onto a sofa, chair, stool or bed and they sit down to suit it. Pick them and press **Move joints** to drag their hands, arms, legs, head and spine.
 - **People with a mind of their own:** each person has Energy, Curiosity, Social and Tinker drives. They walk around walls and furniture, open closed doors and close them behind them, sit down when tired, inspect models and electronics, and chat with each other. Pick one to see their **Mind & Mood** card and choose Free Roam, Tinker, Socialize, Guard or Follow Me; Pause, 1x and 3x set the speed. People you posed or seated stay put, and everyone pauses while a project is shared live.
 - **Quick-Action Pill:** pick a shape and a small bar appears under it: Gizmo (move arrows, rotation arcs, scale handles), Solid/Hole, Group, Material, Edit Shape, Duplicate and Delete. Dragged shapes glide into place and settle with a tiny bounce.
@@ -142,5 +140,5 @@ Library models by [Kay Lousberg](https://www.kaylousberg.com) (CC0). Built with 
 ## Real people and other parts
 
 - The twelve people: [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), MIT licence ([models/humans/LICENSE](models/humans/LICENSE)).
-- **Photorealistic Head Scan** is downloaded when you open it: Lee Perry-Smith head by Infinite-Realities, CC BY 3.0, from the three.js examples.
+- **Photo Head Scan** is downloaded when you open it: Lee Perry-Smith head by Infinite-Realities, CC BY 3.0, from the three.js examples.
 - People find their way with [Yuka](https://github.com/Mugen87/yuka), and things that break fall with [Jolt Physics](https://github.com/jrouwe/JoltPhysics.js). Both are MIT, come from a CDN, and have a built-in stand-in when they cannot load.

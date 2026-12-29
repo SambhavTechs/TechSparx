@@ -141,7 +141,7 @@ function poreTile() {
   return pores;
 }
 
-// What the sliders of the studio shell change on everybody at once: light under the skin, pores, folds and the spark in the eyes.
+// What the sliders under Face and Skin change on everybody at once: light under the skin, pores, folds and the spark in the eyes.
 export const skinTune = { warm: { value: 0.8 }, pores: { value: 0.5 }, spark: { value: 1 }, folds: new THREE.Vector2(1, 1) };
 // aMark: x skin, y eye, z hair. Skin lets light in, has pores and a soft oily shine; eyes are wet; the rest is cloth.
 function dress(m, near) {

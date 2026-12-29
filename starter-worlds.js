@@ -14,13 +14,13 @@ export const WORLDS = [
   { id: 'blank', name: 'Blank Creator Grid', tip: 'An empty floor. Your last build comes back with Undo.', look: 'linear-gradient(#39455f, #1a2234)', art: '<path d="M60 40 6 84M60 40l54 44M60 40 40 88M60 40l20 48M60 40v50M16 60h88M4 74h112M28 50h64" stroke="#8fa4cc" stroke-width="1"/>' },
 ];
 
-export async function openWorld(app, id, shell) {
+export async function openWorld(app, id, ui) {
   const { camera, controls, world } = app, look = (p, t, fov = null) => { camera.position.set(...p); controls.target.set(...t); if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); } controls.update(); };
   const own = app.ownWorld, start = (at, face) => { app.game.start = at; app.game.face = face; };
   if (app.walking) app.unpossess(); app.select(null);
   if (id === 'metropolis') {
     if (!await own.load({ mood: 'day', points: ROADS.winding, density: 0.95, traffic: 0.9, people: 0.8, parkour: true, seed: 11, ramps: [[6, 22, 0]], cars: [[-9, 14, 0.3, 4], [15, -12, 2.4, 0]] })) return;
-    start([0, 4], Math.PI); shell.mode('world'); look([-150, 88, 236], [10, 14, 20], 42); app.setTool('road');
+    start([0, 4], Math.PI); ui.open('road'); look([-150, 88, 236], [10, 14, 20], 42); app.setTool('road');
   }
   if (id === 'highlands') {
     // a valley with a river down the middle, rising into rock on both sides
@@ -30,24 +30,24 @@ export async function openWorld(app, id, shell) {
       return lerp(-6.5, 1.2 + (fbm(x / 34, z / 34, 3) - 0.5) * 5 * smooth(20, 46, Math.hypot(x, z)), bank) + up * (6 + 52 * ridge(x / 170 + 3, z / 170 + 8, 5));
     };
     if (!await own.load({ mood: 'misty', points: [[-260, 9, 190], [-150, 6, 96], [-60, 4.6, 60], [34, 2.5, 46], [96, 6, -30], [70, 12, -140], [130, 24, -250]], density: 0, traffic: 0, people: 0, seed: 5, cars: [[11, 9, 0.6, 2]], shape })) return;
-    start([4, 4], Math.PI * 0.75); shell.mode('world'); look([46, 15, 62], [-18, 7, -14], 45); app.setTool('move');
+    start([4, 4], Math.PI * 0.75); look([46, 15, 62], [-18, 7, -14], 45); app.setTool('move');
   }
   if (id === 'neon') {
     const crowd = []; for (let i = 0; i < 24; i++) crowd.push([-44 + (i % 12) * 8 + Math.sin(i * 9) * 2, i < 12 ? 33.5 : 55.5 + Math.sin(i * 5)]);
     if (!await own.load({ mood: 'neon', points: ROADS.street, density: 1, traffic: 0.7, people: 1, seed: 23, crowd, cars: [[4, 16, 0.2, 4]] })) return;
-    start([0, 20], Math.PI); shell.mode('world'); look([-30, 3.4, 42], [30, 8, 44], 46); app.setTool('move');
+    start([0, 20], Math.PI); look([-30, 3.4, 42], [30, 8, 44], 46); app.setTool('move');
   }
   if (id === 'portrait') {
     if (app.scapes.current !== 'studio') await app.scapes.choose('studio');
     let who = world.children.find((o) => o.userData.person && !o.userData.target && o.visible);
     if (!who) { if (!await again()) { app.toast('The people could not be loaded. Check your connection and try again.'); return; } const p = window.TechSparxHumans.newcomer('layla'); who = app.spawn(makePerson(p), 'Layla', { person: p }); }
-    shell.mode('studio'); app.look.prefs.rig = 'dramatic'; app.look.applyRig(); app.select(who); shell.tab('actor'); app.setTool('move');
+    app.look.prefs.rig = 'dramatic'; app.look.applyRig(); app.select(who); ui.open('face'); app.setTool('move');
     const box = app.worldBox(who), size = box.getSize(new THREE.Vector3()), k = size.y, eye = [who.position.x, box.max.y - k * 0.085, who.position.z], f = new THREE.Vector3(0.32, 0.03, 1).normalize().applyQuaternion(who.quaternion);
-    const away = (k * 0.2) / Math.tan(THREE.MathUtils.degToRad(16 / 2)); start(null, null); look([eye[0] + f.x * away, eye[1] + f.y * away, eye[2] + f.z * away], eye, 16); shell.lens(85);
+    const away = (k * 0.2) / Math.tan(THREE.MathUtils.degToRad(16 / 2)); start(null, null); look([eye[0] + f.x * away, eye[1] + f.y * away, eye[2] + f.z * away], eye, 16); ui.lens(85);
   }
   if (id === 'blank') {
     if (app.scapes.current !== 'studio') await app.scapes.choose('studio');
     if (world.children.length) { app.pushUndo(); app.clearWorld(); app.toast('All clear. Undo brings your last build back.'); }
-    start(null, null); shell.mode('studio'); shell.lens(0); document.querySelector('[data-view="home"]')?.click();
+    start(null, null); ui.lens(0); document.querySelector('[data-view="home"]')?.click();
   }
 }

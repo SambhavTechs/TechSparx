@@ -54,7 +54,7 @@ import { initOwnWorld } from './own-world.js';
 import { initPlayPhysics } from './play-physics.js';
 import { initPlayRuntime } from './play-runtime.js';
 import { initBlueprints } from './blueprints.js';
-import { initShell } from './shell.js';
+import { initExtras } from './studio-extras.js';
 import { initFluid } from './fluid-ssfr.js';
 import { initPlayKit } from './play-kit.js';
 import { initWorkshopLab } from './workshop-lab.js';
@@ -1181,7 +1181,7 @@ function buildLibrary() {
     })));
   }
   peopleGrid.append(libraryButton({ name: 'Scanned Face', image: 'public/models/actor_head.png', tip: 'Look at a real scanned human face up close, and move its brows, eyes and mouth.' },
-    () => import('./actor-studio.js').then((m) => m.openActorStudio(app)).catch((e) => { console.warn('actor-studio.js did not load', e); toast('The face could not be opened. Check your connection and try again.'); })));
+    () => import('./head-loader.js').then((m) => m.openActor(app)).catch((e) => { console.warn('head-loader.js did not load', e); toast('The face could not be opened. Check your connection and try again.'); })));
   $('#peopleSection').hidden = true;
   section('local', 'Class Models');
   section('library', 'Model Library');
@@ -3439,7 +3439,7 @@ for (const [name, start] of [
   ['play-physics.js', initPlayPhysics],      // breaking things: Jolt, or the solver built in
   ['play-runtime.js', initPlayRuntime],      // Play Game (Alt+P): third person, rope, cars, tumbling, slow motion, photos
   ['blueprints.js', initBlueprints],         // WHEN / DO cards
-  ['shell.js', initShell],                   // the two modes, the vault, the dock and the starter worlds, last: it arranges what is there
+  ['studio-extras.js', initExtras],          // gives each of these its place in the panels, so it comes last
 ]) try { start(app); } catch (error) { console.error(`${name} did not start`, error); }
 rememberToolDefaults();
 resize();

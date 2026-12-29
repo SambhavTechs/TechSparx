@@ -22,11 +22,8 @@ const GROUPS = [
     ['D', 'Drop onto what is underneath'],
     ['L', 'Align: dots to line up two or more picked shapes'],
   ]],
-  ['Tool dock', [
-    ['W / E / R', 'Move, Rotate or Scale tool'],
-    ['Alt + P', 'Play Game, and stop'],
-  ]],
   ['Play Game', [
+    ['Alt + P', 'Start playing, and stop'],
     ['W A S D, Shift', 'Move and sprint'],
     ['Space', 'Jump, climb a ledge, or let go of the rope'],
     ['E', 'Use, talk, take a zipline or throw your rope'],
@@ -37,7 +34,7 @@ const GROUPS = [
     ['R', 'Tumble'],
   ]],
   ['Pro moves (mouse over the 3D view)', [
-    ['G / S', 'Move or resize with the mouse. Click or Enter keeps it, right-click or Esc cancels'],
+    ['G / R / S', 'Move, turn or resize with the mouse. Click or Enter keeps it, right-click or Esc cancels'],
     ['then X / Y / Z', 'Keep it on that axis. Shift + X keeps it off that axis'],
     ['then type a number', 'An exact amount: mm, degrees, or how many times bigger'],
     ['Shift / Ctrl (held)', 'Go slowly / snap to steps'],

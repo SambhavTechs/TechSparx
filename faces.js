@@ -45,7 +45,7 @@ export function initFaces(app) {
   app.frameHooks.push((dt) => {
     if (!app.sit?.actors) return;
     time += dt;
-    const still = reduced.matches || app.microLife === false;                // the Living Micro-Animations switch (shell.js)
+    const still = reduced.matches || app.microLife === false;                // the Blinks and small movements switch (studio-extras.js)
     for (const [obj, actor] of app.sit.actors) {
       if (!actor.root.visible || !obj.userData.person) continue;
       const m = mindOf(obj), driven = app.sit.drives.has(obj), posing = app.sit.posing(obj);
