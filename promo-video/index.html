@@ -757,7 +757,9 @@ async function sendClip(c) {
       await navigator.share({ files: [file], title: 'TechSparx promo', text: 'Made with TechSparx' });
       ui.msg.textContent = 'Sent.';
     } catch (error) {
-      ui.msg.textContent = error.name === 'AbortError' ? 'Sending cancelled.' : 'Could not send it from here. Use Download in My videos.';
+      if (error.name === 'AbortError') { ui.msg.textContent = 'Sending cancelled.'; return; }
+      downloadClip(c);      // the share panel was refused, so the file itself is handed over
+      ui.msg.textContent = 'The share panel could not open, so the video was downloaded. Attach it to a message or email.';
     }
     return;
   }
