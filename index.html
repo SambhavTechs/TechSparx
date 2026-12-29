@@ -84,6 +84,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="retro.css">
   <link rel="stylesheet" href="studio-tools.css">
+  <link rel="stylesheet" href="shell.css">
   <script type="importmap">
   {
     "imports": {
@@ -92,7 +93,8 @@
       "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
       "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js",
       "postprocessing": "https://cdn.jsdelivr.net/npm/postprocessing@6.36.4/build/index.js",
-      "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.17/build/index.module.js"
+      "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.17/build/index.module.js",
+      "yuka": "https://cdn.jsdelivr.net/npm/yuka@0.7.8/build/yuka.module.js"
     }
   }
   </script>
@@ -199,7 +201,7 @@
       <div id="tabs">
         <button class="tab active" data-tab="shapes" data-tip="Shapes you can build with.">Shapes</button>
         <button class="tab" data-tab="parts" data-tip="Gears, bolts, wheels and other parts for building machines.">Parts</button>
-        <button class="tab" data-tab="people" data-tip="People you can pose and dress.">People</button>
+        <button class="tab" data-tab="people" data-tip="Real scanned people you can pose and play as.">People</button>
         <button class="tab" data-tab="models" data-tip="Hundreds of ready 3D models like furniture, food and buildings.">Models</button>
         <button class="tab" data-tab="scapes" data-tip="Surroundings for your build: desert, snow, beach, forest, city, the Moon and more.">Scapes</button>
       </div>
@@ -302,6 +304,7 @@
               <button class="choice" data-brush="dent" data-tip="Pushes a dip into the clay where you drag."><i data-icon="dent"></i>Dent</button>
               <button class="choice" data-brush="smudge" data-tip="Smears the clay along with your cursor."><i data-icon="smudge"></i>Smudge</button>
               <button class="choice" data-brush="smooth" data-tip="Cleans up bumpy or rough spots."><i data-icon="smooth"></i>Smooth</button>
+              <button class="choice" data-brush="pinch" data-tip="Draws the clay together into a sharp edge."><i data-icon="pinch"></i>Pinch</button>
             </div>
           </div>
           <div class="group">
@@ -314,9 +317,9 @@
             </div>
           </div>
           <div class="group settings">
-            <label data-when="pull puff dent smudge smooth" data-tip="Changes how wide your brush circle is.">Brush size
+            <label data-when="pull puff dent smudge smooth pinch" data-tip="Changes how wide your brush circle is.">Brush size
               <input type="range" id="brushSize" min="0.15" max="2" step="0.05" value="0.6"></label>
-            <label data-when="pull puff dent smudge smooth" data-tip="Changes how hard your brush works.">Brush power
+            <label data-when="pull puff dent smudge smooth pinch" data-tip="Changes how hard your brush works.">Brush power
               <input type="range" id="brushPower" min="1" max="10" step="1" value="5"></label>
             <label data-when="slot" data-tip="Changes how wide the gap will be.">Gap width <output id="slotOut"></output>
               <input type="range" id="slotWidth" min="0.1" max="1.5" step="0.05" value="0.2"></label>
@@ -400,17 +403,8 @@
           <h3>Person</h3>
           <div id="mindSlot"></div>
           <label class="picker" data-tip="Chooses what the person is doing.">Pose <select id="pose"></select></label>
-          <div class="field">Body type and look</div>
-          <label class="picker" data-tip="Athletic, slim, broad, tall or petite. Poses and sitting still fit.">Body type <select id="bodyBuild"></select></label>
-          <label class="picker" data-tip="What they wear on top.">Outfit <select id="outfit"></select></label>
-          <label class="picker" data-tip="Jeans, cargo pants with pockets, or shorts.">Legs <select id="legStyle"></select></label>
-          <label class="picker">Hair <select id="hairStyle"></select></label>
-          <div class="field">Skin tone</div>
-          <div id="skins"></div>
-          <label class="picker">Hair color <input type="color" id="hairColor"></label>
-          <label class="picker">Top color <input type="color" id="shirtColor"></label>
-          <label class="picker" id="outerRow">Jacket color <input type="color" id="outerColor"></label>
-          <label class="picker">Bottom color <input type="color" id="pantsColor"></label>
+          <div class="field">Who it is</div>
+          <div id="castRow"></div>
         </div>
 
         <button class="btn wide accent" id="roofBtn" data-tip="Fits a roof on top. Choose its shape in Build, then Roof." hidden><i data-icon="roof"></i><span>Add Roof</span></button>

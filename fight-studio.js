@@ -547,7 +547,7 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
     if (o?.userData.person.seat) { app.toast('Stand them up first. Animate works with someone standing.'); return; }
     if (app.blueprint?.on) $('#blueprintBtn').click();
     if (!o) {
-      app.pushUndo(); const person = { ...window.TechSparxHumans.newcomer('adult'), detail: 1 };
+      app.pushUndo(); const person = window.TechSparxHumans.newcomer('adult');
       o = app.addObject(makePerson(person), 'Person', { person }); o.position.set(0, app.currentSize(o).y / 2, 0); o.updateMatrixWorld(true); app.revision++;
     }
     app.closers.forEach((c) => { if (c !== close) c(); });

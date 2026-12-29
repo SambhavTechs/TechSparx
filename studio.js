@@ -188,8 +188,8 @@ export function initStudio(app) {
     if (frames < 45) return;
     const average = spent / frames;
     frames = spent = hiccups = 0;
-    if ((average > 18.5 || app.frame?.watch.ms > 16.6) && app.frame?.sharp.relax(now)) return;      // extra pixels go before any effect does
-    if (average > 18.5) {
+    if ((average > 20 || app.frame?.watch.ms > 16.6) && app.frame?.sharp.relax(now)) return;      // extra pixels go before any effect does
+    if (average > 20) {
       if (goodFor < 3 && tried) tried = now + 60000;
       goodFor = 0;
       const next = Math.min(LIGHTEST, step + (average > 28 ? 2 : 1));
@@ -387,6 +387,7 @@ export function initStudio(app) {
     get mode() { return mode; },
     get rich() { return step === 0; },     // nothing has been turned down
     get level() { return level; },
+    get lightest() { return mode !== 'auto' || step === LIGHTEST; },      // nothing left to turn down but pixels (frame-loop.js)
     get detail() { return STEPS[step].detail; },      // open-world.js, open-world-city.js and crowd.js bring their fine versions closer by this much
     get merged() { return !!finish && !!app.peak?.on; },
     set: setMode,

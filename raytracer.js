@@ -198,7 +198,7 @@ export function initRaytracer(app) {
     // while anything moves: the normal look, so building stays quick
     // with the camera at rest, people and everything they carry stop too, or the picture could never sharpen
     if (cam !== lastCam) { lastCam = cam; camAt = now; }
-    app.holdStill = now - camAt > 280 && !app.isBusy() && !app.modalActive?.() && !app.possessed;
+    app.holdStill = now - camAt > 280 && !app.isBusy() && !app.modalActive?.() && (!app.possessed || (!!app.photoOn && now - (app.photoAim ?? 0) > 400));
     const still = now - lastChange > 280 && !app.isBusy() && !app.modalActive?.();
     if (!still) { baseRender(false); badge(`moving · ${MAX_SAMPLES} samples when still`); return; }
     if (!built) {

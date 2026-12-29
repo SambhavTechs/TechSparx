@@ -23,7 +23,7 @@ const el = (tag, className, text) => Object.assign(document.createElement(tag), 
 function worldMeshes(app, matrix = new THREE.Matrix4()) {
   const out = [];
   for (const obj of app.world.children) {
-    if (obj.userData.hole || !obj.geometry) continue;
+    if (obj.userData.hole || obj.userData.ownWorld || !obj.geometry) continue;
     obj.updateMatrixWorld();
     const take = (mesh) => {
       const g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld).applyMatrix4(matrix);
@@ -241,7 +241,7 @@ export function initExportPro(app) {
   }
 
   const needShapes = () => {
-    if (world.children.some((o) => !o.userData.hole)) return false;
+    if (world.children.some((o) => !o.userData.hole && !o.userData.ownWorld)) return false;
     say('Add a solid shape first.');
     return true;
   };
@@ -326,7 +326,7 @@ export function initExportPro(app) {
   /* --------------------------------------------------------------- GLB */
 
   formatCard('GLB', 'Games, web, 3D apps', 'One file with every shape, its colours and its real materials: metal, glass, shine.', 'Download GLB')
-    .addEventListener('click', () => run('Making the GLB', async () => {
+    .addEventListener('click', app.exportGLB = () => run('Making the GLB', async () => {
       const meshes = worldMeshes(app, new THREE.Matrix4().makeScale(0.01, 0.01, 0.01));     // metres
       const group = new THREE.Group();
       const materials = meshes.map((m) => exportable(m.material));

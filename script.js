@@ -22,7 +22,7 @@ import { initExportPro } from './export-pro.js';
 import { initGraphicsUltra } from './graphics-ultra.js';
 import { initRaytracer } from './raytracer.js';
 import { initProKeys } from './pro-keys.js';
-import { initHumansPro } from './humans-pro.js';
+import { initFaces } from './faces.js';
 import { initNpcAI } from './npc-ai.js';
 import { initActionPill } from './action-pill.js';
 import { initSurfaceGlide } from './surface-glide.js';
@@ -39,7 +39,8 @@ import { initWalk } from './walk.js';
 import { initCircuit } from './circuit.js';
 import { initNeonCircuit } from './neon-circuit.js';
 import { initLook, giveFinish, microTexture } from './look.js';
-import { PEOPLE, makePerson, defaultPerson, initPeople } from './people.js';
+import { PEOPLE, makePerson, photoOf, initPeople } from './people.js';
+import * as people from './human-cast.js';
 import { initSit } from './sit.js';
 import { initAccounts } from './accounts.js';
 import { initCollab } from './collab.js';
@@ -49,6 +50,11 @@ import { initStudio } from './studio.js';
 import { initScapes } from './scapes.js';
 import { initMobile } from './mobile.js';
 import { initViewSwitch } from './real-scapes.js';
+import { initOwnWorld } from './own-world.js';
+import { initPlayPhysics } from './play-physics.js';
+import { initPlayRuntime } from './play-runtime.js';
+import { initBlueprints } from './blueprints.js';
+import { initShell } from './shell.js';
 import { initFluid } from './fluid-ssfr.js';
 import { initPlayKit } from './play-kit.js';
 import { initWorkshopLab } from './workshop-lab.js';
@@ -56,7 +62,6 @@ import { initQuests } from './npc-quests.js';
 import { CARS } from './car-forge.js';
 import { detailUniform } from './detail.js';
 import { skinTable, SKIN_GLSL } from './surface-shaders.js';
-import { SOFT_GLSL } from './soft-motion.js';
 import { warmUp, startLoop } from './frame-loop.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -70,7 +75,7 @@ let snapStep = GRID_SNAP;          // the Snap Grid selector (lens.js) changes t
 const snapTo = (v) => (snapStep > 0 ? Math.round(v / snapStep) * snapStep : v);
 const MM_PER_UNIT = 10;        // one floor square prints as 1 cm
 const COLORS = ['#ef476f', '#ff9f1c', '#ffd23f', '#19b87a', '#2ec4b6', '#5b7cfa', '#9b5de5', '#ff77c8', '#f4f4f6', '#3d405b', '#c68642', '#a8e6ff'];
-const CLAY = ['pull', 'puff', 'dent', 'smudge', 'smooth'];
+const CLAY = ['pull', 'puff', 'dent', 'smudge', 'smooth', 'pinch'];
 const KNIVES = ['slice', 'slot', 'window', 'free'];
 
 /* ================================================================ icons */
@@ -107,6 +112,7 @@ const ICONS = {
   dent: '<path d="M3 11h4c1 9 9 9 10 0h4M12 2v8M9 7l3 3 3-3"/>',
   smudge: '<path d="M3 15c4-8 7 5 11-2s5-5 7-3M16 7l5 3-3 4"/>',
   smooth: '<path d="M3 9c3-3 6 3 9 0s6 3 9 0M3 17h18"/>',
+  pinch: '<path d="M3 12h6M15 12h6M6 9l3 3-3 3M18 9l-3 3 3 3M12 4v16"/>',
   slice: '<path d="M4 20 20 4M7 7H4v3M17 17h3v-3"/>',
   slot: '<path d="M4 17 17 4M7 20 20 7"/>',
   window: '<path d="M3 3h18v18H3z"/><path d="M8 8h8v8H8z" stroke-dasharray="3 2"/>',
@@ -412,23 +418,10 @@ function makeMaterial() {
       }
       #endif`);
     shader.vertexShader = `
-      #ifdef SOFT_BODY
-      attribute vec2 aSoft; uniform vec3 uHair[6]; uniform vec3 uHem[6];
-      ${SOFT_GLSL('uHair')}
-      ${SOFT_GLSL('uHem')}
-      #endif
       uniform int uMode; uniform float uTime; uniform float uEnergy;
       uniform vec3 uOffset; uniform vec3 uCenter; uniform vec3 uHalf;
       varying vec3 vMicroPos; varying vec3 vMicroNormal; varying vec3 vMicroX; varying vec3 vMicroY; varying vec3 vMicroZ;
     ${shader.vertexShader}`.replace('#include <project_vertex>', `
-      #ifdef SOFT_BODY
-      // hanging hair and hems trail behind and settle (soft-motion.js)
-      #ifdef USE_SKINNING
-      transformed += uHemBend(position, aSoft.y);
-      #else
-      transformed += uHairBend(position, aSoft.x);
-      #endif
-      #endif
       #include <project_vertex>
       vec3 microScale = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
       #ifdef USE_SKINNING
@@ -1182,13 +1175,10 @@ function buildLibrary() {
   $('#electronicsSection').hidden = true;
   const peopleGrid = section('people', 'People');
   for (const [kind, spec] of Object.entries(PEOPLE)) {
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
-    const figure = window.TechSparxHumans?.portrait(kind, material) ?? new THREE.Mesh(makePerson({ kind }, true), material);
-    const image = thumbnail(figure);
-    figure.traverse((o) => o.geometry?.dispose());
-    material.dispose();
-    peopleGrid.append(libraryButton({ name: spec.name, image, tip: spec.tip },
-      () => working('Adding', () => { const person = window.TechSparxHumans?.newcomer(kind) ?? defaultPerson(kind); spawn(makePerson(person), spec.name, { person }); })));
+    peopleGrid.append(libraryButton({ name: spec.name, image: photoOf(kind), tip: spec.tip }, () => working('Adding', async () => {
+      if (!await people.again()) { toast('The people could not be loaded. Check your connection and try again.'); return; }
+      const person = window.TechSparxHumans.newcomer(kind); spawn(makePerson(person), spec.name, { person });
+    })));
   }
   peopleGrid.append(libraryButton({ name: 'Scanned Face', image: 'public/models/actor_head.png', tip: 'Look at a real scanned human face up close, and move its brows, eyes and mouth.' },
     () => import('./actor-studio.js').then((m) => m.openActorStudio(app)).catch((e) => { console.warn('actor-studio.js did not load', e); toast('The face could not be opened. Check your connection and try again.'); })));
@@ -1684,11 +1674,15 @@ function startStroke(hit) {
   if (state.brush === 'pull') {
     stroke.grabbed = verticesInBrush(data, point, normal).list;
     stroke.original = data.points.slice();
+    if (state.symmetry) stroke.twin = verticesInBrush(data, mirrored(point), mirrored(normal)).list;
   } else if (state.brush !== 'smudge') {
     dab(stroke, point, normal);
   }
   return stroke;
 }
+
+// Symmetry: whatever you do on one side also happens on the other, left to right through the middle of the shape.
+const mirrored = (v) => new THREE.Vector3(-v.x, v.y, v.z);
 
 // Points inside the brush circle, with a soft edge. Skips the far side of thin parts.
 function verticesInBrush(data, center, normal) {
@@ -1717,6 +1711,10 @@ function verticesInBrush(data, center, normal) {
 }
 
 function dab(stroke, center, normal, motion) {
+  dabOnce(stroke, center, normal, motion);
+  if (state.symmetry) dabOnce(stroke, mirrored(center), mirrored(normal), motion && mirrored(motion));
+}
+function dabOnce(stroke, center, normal, motion) {
   const { data } = stroke;
   const { points, neighbors } = data;
   const { list, radius } = verticesInBrush(data, center, normal);
@@ -1727,6 +1725,14 @@ function dab(stroke, center, normal, motion) {
       points[i * 3] += normal.x * amount * w;
       points[i * 3 + 1] += normal.y * amount * w;
       points[i * 3 + 2] += normal.z * amount * w;
+    }
+  } else if (state.brush === 'pinch') {           // towards the middle of the brush, along the surface only
+    const k = 0.12 + power * 0.22;
+    for (const [i, w] of list) {
+      const dx = center.x - points[i * 3], dy = center.y - points[i * 3 + 1], dz = center.z - points[i * 3 + 2], up = dx * normal.x + dy * normal.y + dz * normal.z;
+      points[i * 3] += (dx - normal.x * up) * w * k;
+      points[i * 3 + 1] += (dy - normal.y * up) * w * k;
+      points[i * 3 + 2] += (dz - normal.z * up) * w * k;
     }
   } else if (state.brush === 'smudge') {
     const k = Math.min(1, 0.35 + power);
@@ -1778,6 +1784,12 @@ function continueStroke(event) {
       points[i * 3 + 1] = stroke.original[i * 3 + 1] + motion.y * w;
       points[i * 3 + 2] = stroke.original[i * 3 + 2] + motion.z * w;
     }
+    for (const [i, w] of stroke.twin ?? []) {      // where both sides meet, each point goes half of each way
+      const both = stroke.grabbed.some(([j]) => j === i);
+      points[i * 3] = (both ? points[i * 3] : stroke.original[i * 3]) - motion.x * w;
+      points[i * 3 + 1] = both ? Math.max(points[i * 3 + 1], stroke.original[i * 3 + 1] + motion.y * w) : stroke.original[i * 3 + 1] + motion.y * w;
+      points[i * 3 + 2] = both ? points[i * 3 + 2] : stroke.original[i * 3 + 2] + motion.z * w;
+    }
     updateStrokeGeometry(stroke);
     return;
   }
@@ -1795,7 +1807,7 @@ function continueStroke(event) {
 
 // Holding still keeps puffing, denting or smoothing.
 setInterval(() => {
-  if (gesture?.type !== 'sculpt' || !['puff', 'dent', 'smooth'].includes(state.brush)) return;
+  if (gesture?.type !== 'sculpt' || !['puff', 'dent', 'smooth', 'pinch'].includes(state.brush)) return;
   aimAt(lastPointer.x, lastPointer.y);
   const hit = raycaster.intersectObject(gesture.obj, false)[0];
   if (!hit) return;
@@ -2922,7 +2934,7 @@ function saveFile(data, name, type) {
 function exportGroup(matrix) {
   const group = new THREE.Group();
   for (const obj of world.children) {
-    if (obj.userData.hole) continue;
+    if (obj.userData.hole || obj.userData.ownWorld) continue;
     obj.updateMatrixWorld();
     const g = obj.geometry.clone().applyMatrix4(obj.matrixWorld).applyMatrix4(matrix);
     const opacity = obj.userData.opacity;
@@ -2951,7 +2963,7 @@ function exportGroup(matrix) {
 const disposeGroup = (group) => group.children.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
 
 function needShapes() {
-  if (world.children.some((o) => !o.userData.hole)) return false;
+  if (world.children.some((o) => !o.userData.hole && !o.userData.ownWorld)) return false;
   toast('Add a solid shape first.');
   return true;
 }
@@ -3036,6 +3048,7 @@ const HINTS = {
   dent: 'Drag or hold on a shape to press a dip.',
   smudge: 'Drag across a shape to smear it.',
   smooth: 'Drag over rough spots to smooth them.',
+  pinch: 'Drag along an edge to pull the clay together and make it sharp.',
   slice: 'Draw a line across a shape. The smaller part comes off. Right-drag to look around.',
   slot: 'Draw a line across a shape to cut an even gap. Right-drag to look around.',
   window: 'Drag on a side of a shape to cut a window. Drag empty space to look around.',
@@ -3398,10 +3411,10 @@ initRaytracer(app);           // Z: shading modes and Studio Ray Trace
 initProKeys(app);             // after the studio and scapes: it draws the axis gizmo over each frame
 initModifiers(app);
 initMeshEdit(app);
-initHumansPro(app);           // after sit.js: faces, moods, gaze and hair on the live figures
+initFaces(app);               // after sit.js: expressions, blinks, gaze and speech on the live figures
 initNpcAI(app);               // people who roam, sit, tinker and chat on their own
 initSurfaceGlide(app);        // dragged shapes ease into place
-window.TechSparxHumans?.init(app);        // smooth bodies, upbringings, voices, subtitles and first-person play (humans-living.js)
+window.TechSparxHumans?.init(app);        // movement, upbringings, voices, subtitles and first-person play (humans-living.js)
 initActionPill(app);          // the quick actions under a picked shape
 initGlide(app);               // panels that pick up, glide and dock
 initCadStudio(app);           // the Part Workshop: editable parts, machines, STEP / STL / 3MF files
@@ -3420,6 +3433,14 @@ initPlayKit(app);             // the World tool: ground brush, spawn and jump pa
 initWorkshopLab(app);         // Hero Lab: faces, bodies, moves, attacks, snap dots, car panels, Export Game Pack
 initQuests(app);              // quests, dialogue and rewards for people
 initMobile(app);
+// The game side. If one of these fails, the rest of TechSparx still opens.
+for (const [name, start] of [
+  ['own-world.js', initOwnWorld],            // your own open world: spline road, city, hills, weather
+  ['play-physics.js', initPlayPhysics],      // breaking things: Jolt, or the solver built in
+  ['play-runtime.js', initPlayRuntime],      // Play Game (Alt+P): third person, rope, cars, tumbling, slow motion, photos
+  ['blueprints.js', initBlueprints],         // WHEN / DO cards
+  ['shell.js', initShell],                   // the two modes, the vault, the dock and the starter worlds, last: it arranges what is there
+]) try { start(app); } catch (error) { console.error(`${name} did not start`, error); }
 rememberToolDefaults();
 resize();
 // One loop, started once every shader is ready (frame-loop.js).

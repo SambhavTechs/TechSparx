@@ -102,6 +102,11 @@ export const PRESETS = {
   neon: { label: 'Neon Glow', metalness: 0, roughness: 0.35, transmission: 0, clearcoat: 0.4, emission: 4, detail: 'fine', grain: [9, 0.01, 0.05], ccRough: 0.1 },
   carbon: { label: 'Carbon Fiber', metalness: 0.3, roughness: 0.34, transmission: 0, clearcoat: 1, emission: 0, detail: 'weave', grain: [5, 0.05, 0.4], tint: 0.28, ccRough: 0.04 },
   matte: { label: 'Matte Plastic', metalness: 0, roughness: 0.78, transmission: 0, clearcoat: 0, emission: 0, detail: 'fine', grain: [9, 0.03, 0.12], ccRough: 0.3 },
+  skin: { label: 'Realistic Skin', metalness: 0, roughness: 0.5, transmission: 0.06, clearcoat: 0.18, emission: 0, detail: 'clay', grain: [26, 0.045, 0.16], thickness: 1.2, ior: 1.4, sheen: 0.35, ccRough: 0.42 },
+  eyes: { label: 'Wet Eyes', metalness: 0, roughness: 0.12, transmission: 0, clearcoat: 1, emission: 0, detail: 'fine', grain: [10, 0.004, 0.04], ior: 1.376, ccRough: 0.02 },
+  clearglass: { label: 'Clear Glass', metalness: 0, roughness: 0.03, transmission: 1, clearcoat: 1, emission: 0, detail: 'fine', grain: [10, 0.002, 0.02], thickness: 0.4, ior: 1.52, ccRough: 0.01 },
+  stone: { label: 'Stone', metalness: 0, roughness: 0.9, transmission: 0, clearcoat: 0, emission: 0, detail: 'clay', grain: [4, 0.16, 0.3], ccRough: 0.4 },
+  wood: { label: 'Wood', metalness: 0, roughness: 0.62, transmission: 0, clearcoat: 0.15, emission: 0, detail: 'brushed', grain: [5, 0.11, 0.28], ccRough: 0.35 },
 };
 const SLIDERS = [
   { key: 'metalness', label: 'Metallic', max: 1, step: 0.01 },

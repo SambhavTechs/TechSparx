@@ -13,23 +13,23 @@ import { rooms, stock, shopBay, FITTINGS } from './facades.js';
 const { PI } = Math, TAU = PI * 2;
 const PX = 76, PZ = 64, BX = 31, BZ = 25, ROAD = 7, LOW = -0.15, LANE = 1.9, COLS = 10, ROWS = 7;
 const nodeX = (a) => (a - 4.5) * PX, nodeZ = (b) => (b - 4.5) * PZ;
-const SHOPS = ['SOL BAKERY', 'MARLOW BOOKS', 'JUNIPER CAFE', 'BLUE HERON DIVE', 'KITE & CO', 'THE PALM ROOM', 'NORTHSIDE RECORDS', 'LUNA LAUNDRY', 'HARBOR HARDWARE', 'FERRO CYCLES', 'MANGO STAND', "ADA'S FLOWERS", 'PIXEL REPAIR', 'TIDAL YOGA', 'COPPER POT', 'LITTLE REEF'];
+export const SHOPS = ['SOL BAKERY', 'MARLOW BOOKS', 'JUNIPER CAFE', 'BLUE HERON DIVE', 'KITE & CO', 'THE PALM ROOM', 'NORTHSIDE RECORDS', 'LUNA LAUNDRY', 'HARBOR HARDWARE', 'FERRO CYCLES', 'MANGO STAND', "ADA'S FLOWERS", 'PIXEL REPAIR', 'TIDAL YOGA', 'COPPER POT', 'LITTLE REEF'];
 
 /* ------------------------------------------------------------ painted surfaces */
 
-const paper = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
-const picture = (c, color = true) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (color) t.colorSpace = THREE.SRGBColorSpace; return t; };
-const grit = (x, w, h, n, r, a = 0.06) => { for (let i = 0; i < n; i++) { const v = r() < 0.5 ? 0 : 255; x.fillStyle = `rgba(${v},${v},${v},${r() * a})`; x.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2); } };
+export const paper = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
+export const picture = (c, color = true) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (color) t.colorSpace = THREE.SRGBColorSpace; return t; };
+export const grit = (x, w, h, n, r, a = 0.06) => { for (let i = 0; i < n; i++) { const v = r() < 0.5 ? 0 : 255; x.fillStyle = `rgba(${v},${v},${v},${r() * a})`; x.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2); } };
 
 // One picture covers 4 windows by 4 floors. Colour, height and shine are painted together so they always line up.
-const STYLE = {
+export const STYLE = {
   brick: { wall: '#ffffff', bricks: true, win: [0.26, 0.2, 0.48, 0.6], panes: [2, 2], frame: '#ece6da', bay: 3.3 },
   stone: { wall: '#ffffff', blocks: true, win: [0.24, 0.14, 0.52, 0.7], panes: [2, 3], frame: '#4a4a48', bay: 3.6 },
   stucco: { wall: '#ffffff', win: [0.16, 0.06, 0.68, 0.76], panes: [2, 1], frame: '#f7f7f4', bay: 4, balcony: true },
   concrete: { wall: '#f0eeea', win: [0.05, 0.26, 0.9, 0.52], panes: [3, 1], frame: '#33373c', bay: 4 },
   glass: { wall: '#5e666e', win: [0.02, 0.03, 0.96, 0.92], panes: [2, 1], frame: '#717a83', bay: 3 },
 };
-function facade(name, night) {
+export function facade(name, night) {
   const s = STYLE[name], S = 1024, B = S / 4, r = rng(name.length * 91 + 3), [cc, c] = paper(S), [hc, h] = paper(S), [mc, m] = paper(S), [ec, e] = paper(512);
   c.fillStyle = s.wall; c.fillRect(0, 0, S, S); h.fillStyle = '#b0b0b0'; h.fillRect(0, 0, S, S); m.fillStyle = 'rgb(255,226,0)'; m.fillRect(0, 0, S, S); e.fillStyle = '#000'; e.fillRect(0, 0, 512, 512);
   if (s.bricks) for (let y = 0; y < 128; y++) for (let x = -1; x < 32; x++) { const px = x * 32 + (y % 2) * 16, v = 205 + r() * 50; c.fillStyle = `rgb(${v},${v - r() * 14},${v - r() * 18})`; c.fillRect(px + 1, y * 8 + 1, 30, 6); h.fillStyle = `rgb(${200 + r() * 30},0,0)`; const g = 190 + r() * 40; h.fillStyle = `rgb(${g},${g},${g})`; h.fillRect(px + 1, y * 8 + 1, 30, 6); }
@@ -56,7 +56,7 @@ function facade(name, night) {
   const lights = picture(ec); lights.repeat.set(0.5, 0.5);
   return new THREE.MeshStandardMaterial({ vertexColors: true, map: picture(cc), bumpMap: picture(hc, false), bumpScale: 2.2, roughnessMap: picture(mc, false), metalnessMap: picture(mc, false), roughness: 1, metalness: 1, emissive: 0xffffff, emissiveMap: lights, emissiveIntensity: night * 1.3, envMapIntensity: 1.15 });
 }
-function shopFront(night) {                                    // 4 shops side by side, glass from knee height
+export function shopFront(night) {                                    // 4 shops side by side, glass from knee height
   const [cc, c] = paper(2048, 512), [mc, m] = paper(2048, 512), [ec, e] = paper(1024, 256), r = rng(77);
   c.fillStyle = '#e9e5dd'; c.fillRect(0, 0, 2048, 512); m.fillStyle = 'rgb(255,200,0)'; m.fillRect(0, 0, 2048, 512); e.fillStyle = '#000'; e.fillRect(0, 0, 1024, 256);
   for (let i = 0; i < 4; i++) {
@@ -91,14 +91,14 @@ function roadPaint(cross) {                                    // a street from 
   const map = picture(cc); map.anisotropy = 16;
   return new THREE.MeshStandardMaterial({ map, roughness: 0.93 });
 }
-function paving() {
+export function paving() {
   const [cc, c] = paper(512), [hc, h] = paper(512), r = rng(41);
   c.fillStyle = '#8d8a83'; c.fillRect(0, 0, 512, 512); h.fillStyle = '#707070'; h.fillRect(0, 0, 512, 512);
   for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const v = 176 + r() * 24; c.fillStyle = `rgb(${v},${v - 3},${v - 10})`; c.fillRect(i * 128 + 1.5, j * 128 + 1.5, 125, 125); h.fillStyle = '#c0c0c0'; h.fillRect(i * 128 + 2, j * 128 + 2, 124, 124); }
   grit(c, 512, 512, 16000, r, 0.1); for (let i = 0; i < 16; i++) { c.fillStyle = 'rgba(60,56,50,.16)'; c.beginPath(); c.arc(r() * 512, r() * 512, 2 + r() * 5, 0, TAU); c.fill(); }
   return new THREE.MeshStandardMaterial({ vertexColors: true, map: picture(cc), bumpMap: picture(hc, false), bumpScale: 1.2, roughness: 0.88 });
 }
-function signs(night) {
+export function signs(night) {
   const [cc, c] = paper(1024), r = rng(15), ink = ['#fff5e2', '#ffd27a', '#e9f6ff', '#ffe1ea'], back = ['#22403a', '#6a2b26', '#20324f', '#2b2b2e', '#7a4a1c', '#4a2450'];
   SHOPS.forEach((s, i) => { const x = (i % 2) * 512, y = Math.floor(i / 2) * 128; c.fillStyle = back[i % back.length]; c.fillRect(x, y, 512, 128); c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = 3; c.strokeRect(x + 9, y + 9, 494, 110); c.fillStyle = ink[Math.floor(r() * 4)]; c.textAlign = 'center'; c.textBaseline = 'middle'; let size = 62; do { c.font = `700 ${size}px ${i % 3 ? 'Georgia, serif' : 'Trebuchet MS, sans-serif'}`; size -= 3; } while (c.measureText(s).width > 450); c.fillText(s, x + 256, y + 67); });
   const map = picture(cc);

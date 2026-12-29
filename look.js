@@ -26,21 +26,15 @@ export const FINISH = {
 const SOFT = /couch|sofa|armchair|bed|pillow|cushion|rug|mattress|blanket|curtain|towel|ottoman|beanbag/i;
 const HARD = /table|chair|stool|desk|shelf|shelves|cabinet|bench|dresser|wardrobe|bookcase|drawer|cupboard|counter/i;
 const WOODEN = ['Table', 'Chair'];    // basic shapes that are wood all through
-const SHOE = '#26242c', EYE = '#1d1b22', SCLERA = '#f4efe8', BACKPACK = '#ef476f';   // fixed colors in people.js
 
-// Tell the shader what kind of thing this is. For a person, also which vertex colors are
-// skin (1), hair (3), clothes (0), shoes (4) and eyes (5): the shader picks detail by color.
+// Tell the shader what kind of thing this is.
 function giveSurface(obj, finish) {
   const u = obj.material.userData.wiggle;
   if (!u?.uSurf) return;
-  const p = obj.userData.person;
   let mode = 0, palette = [];
   if (finish === 'person') {
     mode = 1;
-    // A figure painted all one color is like a statue: no skin or cloth.
-    // (the eye whites get the same wet coat as the irises; a jacket or lab coat is cloth)
-    const outer = ['jacket', 'labcoat', 'suit'].includes(p.outfit) && p.outer ? p.outer : BACKPACK;
-    if (!p.paint) palette = [[p.skin, 1], [p.hairColor, 3], [p.shirt, 0], [p.pants, 0], [SHOE, 4], [EYE, 5], [SCLERA, 5], [outer, 0]];
+    // the live figure has its own skin and cloth (human-cast.js); this still copy is only seen when it is cut or pictured
   } else if (finish === 'textile') mode = 2;
   else if (finish === 'woodwork') mode = WOODEN.includes(obj.userData.name) ? 4 : 3;
   u.uSurf.value = mode;

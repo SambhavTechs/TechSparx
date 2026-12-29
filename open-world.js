@@ -34,7 +34,7 @@ export function noise(x, y) {
   return lerp(lerp(hash(i, j), hash(i + 1, j), u), lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v);
 }
 export const fbm = (x, y, n = 4) => { let s = 0, a = 0.5, t = 0; for (let i = 0; i < n; i++) { s += a * noise(x, y); t += a; a *= 0.5; const k = x * 1.62 - y * 1.21 + 3.7; y = x * 1.21 + y * 1.62 + 8.3; x = k; } return s / t; };
-const ridge = (x, y, n = 5) => { let s = 0, a = 0.5, t = 0, w = 1; for (let i = 0; i < n; i++) { let v = 1 - Math.abs(noise(x, y) * 2 - 1); v *= v * w; w = clamp(v * 1.7, 0, 1); s += v * a; t += a; a *= 0.5; const k = x * 1.7 - y * 1.1 + 1.3; y = x * 1.1 + y * 1.7 + 4.1; x = k; } return s / t; };
+export const ridge = (x, y, n = 5) => { let s = 0, a = 0.5, t = 0, w = 1; for (let i = 0; i < n; i++) { let v = 1 - Math.abs(noise(x, y) * 2 - 1); v *= v * w; w = clamp(v * 1.7, 0, 1); s += v * a; t += a; a *= 0.5; const k = x * 1.7 - y * 1.1 + 1.3; y = x * 1.1 + y * 1.7 + 4.1; x = k; } return s / t; };
 
 // Soft tiling noise as a picture: four different patterns in its four channels.
 function noiseTexture(size = 256) {
@@ -242,13 +242,19 @@ function boulder(k) {
 
 /* ------------------------------------------------------------------ places */
 
-const MOODS = {
+// haze: how thick the air is. cover: how much more cloud than usual. wet: how wet the streets are. rain, storm, neon: what they say.
+export const MOODS = {
   day: { sun: [0.45, 0.75, 0.5], sunColor: 0xfff1dc, power: 3.3, zenith: '#2f6fc4', horizon: '#c4dcec', cloud: '#ffffff', shade: '#a9b9cb', fill: ['#cfe2ff', '#7c7566', 0.5], fog: '#c6d9e6', exposure: 0.95, env: 0.8, night: 0 },
   sunset: { sun: [-0.62, 0.42, 0.66], sunColor: 0xffb877, power: 4.6, zenith: '#3f66a8', horizon: '#ffc083', cloud: '#ffd9b0', shade: '#a08a94', fill: ['#d9d3d0', '#8a6d52', 0.55], fog: '#e8c3a0', exposure: 1.1, env: 0.8, night: 0.5 },
   night: { sun: [-0.4, 0.62, 0.55], sunColor: 0x9db7ff, power: 0.7, zenith: '#050a1c', horizon: '#25335c', cloud: '#2c3a60', shade: '#141c36', fill: ['#4a5c94', '#22222c', 0.5], fog: '#18213d', exposure: 1.15, env: 0.75, night: 1 },
+  misty: { sun: [0.3, 0.8, 0.4], sunColor: 0xe8eef5, power: 1.25, zenith: '#8b9aa8', horizon: '#c3ccd2', cloud: '#d8dee3', shade: '#98a3ad', fill: ['#d6dee6', '#6f6e68', 0.9], fog: '#bcc6cc', exposure: 1, env: 0.95, night: 0.12, haze: 4.2, cover: 0.16, wet: 0.3 },
+  neon: { sun: [-0.4, 0.62, 0.55], sunColor: 0x8fa4ff, power: 0.5, zenith: '#070514', horizon: '#3b1d52', cloud: '#3a2350', shade: '#140f26', fill: ['#5a4a9c', '#2a1a2c', 0.55], fog: '#1d1230', exposure: 1.2, env: 0.8, night: 1, haze: 1.8, cover: 0.04, wet: 1, rain: 0.5, neon: 1 },
+  storm: { sun: [0.3, 0.7, 0.4], sunColor: 0xb8c6d8, power: 0.65, zenith: '#28323d', horizon: '#5c6872', cloud: '#59636d', shade: '#2a323b', fill: ['#8494a4', '#3b3d3c', 0.7], fog: '#55616a', exposure: 1.05, env: 0.75, night: 0.55, haze: 3, cover: 0.2, wet: 1, rain: 1, storm: 1 },
 };
+// The mood picked in the World panel wins over the one a map comes with (own-world.js).
+export const weather = { pick: null };
 const SEA = -0.9;
-const PLACES = {
+export const PLACES = {
   bay: {
     grass(x, z, h, slope) { return Math.max(Math.abs(x) - 356, -z - 302) < 0 ? 0 : smooth(0.2, 0.7, h) * smooth(0.75, 0.45, slope) * smooth(110, 60, z); }, stony: () => 0,
     city: true, reach: 1700, bounds: [-560, 560, -620, 230], snow: 1e9,
@@ -295,9 +301,9 @@ export const mapDetail = { get value() { return quality; }, set(v) { if (LEVELS[
 export async function buildMap(app, spec, { time, renderer }) {
   const gl = renderer.getContext(), chip = gl.getExtension('WEBGL_debug_renderer_info'), small = /intel|mali|adreno|powervr|swiftshader/i.test(chip ? gl.getParameter(chip.UNMASKED_RENDERER_WEBGL) : '');
   if (!picked && (small || (app.graphics?.level ?? 3) < 3)) quality = 'balanced';      // built-in graphics start light; the Detail menu goes all the way up
-  const place = PLACES[spec.map], mood = MOODS[spec.mood], L = { ...LEVELS[quality], id: quality }, group = new THREE.Group(), sunDir = new THREE.Vector3(...mood.sun).normalize(), sea = place.level ?? SEA;
+  const place = PLACES[spec.map], sky0 = MOODS[weather.pick] ?? MOODS[spec.mood], mood = { ...sky0 }, L = { ...LEVELS[quality], id: quality }, group = new THREE.Group(), sunDir = new THREE.Vector3(...mood.sun).normalize(), sea = place.level ?? SEA;
   group.name = `scape:${spec.id}`;
-  const shared = { uTime: time, uNight: { value: mood.night }, uNoise: { value: noiseTexture() } }, updates = [], lods = [];
+  const shared = { uTime: time, uNight: { value: mood.night }, uNoise: { value: noiseTexture() }, uWet: { value: mood.wet ?? 0 } }, updates = [], lods = [], redo = [];
   const add = (o, { cast = false, receive = true, veil = false } = {}) => { o.raycast = () => {}; o.castShadow = cast; o.receiveShadow = receive; if (veil) app.overlays.push(o); group.add(o); return o; };
 
   /* ---- the ground: a grid that is finer near the middle, in tiles so what is behind you is skipped */
@@ -338,28 +344,43 @@ export async function buildMap(app, spec, { time, renderer }) {
         gTilt = mix(vec3(flat_.x, 0.0, flat_.y) * (1.0 - snow_ * 0.6), mix(vec3(face_.x, face_.y, 0.0), vec3(0.0, face_.y, face_.x), side_), gRock);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(gTilt, 0.0)).xyz);');
   };
-  const tiles = 8, tone = new THREE.Color(), W = N + 1;
-  for (let tj = 0; tj < tiles; tj++) for (let ti = 0; ti < tiles; ti++) {
-    const i0 = Math.floor((ti / tiles) * N), i1 = Math.floor(((ti + 1) / tiles) * N), j0 = Math.floor((tj / tiles) * N), j1 = Math.floor(((tj + 1) / tiles) * N), w = i1 - i0 + 1, n = w * (j1 - j0 + 1), P = new Float32Array(n * 3), Nn = new Float32Array(n * 3), C = new Float32Array(n * 3), I = [];
+  const tiles = 8, tone = new THREE.Color(), W = N + 1, plots = [];
+  function survey({ i0, i1, j0, j1, w, P, Nn, C }) {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const k = (j - j0) * w + i - i0, h = hs[j * W + i], a = Math.max(0, i - 1), b = Math.min(N, i + 1), c = Math.max(0, j - 1), d = Math.min(N, j + 1), sx = (hs[j * W + b] - hs[j * W + a]) / (line[b] - line[a]), sz = (hs[d * W + i] - hs[c * W + i]) / (line[d] - line[c]), l = Math.hypot(sx, 1, sz);
-      P.set([line[i], h, line[j]], k * 3); Nn.set([-sx / l, 1 / l, -sz / l], k * 3);
+      P[k * 3] = line[i]; P[k * 3 + 1] = h; P[k * 3 + 2] = line[j]; Nn[k * 3] = -sx / l; Nn[k * 3 + 1] = 1 / l; Nn[k * 3 + 2] = -sz / l;
       place.color(h, Math.hypot(sx, sz), line[i], line[j], tone); tone.toArray(C, k * 3);
-      if (i < i1 && j < j1 && !(hidden(line[i], line[j]) && hidden(line[i + 1], line[j + 1]))) I.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
     }
+  }
+  for (let tj = 0; tj < tiles; tj++) for (let ti = 0; ti < tiles; ti++) {
+    const i0 = Math.floor((ti / tiles) * N), i1 = Math.floor(((ti + 1) / tiles) * N), j0 = Math.floor((tj / tiles) * N), j1 = Math.floor(((tj + 1) / tiles) * N), w = i1 - i0 + 1, n = w * (j1 - j0 + 1), P = new Float32Array(n * 3), Nn = new Float32Array(n * 3), C = new Float32Array(n * 3), I = [], plot = { i0, i1, j0, j1, w, P, Nn, C };
+    survey(plot);
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) if (!(hidden(line[i], line[j]) && hidden(line[i + 1], line[j + 1]))) { const k = (j - j0) * w + i - i0; I.push(k, k + w, k + 1, k + 1, k + w, k + w + 1); }
     if (!I.length) continue;
-    const g = new THREE.BufferGeometry();
+    const g = plot.g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(Nn, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.setIndex(I);
+    plots.push(plot);
     add(new THREE.Mesh(g, earth));
     if (ti === 0) await pause();
+  }
+  // The ground changed inside this square: hills painted or a road moved (own-world.js).
+  function reshape(x0 = -R, z0 = -R, x1 = R, z1 = R) {
+    const a = cell(clamp(x0, -R, R)), b = Math.min(N, cell(clamp(x1, -R, R)) + 1), c = cell(clamp(z0, -R, R)), d = Math.min(N, cell(clamp(z1, -R, R)) + 1);
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) hs[j * W + i] = place.height(line[i], line[j]);
+    for (const p of plots) {
+      if (p.i1 < a - 1 || p.i0 > b + 1 || p.j1 < c - 1 || p.j0 > d + 1) continue;
+      survey(p); for (const k of ['position', 'normal', 'color']) p.g.attributes[k].needsUpdate = true; p.g.computeBoundingSphere();
+    }
+    for (const again of redo) again(x0, z0, x1, z1);
   }
 
   /* ---- water: rolling waves, fine ripples, shallows you can see through and foam at the edge */
   {
-    const M = L.sea, P = [], D = [], I = [], at = new Map(), wl = (t) => 2600 * (0.2 * t + 0.8 * t * t * t), cz = place.city ? 190 : 200, cx = place.city ? 0 : 90, need = (x, z) => (place.city ? z > 95 : Math.hypot(x - 90, z - 215) < 330) && place.height(x, z) < sea + 2.5;
+    const M = L.sea, P = [], D = [], I = [], at = new Map(), wl = (t) => 2600 * (0.2 * t + 0.8 * t * t * t), cz = place.city ? 190 : place.town ? 0 : 200, cx = place.city || place.town ? 0 : 90, need = (x, z) => (place.city ? z > 95 : place.town ? Math.hypot(x, z) < 620 : Math.hypot(x - 90, z - 215) < 330) && place.height(x, z) < sea + 2.5;
     const vert = (i, j) => { const key = j * (M + 1) + i; let k = at.get(key); if (k === undefined) { const x = cx + wl((i / M) * 2 - 1), z = cz + wl((j / M) * 2 - 1); k = P.length / 3; P.push(x, sea, z); D.push(sea - (Math.abs(x) < R && z < R ? place.height(x, z) : -16)); at.set(key, k); } return k; };
     for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const x = cx + wl(((i + 0.5) / M) * 2 - 1), z = cz + wl(((j + 0.5) / M) * 2 - 1); if (!need(x, z)) continue; const a = vert(i, j), b = vert(i + 1, j), c = vert(i, j + 1), d = vert(i + 1, j + 1); I.push(a, c, b, b, c, d); }
     const g = new THREE.BufferGeometry(), calm = place.city ? 1 : 0.18;
+    if (!P.length) { P.push(0, -99, 0, 0, -99, 0, 0, -99, 0); D.push(0, 0, 0); I.push(0, 1, 2); }                                  // a dry world
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setAttribute('aDepth', new THREE.Float32BufferAttribute(D, 1)); g.setIndex(I);
     const water = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.07, metalness: 0, transparent: true, envMapIntensity: 1.35 });
     water.onBeforeCompile = (s) => {
@@ -392,9 +413,14 @@ export async function buildMap(app, spec, { time, renderer }) {
   /* ---- the sky, and the light it gives */
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { ...shared, uSun: { value: sunDir }, uSunColor: { value: new THREE.Color(mood.sunColor) }, uZenith: { value: new THREE.Color(mood.zenith) }, uHorizon: { value: new THREE.Color(mood.horizon) }, uCloud: { value: new THREE.Color(mood.cloud) }, uShade: { value: new THREE.Color(mood.shade) }, uFog: { value: new THREE.Color(mood.fog) }, uDisc: { value: 1 } },
+    uniforms: { ...shared, uCover: { value: mood.cover ?? 0 }, uDeep: { value: L.id === 'balanced' ? 0 : 1 }, uSun: { value: sunDir }, uSunColor: { value: new THREE.Color(mood.sunColor) }, uZenith: { value: new THREE.Color(mood.zenith) }, uHorizon: { value: new THREE.Color(mood.horizon) }, uCloud: { value: new THREE.Color(mood.cloud) }, uShade: { value: new THREE.Color(mood.shade) }, uFog: { value: new THREE.Color(mood.fog) }, uDisc: { value: 1 } },
     vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec3 vDir; uniform sampler2D uNoise; uniform float uTime, uNight, uDisc; uniform vec3 uSun, uSunColor, uZenith, uHorizon, uCloud, uShade, uFog;
+    fragmentShader: `varying vec3 vDir; uniform sampler2D uNoise; uniform float uTime, uNight, uDisc, uCover, uDeep; uniform vec3 uSun, uSunColor, uZenith, uHorizon, uCloud, uShade, uFog;
+      // how thick the cloud is at a point of the layer; y runs from its flat base to its tops
+      float puff(vec3 p, vec2 drift) {
+        float n = texture2D(uNoise, p.xz * 0.055 + drift).r * 0.6 + texture2D(uNoise, p.xz * 0.16 + vec2(p.y * 0.05, p.y * 0.03) + drift * 1.6).g * 0.3 + texture2D(uNoise, p.xz * 0.55 + vec2(p.y * 0.13, -p.y * 0.09) + drift * 2.4).b * 0.13;
+        return smoothstep(0.5 - uCover, 0.7 - uCover * 0.8, n - 0.17 * p.y * p.y - 0.1 * smoothstep(0.16, 0.0, p.y));
+      }
       void main() {
         vec3 d = normalize(vDir); float h = max(d.y, 0.0), s = max(dot(d, uSun), 0.0);
         vec3 col = mix(uHorizon, uZenith, pow(h, 0.5));
@@ -404,9 +430,24 @@ export async function buildMap(app, spec, { time, renderer }) {
         if (d.y > 0.015) {
           vec2 p = d.xz / (d.y + 0.14); vec2 drift = uTime * vec2(0.0011, 0.0004);
           float big = texture2D(uNoise, p * 0.055 + drift).r, mid = texture2D(uNoise, p * 0.16 + drift * 1.6).g, fine = texture2D(uNoise, p * 0.55 + drift * 2.4).b;
-          float n = big * 0.6 + mid * 0.3 + fine * 0.13, cover = smoothstep(0.5, 0.66, n) * smoothstep(0.015, 0.16, d.y);
+          float n = big * 0.6 + mid * 0.3 + fine * 0.13, cover = smoothstep(0.5 - uCover, 0.66 - uCover * 0.8, n) * smoothstep(0.015, 0.16, d.y);
+          if (uDeep > 0.5) {
+            // walk through the layer: light that gets in is scattered, light from the sun has to come through the cloud above
+            vec3 step_ = vec3(d.xz / (d.y + 0.14) * 0.055, 0.1), at_ = vec3(p, 0.0); at_ = at_.xzy; float clear_ = 1.0; vec3 glow_ = vec3(0.0);
+            float shake = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453); at_ += vec3(step_.x, step_.z, step_.y) * shake;
+            for (int i = 0; i < 10; i++) {
+              float c = puff(at_, drift);
+              if (c > 0.01) {
+                float above = puff(at_ + vec3(uSun.x * 0.45, 0.22, uSun.z * 0.45), drift), through = exp(-above * 1.7) * (0.55 + 0.45 * at_.y), take = 1.0 - exp(-c * 0.62);
+                glow_ += clear_ * take * (mix(uShade, uCloud, through) + uSunColor * pow(s, 14.0) * 0.6 * through); clear_ *= 1.0 - take;
+              }
+              at_ += vec3(step_.x, step_.z, step_.y); if (clear_ < 0.04) break;
+            }
+            float show = smoothstep(0.015, 0.16, d.y); col = mix(col, col * clear_ + glow_, show);
+          } else {
           float lit = clamp(0.5 + (n - texture2D(uNoise, (p + uSun.xz * 0.35) * 0.055 + drift).r * 0.6 - 0.2) * 3.2, 0.0, 1.0);
           col = mix(col, mix(uShade, uCloud, lit) + uSunColor * pow(s, 14.0) * 0.5 * (1.0 - cover * 0.6), cover * 0.88);
+          }
         }
         col = mix(col, uFog, smoothstep(0.07, -0.01, d.y));
         gl_FragColor = vec4(col, 1.0);
@@ -414,10 +455,14 @@ export async function buildMap(app, spec, { time, renderer }) {
   });
   const dome = add(new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), skyMat), { receive: false, veil: true });
   dome.frustumCulled = false; dome.renderOrder = -10;
-  const pmrem = new THREE.PMREMGenerator(renderer), skyScene = new THREE.Scene(), copy = new THREE.Mesh(dome.geometry, skyMat);
-  skyScene.add(copy); skyMat.uniforms.uDisc.value = 0.05;
-  const envTarget = pmrem.fromScene(skyScene, 0, 1, 5000);
-  skyMat.uniforms.uDisc.value = 1; pmrem.dispose(); skyScene.remove(copy);
+  function skyLight() {
+    const pmrem = new THREE.PMREMGenerator(renderer), skyScene = new THREE.Scene(), copy = new THREE.Mesh(dome.geometry, skyMat), was = renderer.getRenderTarget();
+    skyScene.add(copy); skyMat.uniforms.uDisc.value = 0.05;
+    const made = pmrem.fromScene(skyScene, 0, 1, 5000);
+    skyMat.uniforms.uDisc.value = 1; pmrem.dispose(); skyScene.remove(copy); renderer.setRenderTarget(was);
+    return made;
+  }
+  const envTarget = skyLight();
 
   /* ---- plants: a fine version close by, a light one further away */
   const windy = (m, k) => { m.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>\n#ifdef USE_INSTANCING\nfloat sway = ${k} * position.y * position.y; vec3 root = instanceMatrix[3].xyz; transformed.x += sway * (sin(uTime * 1.3 + root.x * 0.13 + position.z) + 0.4 * sin(uTime * 3.1 + position.x * 2.0 + root.z)); transformed.z += sway * 0.7 * sin(uTime * 1.1 + root.z * 0.17 + position.x);\n#endif`); }; m.customProgramCacheKey = () => `wind${k}`; return m; };
@@ -459,15 +504,19 @@ export async function buildMap(app, spec, { time, renderer }) {
     }
   }
   const FINEST = { pine: () => pine(3), tree: () => broadleaf(9), palm: () => palm(3.2), rock: () => boulder(12) };
-  const solids = [], hashed = new Map(), CELL = 16;            // what stops you: { x0, x1, z0, z1, top } or { x, z, r, top }
+  let solids = []; const hashed = new Map(), CELL = 16;            // what stops you: { x0, x1, z0, z1, top } or { x, z, r, top }
   function solid(s) { const x0 = s.x0 ?? s.x - s.r, x1 = s.x1 ?? s.x + s.r, z0 = s.z0 ?? s.z - s.r, z1 = s.z1 ?? s.z + s.r; solids.push(s); for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) { const k = i * 4096 + j; if (!hashed.has(k)) hashed.set(k, []); hashed.get(k).push(s); } }
 
-  const c0 = app.camera, kit = { app, group, add, spec, place, mood, level: L, shared, time, updates, lods, scatter, solid, leafy, lawn, rock, terrainAt, FINEST, palm, broadleaf, pine, tuft, boulder, Soup, sea, pause, focus: new THREE.Vector3(), mirrors: [] };
+  // everything one part of a map put up is taken away again, before that part is built anew
+  function unsolid(owner) { solids = solids.filter((x) => x.owner !== owner); for (const [k, list] of hashed) { const left = list.filter((x) => x.owner !== owner); if (left.length) hashed.set(k, left); else hashed.delete(k); } }
+
+  const c0 = app.camera, kit = { app, group, add, spec, place, mood, level: L, shared, time, updates, lods, redo, reshape, scatter, unsolid, solid, leafy, lawn, rock, terrainAt, FINEST, palm, broadleaf, pine, tuft, boulder, Soup, sea, pause, focus: new THREE.Vector3(), mirrors: [] };
   let town = null;
   if (place.city) town = await (await import('./open-world-city.js')).buildCity(kit);
+  if (place.town) town = await place.town(kit);                // the road, city and plants of your own world (spline-city.js)
 
   // wild growth on the hills
-  {
+  if (!place.town) {
     const r = rng(99), wild = [], stones = [], many = L.forest * (place.city ? 1 : 2.2), tries = many * 5, wide = place.city ? 900 : 620, [bx0, bx1, bz0, bz1] = [-wide, wide, place.city ? -1000 : -wide, place.city ? 160 : wide];
     for (let i = 0; i < tries && wild.length < many; i++) {
       const x = lerp(bx0, bx1, r()), z = lerp(bz0, bz1, r()), clump = fbm(x / 70 + 40, z / 70, 3);
@@ -519,6 +568,7 @@ export async function buildMap(app, spec, { time, renderer }) {
       t.sets.forEach((m, k) => { m.count = n[k]; m.visible = n[k] > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.boundingSphere.center.set((ti + 0.5) * SIZE, (lo + hi) / 2, (tj + 0.5) * SIZE); m.boundingSphere.radius = Math.max(1, SIZE * 0.75 + (hi - lo) / 2); });
     };
     let first = true;
+    redo.push((x0, z0, x1, z1) => { for (const [key, t] of tilesOf) if (t.i * SIZE < x1 && (t.i + 1) * SIZE > x0 && t.j * SIZE < z1 && (t.j + 1) * SIZE > z0) { tilesOf.delete(key); t.sets.forEach((m) => { m.visible = false; }); pool.push(t); } first = true; });
     return () => {
       const ci = Math.floor(eye.x / SIZE), cj = Math.floor(eye.z / SIZE), high = eye.y - terrainAt(eye.x, eye.z) > L.sward;
       for (const [key, t] of tilesOf) if (high || Math.abs(t.i - ci) > half || Math.abs(t.j - cj) > half) { tilesOf.delete(key); t.sets.forEach((m) => { m.visible = false; }); pool.push(t); }
@@ -542,6 +592,13 @@ export async function buildMap(app, spec, { time, renderer }) {
     let hit = null;
     for (const s of hashed.get(Math.floor(at.x / CELL) * 4096 + Math.floor(at.z / CELL)) ?? []) {
       if (feet > s.top - 0.25 || feet + tall < (s.base ?? -9)) continue;
+      if (s.hx) {                                              // a box standing at an angle: c and s are its turn
+        const ox = at.x - s.x, oz = at.z - s.z, lx = ox * s.c - oz * s.s, lz = ox * s.s + oz * s.c, cx = clamp(lx, -s.hx, s.hx), cz = clamp(lz, -s.hz, s.hz), dx = lx - cx, dz = lz - cz, d = Math.hypot(dx, dz);
+        if (d >= r) continue;
+        let nx, nz;
+        if (d > 1e-4) { nx = cx + (dx / d) * r; nz = cz + (dz / d) * r; } else { const px = s.hx - Math.abs(lx), pz = s.hz - Math.abs(lz); nx = lx; nz = lz; if (px < pz) nx = Math.sign(lx || 1) * (s.hx + r); else nz = Math.sign(lz || 1) * (s.hz + r); }
+        at.x = s.x + nx * s.c + nz * s.s; at.z = s.z - nx * s.s + nz * s.c; hit = s; continue;
+      }
       if (s.r) { const dx = at.x - s.x, dz = at.z - s.z, d = Math.hypot(dx, dz), m = s.r + r; if (d < m) { const q = d > 1e-4 ? m / d : 0; at.x = s.x + (q ? dx * q : m); at.z = s.z + dz * q; hit = s; } continue; }
       const cx = clamp(at.x, s.x0, s.x1), cz = clamp(at.z, s.z0, s.z1), dx = at.x - cx, dz = at.z - cz, d = Math.hypot(dx, dz);
       if (d >= r) continue;
@@ -571,11 +628,11 @@ export async function buildMap(app, spec, { time, renderer }) {
   let tick = 0;
   const api = {
     id: spec.id, name: spec.name, level: quality, inView, get whole() { return whole + (town?.bonus ?? 0); }, groundAt, collide, keep, focus: kit.focus, sea,
-    talk: (...a) => town?.talk(...a) ?? false, partner: (...a) => town?.partner(...a) ?? null, cars: town?.cars ?? null, town,
+    relight, reshape, terrainAt, kit, get mood() { return mood; }, talk: (...a) => town?.talk(...a) ?? false, partner: (...a) => town?.partner(...a) ?? null, cars: town?.cars ?? null, town,
   };
   const config = {
     sun: { dir: sunDir, color: mood.sunColor, intensity: mood.power }, fill: { sky: mood.fill[0], ground: mood.fill[1], intensity: mood.fill[2] }, rim: null, env: mood.env, exposure: mood.exposure,
-    fog: { color: mood.fog, density: place.city ? 0.0021 : 0.0017 },
+    fog: { color: mood.fog, density: (place.city ? 0.0021 : 0.0017) * (mood.haze ?? 1) },
   };
   // paint and glass show the street round them: one picture of it in every direction, taken when the map opens
   let street = null;
@@ -584,10 +641,30 @@ export async function buildMap(app, spec, { time, renderer }) {
     const cube = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), eye = new THREE.CubeCamera(0.4, 3500, cube), gen = new THREE.PMREMGenerator(renderer), off = [];
     eye.position.set(...(town?.mirrorAt ?? [0, 2, 0])); group.traverse((o) => { if (o.isInstancedMesh && !o.frustumCulled && o.visible) { o.visible = false; off.push(o); } });
     const shade = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; eye.update(renderer, app.scene); renderer.shadowMap.autoUpdate = shade; for (const o of off) o.visible = true;
-    street = gen.fromCubemap(cube.texture); gen.dispose(); cube.dispose();
-    for (const m of kit.mirrors) { m.envMap = street.texture; m.envMapIntensity *= mood.env ?? 1; m.needsUpdate = true; }
+    street?.dispose(); street = gen.fromCubemap(cube.texture); gen.dispose(); cube.dispose();
+    for (const m of kit.mirrors) { m.userData.plain ??= m.envMapIntensity; m.envMap = street.texture; m.envMapIntensity = m.userData.plain * (mood.env ?? 1); m.needsUpdate = true; }
+  }
+  const rain = rainfall(app, group, add, shared, terrainAt);
+  let flash = 0, bolt = 4;
+  // Another time of day or weather without building anything again. False when this map can only do that by being made anew.
+  function relight(name) {
+    const next = MOODS[name]; if (!next || (town && !town.relight)) return false;
+    for (const k of Object.keys(mood)) delete mood[k]; Object.assign(mood, next);
+    sunDir.set(...mood.sun).normalize(); shared.uNight.value = mood.night; shared.uWet.value = mood.wet ?? 0;
+    const u = skyMat.uniforms; u.uSunColor.value.set(mood.sunColor); u.uZenith.value.set(mood.zenith); u.uHorizon.value.set(mood.horizon); u.uCloud.value.set(mood.cloud); u.uShade.value.set(mood.shade); u.uFog.value.set(mood.fog); u.uCover.value = mood.cover ?? 0;
+    Object.assign(config.sun, { color: mood.sunColor, intensity: mood.power }); Object.assign(config.fill, { sky: mood.fill[0], ground: mood.fill[1], intensity: mood.fill[2] }); Object.assign(config.fog, { color: mood.fog, density: (place.city ? 0.0021 : 0.0017) * (mood.haze ?? 1) }); config.env = mood.env; config.exposure = mood.exposure;
+    const old = out.env; out.env = skyLight(); old.dispose();
+    town?.relight?.(mood); if (kit.mirrors.length) tick = 3;
+    return true;
+  }
+  function weatherNow(dt) {
+    rain.amount = mood.rain ?? 0; rain.update(dt);
+    if (mood.storm) { if ((bolt -= dt) < 0) { bolt = 5 + Math.random() * 11; flash = 1; app.onThunder?.(); } } else flash = 0;
+    flash = Math.max(0, flash - dt * 2.6); const k = flash > 0 ? flash * (0.55 + 0.45 * Math.sin(flash * 40)) : 0;
+    config.sun.intensity = mood.power + k * 5; config.fill.intensity = mood.fill[2] + k * 1.4;
   }
   function update(dt) {
+    weatherNow(dt);
     kit.focus.copy(app.walking || api.driving ? c.position : app.controls.target);
     dome.position.copy(c.position);
     const k = detail();
@@ -596,8 +673,36 @@ export async function buildMap(app, spec, { time, renderer }) {
     for (const u of updates) u(dt);
     if (kit.mirrors.length && tick === 4) mirror();
   }
+  const out = { id: spec.id, group, config, env: envTarget, rig: null, openMap: api, update, release() { town?.release?.(); street?.dispose(); for (const s of [shared.uNoise.value]) s.dispose(); } };
   update(0);
-  return { id: spec.id, group, config, env: envTarget, rig: null, openMap: api, update, release() { street?.dispose(); for (const s of [shared.uNoise.value]) s.dispose(); } };
+  return out;
+}
+
+/* ------------------------------------------------------------------- rain */
+
+// Streaks that fall round the viewer, moved by the graphics card alone: one draw however hard it rains.
+function rainfall(app, group, add, shared, groundAt) {
+  const N = 5000, SPAN = 34, TALL = 22, p = new Float32Array(N * 6), k = new Float32Array(N * 2), r = rng(71), fall = { value: 0 }, dim = { value: 0 }, floor_ = { value: 0 };
+  for (let i = 0; i < N; i++) { const x = r() * SPAN, y = r() * TALL, z = r() * SPAN; p.set([x, y, z, x, y, z], i * 6); k.set([0, 1], i * 2); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aEnd', new THREE.BufferAttribute(k, 1));
+  const m = new THREE.LineSegments(g, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false, uniforms: { uFall: fall, uDim: dim, uFloor: floor_, uNight: shared.uNight },
+    vertexShader: `attribute float aEnd; uniform float uFall, uFloor; varying float vA;
+      void main() {
+        vec3 c = cameraPosition, q = position; q.y = mod(position.y - uFall * (0.85 + 0.3 * fract(position.x * 7.13)), ${TALL.toFixed(1)});
+        q.x = mod(position.x - c.x, ${SPAN.toFixed(1)}) - ${(SPAN / 2).toFixed(1)} + c.x; q.z = mod(position.z - c.z, ${SPAN.toFixed(1)}) - ${(SPAN / 2).toFixed(1)} + c.z; q.y += c.y - ${(TALL * 0.4).toFixed(1)};
+        q.y += aEnd * 0.55; q.x += aEnd * 0.05; float d = distance(q, c); vA = smoothstep(17.0, 6.0, d) * smoothstep(0.4, 1.6, d) * step(uFloor, q.y) * (0.35 + 0.65 * aEnd);
+        gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.0);
+      }`,
+    fragmentShader: `uniform float uDim, uNight; varying float vA; void main() { gl_FragColor = vec4(mix(vec3(0.78, 0.84, 0.9), vec3(0.5, 0.56, 0.75), uNight), vA * uDim * 0.42); }`,
+  }));
+  m.frustumCulled = false; m.renderOrder = 6; m.visible = false; add(m, { receive: false, veil: true });
+  let under = 0;
+  return { amount: 0, update(dt) {
+    dim.value += (this.amount - dim.value) * Math.min(1, dt * 1.5); m.visible = dim.value > 0.02; if (!m.visible) return;
+    fall.value = (fall.value + dt * 11) % (TALL * 1000); g.setDrawRange(0, Math.round(N * Math.min(1, 0.35 + dim.value * 0.65)) * 2);
+    if (under++ % 10 === 0) floor_.value = groundAt(app.camera.position.x, app.camera.position.z);
+  } };
 }
 
 /* --------------------------------------------- the bar, and driving */
@@ -644,13 +749,13 @@ export function initOpenWorld(app) {
     }
   });
 
-  function getIn() {
+  function getIn(opts = null) {                               // opts: { car, after(where) } when you climb in while playing
     if (!map || ride) return;
     if (app.isBusy() || app.walking || app.blueprint?.on || state.presenting) { app.toast('Finish what you are doing first, then drive.'); return; }
-    const car = map.town?.playerCar();
-    if (!car) { app.toast('Driving is part of the Sparx Bay map.'); return; }
+    const car = opts?.car ?? map.town?.playerCar();
+    if (!car) { app.toast('Draw a road first, then you can drive on it.'); return; }
     app.select(null);
-    ride = { car, x: car.start[0], z: car.start[1], yaw: car.start[2], v: 0, steer: 0, y: 0, pitch: 0, roll: 0, spin: 0, cam: new THREE.Vector3(), look: new THREE.Vector3(), first: true, saved: { p: camera.position.clone(), q: camera.quaternion.clone(), t: controls.target.clone(), fov: camera.fov, on: controls.enabled } };
+    ride = { car, after: opts?.after, vy: 0, air: false, x: car.start[0], z: car.start[1], yaw: car.start[2], v: 0, steer: 0, y: 0, pitch: 0, roll: 0, spin: 0, cam: new THREE.Vector3(), look: new THREE.Vector3(), first: true, saved: { p: camera.position.clone(), q: camera.quaternion.clone(), t: controls.target.clone(), fov: camera.fov, on: controls.enabled } };
     controls.enabled = false; camera.fov = 58; camera.updateProjectionMatrix();
     map.driving = true;
     document.body.classList.add('driving');
@@ -659,13 +764,14 @@ export function initOpenWorld(app) {
   }
   function getOut() {
     if (!ride) return;
-    const { saved, car } = ride;
+    const { saved, car, after, x, y, z, yaw, v } = ride;
     ride = null; held.clear(); car.hide();
     if (map) map.driving = false;
     camera.position.copy(saved.p); camera.quaternion.copy(saved.q); camera.fov = saved.fov; camera.updateProjectionMatrix();
     controls.target.copy(saved.t); controls.enabled = saved.on; controls.update();
     document.body.classList.remove('driving');
     dash.hidden = true;
+    after?.({ x, y, z, yaw, v });
   }
   dash.querySelector('button').addEventListener('click', getOut);
   app.closers.push(getOut);
@@ -674,7 +780,7 @@ export function initOpenWorld(app) {
     const k = e.key.toLowerCase();
     if (k === 'tab') return;
     e.preventDefault(); e.stopPropagation();
-    if (k === 'escape') getOut(); else if (KEY[k]) held.add(KEY[k]);
+    if (k === 'escape' || (k === 'f' && !e.repeat)) getOut(); else if (KEY[k]) held.add(KEY[k]);
   }, true);
   window.addEventListener('keyup', (e) => held.delete(KEY[e.key.toLowerCase()]), true);
   window.addEventListener('blur', () => held.clear());
@@ -706,8 +812,11 @@ export function initOpenWorld(app) {
     at.set(r.x, 0, r.z); map.keep(at, was, 0.35);
     if (at.x !== r.x || at.z !== r.z) { r.v *= 0.5; r.x = at.x; r.z = at.z; }
     const gy = (s, w) => map.groundAt(r.x + fx * s - fz * w, r.z + fz * s + fx * w, r.y + 1), f = (gy(1.35, 0.7) + gy(1.35, -0.7)) / 2, b = (gy(-1.35, 0.7) + gy(-1.35, -0.7)) / 2, k = 1 - Math.exp(-12 * dt);
-    r.y = r.first ? (f + b) / 2 : lerp(r.y, (f + b) / 2, k);
-    r.pitch = lerp(r.pitch, Math.atan2(f - b, 2.7) + clamp((go ? 0.018 : 0) - (brake || (back && r.v > 1) ? 0.03 : 0), -0.05, 0.05), k * 0.6);
+    // off the end of a ramp or over a crest the car flies, and falls
+    const floor = (f + b) / 2, y0 = r.y;
+    if (r.first) r.y = floor;
+    else if (r.air || (r.vy - 9.8 * dt) * dt + r.y > floor + 0.12) { r.air = true; r.vy -= 9.8 * dt; r.y += r.vy * dt; if (r.y <= floor) { r.y = floor; r.air = false; r.vy = 0; } } else { r.y = lerp(r.y, floor, k); r.vy = clamp((r.y - y0) / Math.max(dt, 1e-3), -12, 12); }
+    r.pitch = lerp(r.pitch, (r.air ? clamp(r.vy * 0.025, -0.3, 0.3) : Math.atan2(f - b, 2.7)) + clamp((go ? 0.018 : 0) - (brake || (back && r.v > 1) ? 0.03 : 0), -0.05, 0.05), k * 0.6);
     r.roll = lerp(r.roll, Math.atan2(gy(0, 0.8) - gy(0, -0.8), 1.6) + clamp(turn * r.v * 0.006, -0.07, 0.07), k * 0.5);
     r.spin += (r.v * dt) / 0.34;
     r.car.place(r.x, r.y, r.z, r.yaw, r.pitch, r.roll, r.spin, r.steer, (brake || (back && r.v > 0.3) ? 1 : 0) + (r.steer > 0.12 && Math.abs(r.v) < 9 ? 2 : r.steer < -0.12 && Math.abs(r.v) < 9 ? 4 : 0));
@@ -733,5 +842,5 @@ export function initOpenWorld(app) {
   });
   app.mapShow = show;
   app.drive = { enter: getIn, leave: getOut, get ride() { return ride; }, held };
-  app.commands?.push({ name: 'Map: drive a car', run: getIn });
+  app.commands?.push({ name: 'Map: drive a car', run: () => getIn() });
 }

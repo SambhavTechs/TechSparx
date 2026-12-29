@@ -21,7 +21,7 @@ const make = (tag, props = {}, ...children) => { const e = Object.assign(documen
 const press = (label, run, more = {}) => { const b = make('button', { className: 'btn', type: 'button', textContent: label, ...more }); b.addEventListener('click', run); return b; };
 let open = null;
 
-export async function openActorStudio(app) {
+export async function openActorStudio(app, { file: firstFile = null, head = undefined } = {}) {      // file: a character to open at once; head: another scanned head (head-loader.js)
   if (open) return;
   /* ------------------------------------------------------------- the screen */
 
@@ -74,7 +74,7 @@ export async function openActorStudio(app) {
     const mark = (box, value) => { for (const b of box.children) b.setAttribute('aria-pressed', String(b.value === value)); };
     for (const f of LENSES) lens.append(press(`${f} mm`, () => useLens(f), { value: String(f), title: f === 35 ? 'Wide: close and lively' : f === 50 ? 'Natural' : 'Portrait: calm and flattering' }));
 
-    const face = await loadActor(renderer);
+    const face = await loadActor(renderer, head).catch((error) => { if (!head) throw error; console.warn('actor-studio: that head did not open, the built-in one is used', error); return loadActor(renderer); });
     if (closed) { face.dispose(); return; }
     undo.push(() => { if (actor && actor !== face) actor.dispose(); face.dispose(); });
     const scan = { ...face.facts, pores: face.pores };
@@ -246,6 +246,7 @@ export async function openActorStudio(app) {
       if (t - counted > 1000) { stats.textContent = `${Math.round(frames * 1000 / (t - counted))} frames a second, ${Math.round(actor.triangles).toLocaleString('en')} triangles`; frames = 0; counted = t; }
     });
     status.hidden = true;
+    if (firstFile) await load(firstFile);
   } catch (error) {
     if (closed) return;
     console.error('actor-studio.js', error);

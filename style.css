@@ -1125,7 +1125,7 @@ body.bl-editing #viewport canvas { cursor: crosshair; }
 .mind-modes button:hover, .mind-speed button:hover { color: var(--text); }
 .mind-modes button.active, .mind-speed button.active { border-color: color-mix(in srgb, var(--cyan) 60%, transparent); background: var(--cyan-soft, rgba(62, 230, 255, .12)); color: var(--cyan); }
 
-/* ===== Speech bubbles over people chatting (humans-pro.js) ===== */
+/* ===== Speech bubbles over people chatting ===== */
 @keyframes bubble-in { from { opacity: 0; transform: translate(-50%, -80%) scale(.8); } }
 
 /* ---------- Lens: Snap Grid selector and collapsible cards ---------- */

@@ -8,9 +8,8 @@
 // - Pick a person and press Move joints to drag their hands, elbows, knees, feet, head and chest.
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { giveFinish } from './look.js';
-import { BODY, HAIR_PIVOT, LOOSE_PIVOT, rigOf, spineTurn, headTurn, personParts, personCenter, makePerson } from './people.js';
+import { BODY, rigOf, spineTurn, headTurn, personCenter, makePerson, castOf, sizeOf, PEOPLE } from './people.js';
 
 const SEATS = /couch|sofa|armchair|chair|stool|bench|\bbed|bed_|ottoman|beanbag|seat/i;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -169,21 +168,16 @@ export function initSit(app) {
 
   const centers = new WeakMap();           // person data -> middle of the figure
   // Measuring means building the whole figure, so it is done once for each look, never while drawing.
-  const sizes = new WeakMap(), measured = new Map(), texts = new WeakMap();
+  const measured = new Map();
   const centerOf = (person) => {
     if (!centers.has(person)) {
-      const { persona: _, moves: __, attacks: ___, quest: ____, anim: ________, breeze: _____, detail: ______, muscle: _______, ...look } = person, key = JSON.stringify(look);
+      const { persona: _, moves: __, attacks: ___, quest: ____, anim: ________, breeze: _____, ...look } = person, key = JSON.stringify(look);
       if (!measured.has(key)) { if (measured.size > 400) measured.clear(); measured.set(key, personCenter(person)); }
       centers.set(person, measured.get(key));
     }
     return centers.get(person);
   };
-  const textOf = (person) => texts.get(person) ?? texts.set(person, JSON.stringify(person)).get(person);
   const hipOffset = (person, size) => BODY.hip.clone().multiplyScalar(size).sub(centerOf(person));
-  const sizeOf = (person) => {
-    if (!sizes.has(person)) { const parts = personParts(person); [parts.lower, parts.upper, parts.head, parts.hair, parts.loose].flat().forEach((g) => g.dispose()); sizes.set(person, parts.size); }
-    return sizes.get(person);
-  };
   const hipWorld = (obj) => {
     obj.updateMatrixWorld();
     return hipOffset(obj.userData.person, sizeOf(obj.userData.person)).applyMatrix4(obj.matrixWorld);
@@ -221,65 +215,34 @@ export function initSit(app) {
     const root = new THREE.Group();
     root.matrixAutoUpdate = false;
     const frame = new THREE.Group();
-    const chest = new THREE.Group(), head = new THREE.Group(), hairPivot = new THREE.Group();
+    const chest = new THREE.Group(), head = new THREE.Group();
     chest.position.copy(BODY.hip);
-    head.position.copy(BODY.neck).sub(BODY.hip);
-    hairPivot.position.copy(HAIR_PIVOT);          // the hair swings from the crown (humans-pro.js)
-    head.add(hairPivot);
-    const loosePivot = new THREE.Group();         // hoods, hems and coat tails swing from the chest
-    loosePivot.position.copy(LOOSE_PIVOT).sub(BODY.hip);
-    chest.add(loosePivot);
-    const offsets = [V(0, 0, 0), BODY.hip.clone().negate(), BODY.neck.clone().negate(), BODY.neck.clone().add(HAIR_PIVOT).negate(), LOOSE_PIVOT.clone().negate()];
-    const meshes = [frame, chest, head, hairPivot, loosePivot].map((parent, k) => {
-      const m = new THREE.Mesh(new THREE.BufferGeometry(), obj.material);
-      m.castShadow = m.receiveShadow = true;
-      m.frustumCulled = false;
-      m.raycast = () => {};
-      m.position.copy(offsets[k]);
-      parent.add(m);
-      return m;
-    });
+    head.position.copy(BODY.neck).sub(BODY.hip);      // each person's own neck is set in humans-living.js
     chest.add(head);
     frame.add(chest);
     root.add(frame);
     scene.add(root);
     root.visible = false;
-    (app.hiddenInPictures ?? []).push(() => (app.livingBody ? [] : [root]));      // living bodies are in the picture, the solid stand-ins are not
-    return { root, frame, chest, head, hairPivot, loosePivot, meshes, key: null, rig: null, anim: null, shared: false, phase: (obj.userData.id * 2.399) % 6.283 };
+    return { root, frame, chest, head, meshes: [], rig: null, anim: null, phase: (obj.userData.id * 2.399) % 6.283 };
   }
 
-  // Bodies in motion (walking, talking) come back to the same few rigs again and again, so
-  // those are kept, ready to show, instead of being rebuilt every frame.
-  const shapeCache = new Map();
-  const inUse = (geos) => [...actors.values()].some((a) => a.meshes[0].geometry === geos[0]);
-  function shapeActor(actor, person, rig, cacheKey = null) {
-    if (app.livingBody) return;                   // humans-living.js bends one smooth body instead
-    let geos = cacheKey ? shapeCache.get(cacheKey) : null;
-    if (!geos) {
-      const parts = personParts({ ...person, rig }, true);
-      geos = [parts.lower, parts.upper, parts.head, parts.hair, parts.loose].map((list) => {
-        const g = list.length ? mergeGeometries(list) : new THREE.BufferGeometry();
-        list.forEach((p) => p.dispose());
-        return g;
-      });
-      if (cacheKey) {
-        shapeCache.set(cacheKey, geos);
-        for (const [key, old] of shapeCache) {
-          if (shapeCache.size <= 260) break;
-          if (key === cacheKey || inUse(old)) continue;
-          old.forEach((g) => g.dispose());
-          shapeCache.delete(key);
-        }
-      }
-    }
-    actor.meshes.forEach((m, k) => { if (!actor.shared) m.geometry.dispose(); m.geometry = geos[k]; });
-    actor.shared = !!cacheKey;
+  // People saved before the real cast arrived: the same spot and pose, now as a real person.
+  function modernise(obj) {
+    const old = obj.userData.person, person = { kind: castOf(old), pose: old.pose ?? 'stand' };
+    for (const k of ['rig', 'seat', 'persona', 'moves', 'attacks', 'quest', 'anim', 'breeze', 'paint', 'build', 'tall', 'role']) if (old[k] !== undefined) person[k] = old[k];
+    for (const k of Object.keys(old)) if (!(k in person) && !['skin', 'hair', 'hairColor', 'shirt', 'pants', 'outer', 'outfit', 'legs', 'detail', 'muscle'].includes(k)) person[k] = old[k];
+    const low = app.worldBox(obj).min.y;
+    app.replaceGeometry(obj, makePerson(person));
+    obj.userData.person = person;
+    obj.updateMatrixWorld(true);
+    obj.position.y += low - app.worldBox(obj).min.y;
+    obj.updateMatrixWorld(true);
+    giveFinish(obj);
   }
 
   function dropActor(obj, actor) {
     app.livingBody?.strip(actor);
     scene.remove(actor.root);
-    if (!actor.shared) actor.meshes.forEach((m) => m.geometry.dispose());
     actors.delete(obj);
   }
 
@@ -305,6 +268,7 @@ export function initSit(app) {
     for (const obj of drives.keys()) if (!world.children.includes(obj) || !isPerson(obj)) drives.delete(obj);
     for (const obj of world.children) {
       if (!isPerson(obj)) continue;
+      if (!PEOPLE[obj.userData.person.kind]) { try { modernise(obj); } catch { continue; } }      // no people without the cast
       let actor = actors.get(obj);
       const live = lively && obj !== held;
       const posing = preview?.obj === obj;
@@ -318,8 +282,6 @@ export function initSit(app) {
       let rig, hip = hipWorld(obj), turn = obj.quaternion, scale = obj.scale;
       if (posing) {
         rig = preview.rig;
-        shapeActor(actor, person, rig);
-        actor.key = null;
       } else if (actor.anim) {
         const a = actor.anim;
         a.t = Math.min(1, a.t + dt / a.seconds);
@@ -331,16 +293,11 @@ export function initSit(app) {
           turn = a.turn.clone().slerp(obj.quaternion, k);
           scale = a.scale.clone().lerp(obj.scale, k);
         }
-        shapeActor(actor, person, rig);
-        actor.key = null;
         if (a.t >= 1) actor.anim = null;
       } else if (drive?.rig) {
         rig = drive.rig;
-        if (!app.livingBody) { const key = `${textOf(person)}|${drive.key}`; if (actor.key !== key) { shapeActor(actor, person, rig, key); actor.key = key; } }
-        if (drive.bob && !app.livingBody) hip.y += drive.bob;
       } else {
         rig = rigs.get(person) ?? rigs.set(person, rigOf(person)).get(person);
-        if (!app.livingBody) { const key = `${obj.geometry.uuid}|${textOf(person)}`; if (actor.key !== key) { shapeActor(actor, person, rig); actor.key = key; } }
       }
       actor.rig = rig;
 
@@ -375,7 +332,6 @@ export function initSit(app) {
     hidden.length = 0;
     for (const [obj, actor] of actors) {
       if (!actor.root.visible) continue;
-      if (picture && !app.livingBody) { actor.root.visible = false; continue; }
       obj.visible = false;
       hidden.push(obj);
     }

@@ -53,22 +53,35 @@ Build 3D models, mechanics and scapes in your web browser. No coding and nothing
 
 While drawing, **right-drag** turns the view.
 
+## Two modes
+
+The bar under the top row switches between **1 Blender Cycles Studio** (build things and characters) and **2 Unreal 5.8 World** (roads, cities, weather and games). These are nicknames for two ways of working. TechSparx is not made by, or connected with, Blender or Epic Games.
+
+- **Starter Worlds:** Spline Metropolis, Cinematic Portrait Studio, Misty Highlands, Neon Rain Street and Blank Creator Grid.
+- **Draw Spline Highway / City** (mode 2): drag the white balls to bend the road, or their arrows to lift it into a bridge. **City Density**, **AI Traffic** and **AI People** fill it. Click the ground, or **Add Curve Point**, to carry on.
+- **Lighting moods:** Sunny Day, Golden Sunset, Misty Overcast, Cyber Neon Night, Thunderstorm Rain and Clear Night.
+- **World brushes:** raise hills, plant trees, and place crowds, ramps, ziplines and cars.
+- **Blueprints:** give any shape cards that read like a sentence: WHEN the player touches it, DO shatter it.
+- **PLAY GAME (Alt + P):** W A S D and Shift to run, Space to jump or climb, **E** for the rope, a zipline or a chat, **F** to drive, **T** for slow motion, **C** for Photo Mode, **V** for first person, **R** to tumble.
+- **Ray-Trace:** follows real light on your own build. Hold still and it sharpens. The open worlds always use High-Graphics.
+- **Import MetaHuman / 3D Scan:** opens a .glb, .gltf or .fbx from your computer in the face studio.
+
 ## Making things
 
 - **Join shapes:** pick them with Shift + click, then press **Group**.
 - **Make a hole:** set one shape to **Hole**, then group it with a solid shape.
 - **Make copies:** use **Repeat** for a row or a circle.
 - **Machines:** open **Parts** for gears, bolts, wheels and motors. Drag one gear near another and they lock together.
-- **People:** open **People**, add a figure, then choose its pose, body type (Athletic, Slim, Broad, Tall, Petite), outfit (T-shirt, hoodie, jacket, lab coat), jeans, cargo pants or shorts, hairstyle, skin tone and colors. On screen they blink (sometimes twice), breathe, shift their weight, follow you with darting eyes, and show moods (Happy, Curious, Focused, Surprised, Tired, Talking). Skin lets light glow through like real skin, and hair, hoods, jacket hems and coat tails swing as they move. They start when something new appears near them, notice you when you pick them, and say short lines in speech bubbles while chatting.
+- **People:** twelve real scanned people. Add one from the vault or from **People**, then choose a pose, a mood, or somebody else to be. They blink, breathe, shift their weight and follow you with their eyes, and they chat with each other when they meet.
 - **Sitting and posing:** drag a person onto a sofa, chair, stool or bed and they sit down to suit it. Pick them and press **Move joints** to drag their hands, arms, legs, head and spine.
 - **People with a mind of their own:** each person has Energy, Curiosity, Social and Tinker drives. They walk around walls and furniture, open closed doors and close them behind them, sit down when tired, inspect models and electronics, and chat with each other. Pick one to see their **Mind & Mood** card and choose Free Roam, Tinker, Socialize, Guard or Follow Me; Pause, 1x and 3x set the speed. People you posed or seated stay put, and everyone pauses while a project is shared live.
 - **Quick-Action Pill:** pick a shape and a small bar appears under it: Gizmo (move arrows, rotation arcs, scale handles), Solid/Hole, Group, Material, Edit Shape, Duplicate and Delete. Dragged shapes glide into place and settle with a tiny bounce.
 - **Scapes:** open **Scapes** to put your build in a desert, forest, city or on the Moon. They are open to everyone. **Scan** and **Hands** (computer vision) are in **beta**, so only beta testers can use those for now.
 - **Open world maps:** in **Scapes**, pick **Sparx Bay** (day, sunset or night) or **Highland Lake**. **Walk Here** explores as one of your people, **E** talks to passers-by, and **Drive** takes a car around Sparx Bay. **Detail** goes from Balanced to Maximum; Maximum needs a strong graphics card. The people have their own temper, walk and habits: they stop to chat, sit, check their phones, look into shop windows, notice you, and jump back from a car that comes too close.
 - **Studio or Real World:** the switch at the top changes between the dark studio floor and a sunlit courtyard with puddles, grass and mountains. **More → Population** turns people and traffic on or off.
-- **Workshop:** press **Workshop** at the top to put a person on a lit pedestal. Drag the glowing blocks (Brow, Cheeks, Nose, Jaw, Build) to sculpt them, pick a skin tone and an outfit, or type one line such as `cyber ninja, black hoodie, cyan hair, sword, 3 dummies`. It picks out words it knows (no AI service), makes the character and stands training dummies in your world to fight. **Export for Roblox / .GLB** saves them with named materials, a skeleton and every move, feet at 0.
-- **Finer surfaces:** light glows softly through skin, hair is made of real strands that swing with skirts and long coats as people move, and brick, stone, shingle and wood walls have depth you can see into.
-- **Sharp on any computer:** the view is always drawn at your screen's own resolution, and with extra pixels when the graphics card has time to spare. On a slower computer, Automatic lowers effects, shadows and far detail instead. Background blur is off until you turn it on under **Look**.
+
+- **Finer surfaces:** light glows softly through skin, pores and wet eyes show up close, and brick, stone, shingle and wood walls have depth you can see into.
+- **Sharp on any computer:** the view is drawn at your screen's own resolution, and with extra pixels when the graphics card has time to spare. On a slower computer, Automatic lowers effects, shadows and far detail first. Only if a picture still takes more than 20 milliseconds are fewer pixels drawn, never below 70%.
 - **Play your game:** press **P** to be the picked person. **1 2 3** or a click attacks, **Space** jumps, **E** talks. Give anyone a quest under **Quest and Dialogue**.
 - **Car panels:** pick a car from the library to change its bumper, hood, roof, spoiler, rims, height, headlights and paint.
 - **Export Game Pack:** a `.glb` with skeletons and moves, or a sync code with a Luau script for other editors (sign in needed).
@@ -125,3 +138,9 @@ The scans (456 MB) are downloaded into `assets/scans/ICT-FaceKit` the first time
 Scanned face: [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit), © 2020 USC Institute for Creative Technologies, [MIT License](public/models/actor_head.LICENSE.txt).
 
 Library models by [Kay Lousberg](https://www.kaylousberg.com) (CC0). Built with Three.js, three-mesh-bvh, three-bvh-csg and MediaPipe.
+
+## Real people and other parts
+
+- The twelve people: [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), MIT licence ([models/humans/LICENSE](models/humans/LICENSE)).
+- **Photorealistic Head Scan** is downloaded when you open it: Lee Perry-Smith head by Infinite-Realities, CC BY 3.0, from the three.js examples.
+- People find their way with [Yuka](https://github.com/Mugen87/yuka), and things that break fall with [Jolt Physics](https://github.com/jrouwe/JoltPhysics.js). Both are MIT, come from a CDN, and have a built-in stand-in when they cannot load.

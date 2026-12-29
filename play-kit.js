@@ -199,7 +199,7 @@ export function initPlayKit(app) {
 
   /* ============================================================= targets */
 
-  const LOOK = { dummy: { paint: '#c79a68', build: 'average', hair: 'none' }, enemy: { paint: '#8e2630', build: 'broad', hair: 'none', outfit: 'jacket', legs: 'cargo' } };
+  const LOOK = { dummy: { kind: 'max' }, enemy: { kind: 'leo' } };
   function addTarget(p) {
     const human = window.TechSparxHumans, person = { ...human.newcomer('adult'), ...LOOK[set.foe], pose: 'stand' };
     person.persona = { ...person.persona, name: set.foe === 'enemy' ? 'Enemy' : 'Training Dummy' };
@@ -268,15 +268,16 @@ export function initPlayKit(app) {
     return { now, was, r, k, list: [...sticks, ...limits] };
   }
   const tA = V3(), tB = V3(), tC = V3();
-  function stepDoll(o, f, dt) {
+  function stepDoll(o, f, dt, muscles = null) {
     const { now, was, r, k, list } = f.doll, n = Math.max(1, Math.round(dt * 120)), h = dt / n;
     for (let s = 0; s < n; s++) {
       for (const j of JOINTS) { const p = now[j], q = was[j]; tA.copy(p).sub(q).multiplyScalar(0.995).clampLength(0, 0.12); q.copy(p); p.add(tA); p.y -= 9.8 * h * h; }
+      muscles?.(f.doll, h);
       for (let it = 0; it < 5; it++) for (const [a, b, d, loose] of list) { tA.copy(now[b]).sub(now[a]); const l = tA.length() || 1e-5; if (loose && l >= d) continue; tA.multiplyScalar((l - d) / l / 2); now[a].add(tA); now[b].sub(tA); }
       for (const j of JOINTS) {
-        const p = now[j], g = (app.living?.groundAt(p.x, p.z, p.y, 0.3) ?? 0) + r[j];
+        const p = now[j], g = Math.max(app.living?.groundAt(p.x, p.z, p.y, 0.3) ?? 0, app.openMap ? app.openMap.groundAt(p.x, p.z, p.y + 0.3) : 0) + r[j];
         if (p.y < g) { p.y = g; was[j].x = lerp(was[j].x, p.x, 0.18); was[j].z = lerp(was[j].z, p.z, 0.18); if (was[j].y > g) was[j].y = g; }
-        if (s === 0) { tB.copy(p); if (app.living?.collide(tB, p.y - 0.45, r[j], 0.6, o)) { p.x = tB.x; p.z = tB.z; } }
+        if (s === 0) { tB.copy(p); if (app.living?.collide(tB, p.y - 0.45, r[j], 0.6, o)) { p.x = tB.x; p.z = tB.z; } if (app.openMap?.collide(tB.copy(p), p.y - 0.3, r[j], 0.5)) { p.x = tB.x; p.z = tB.z; } }
       }
     }
     // turn the joints back into a pose: how the trunk lies, then every limb seen from it
@@ -349,7 +350,7 @@ export function initPlayKit(app) {
 
   // P plays the movie first, when there is one
   const enter = app.possess;
-  app.possess = (obj) => enter(obj);
+  app.possess = (obj, quiet) => enter(obj, quiet);
   window.addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() !== 'p' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input, select, textarea, [contenteditable]') || app.walking || film || !set.intro || state.presenting || !shots().every(Boolean) || app.editMode?.active || [...document.querySelectorAll('.overlay')].some((o) => !o.hidden)) return;
     const who = state.selected?.userData.person && !state.selected.userData.target ? state.selected : world.children.find((o) => o.userData.person && !o.userData.target && o.visible && !o.userData.hole);
@@ -363,7 +364,7 @@ export function initPlayKit(app) {
   app.playHooks.enter.push((you) => {
     const start = world.children.find((o) => o.userData.play?.type === 'spawn');
     for (const o of world.children) if (o.userData.target) { const f = foe(o); f.start = { p: o.position.clone(), q: o.quaternion.clone() }; f.home = f.start; f.hp = o.userData.target.max; f.shown = -1; }
-    if (!start) return;
+    if (!start || app.game?.swapping) return;                 // stepping out of a car is not a new game
     const face = V3(0, 0, 1).applyQuaternion(start.quaternion);
     you.obj.position.x = start.position.x; you.obj.position.z = start.position.z; you.feet = app.worldBox(start).max.y; you.yaw = Math.atan2(face.x, face.z) + Math.PI; you.body = you.yaw + Math.PI;
   });
@@ -485,6 +486,6 @@ export function initPlayKit(app) {
   $('#moviePlay').addEventListener('click', () => playMovie());
   $('#movieIntro').addEventListener('change', (e) => { set.intro = e.target.checked; localStorage.setItem('techsparxIntro', set.intro ? 'on' : 'off'); });
   sync();
-  app.playKit = { set, sync, addPad, addTarget, addDummies, saveAngle, playMovie, foe };
+  app.playKit = { set, sync, addPad, addTarget, addDummies, saveAngle, playMovie, foe, doll: { make: makeDoll, step: stepDoll } };
   app.commands?.push({ name: 'Enter Interior: walk inside the nearest building (V)', run: enterInterior }, { name: 'Play the movie intro', run: () => playMovie() }, ...Object.entries(MODES).map(([k, l]) => ({ name: `World: ${l}`, run: () => { app.setTool('ground'); set.mode = k; sync(); } })));
 }

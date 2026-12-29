@@ -1,7 +1,8 @@
 // The heartbeat of the 3D view: one loop that makes no garbage of its own, prepares every shader before the
 // curtain goes up, measures what the graphics card really spends, and decides how many pixels to draw.
 //
-// Sharpness never drops below your screen's own pixels: drawing fewer only blurs the picture. When the
+// Sharpness stays at your screen's own pixels: drawing fewer blurs the picture. Only when every effect has already
+// stepped down and a frame still takes over 20 ms does it draw 85% and then 70% of them, and goes back when it can. When the
 // graphics card has plenty of time to spare it draws up to twice as many and folds them together, which
 // smooths edges and fine texture. The moment a frame costs too much, those extra pixels are the first to go;
 // only then do effects step down (studio.js).
@@ -10,6 +11,7 @@ import * as THREE from 'three';
 
 const SPARE_LAYER = 29;            // the layer that marks glossy things (engine-peak-glsl.js)
 const BUDGET = 16.6;               // milliseconds for 60 pictures a second
+const FLOOR = 20;                  // and for 50, which is as slow as it may get before the picture gives way
 
 /* ------------------------------------------------------------ no needless work */
 
@@ -50,19 +52,26 @@ function stopwatch(renderer) {
 
 function sharpness(app, watch) {
   const { renderer } = app;
-  let extra = false, good = 0, slow = 0, retry = 0, fails = 0;
+  let extra = false, good = 0, slow = 0, retry = 0, fails = 0, less = 1, heavy = 0, light = 0;
   let screen = window.devicePixelRatio;
   const native = () => Math.min(window.devicePixelRatio || 1, 2);
-  const apply = () => { const r = extra ? native() * 2 : native(); if (renderer.getPixelRatio() !== r) { renderer.setPixelRatio(r); app.graphics?.resize?.(); watch.ms = 0; } };
+  const apply = () => { const r = extra ? native() * 2 : native() * less; if (renderer.getPixelRatio() !== r) { renderer.setPixelRatio(r); app.graphics?.resize?.(); watch.ms = 0; } };
   const self = {
     get extra() { return extra; },
+    get less() { return less; },
     get ratio() { return renderer.getPixelRatio(); },
     // Slow frames: give back the extra pixels first. True when that was possible.
     relax(now) { if (!extra) return false; extra = false; fails++; retry = now + (fails > 1 ? 6e5 : 6e4); good = slow = 0; apply(); return true; },
     tick(now, dt) {
       if (screen !== window.devicePixelRatio) { screen = window.devicePixelRatio; extra = false; good = 0; apply(); }      // moved to another screen, or zoomed
       // Exactly two by two pixels fold into one without any softness, so only ordinary screens (ratio 1) get the extra ones: 1.0 to 2.0.
-      const g = app.graphics, may = native() === 1 && !!g && g.mode !== 'fast' && g.rich && !app.openMap && !app.holdStill && !document.hidden && watch.ms > 0;
+      const g = app.graphics, ms = watch.ms || dt;
+      if (!app.holdStill && !document.hidden) {
+        heavy = ms > FLOOR && (!g || g.lightest) && less > 0.7 ? heavy + 1 : Math.max(0, heavy - 2); light = less < 1 && ms < BUDGET * 0.6 && dt < FLOOR ? light + 1 : 0;
+        if (heavy > 40) { less = less > 0.9 ? 0.85 : 0.7; heavy = light = 0; apply(); return; }
+        if (light > 420) { less = less < 0.8 ? 0.85 : 1; light = 0; apply(); return; }
+      }
+      const may = native() === 1 && !!g && g.mode !== 'fast' && g.rich && !app.openMap && !app.holdStill && !document.hidden && watch.ms > 0;
       if (extra) {
         if (!may && !app.holdStill) { extra = false; good = 0; apply(); return; }
         slow = watch.ms > BUDGET * 0.8 || dt > BUDGET * 1.25 ? slow + 1 : Math.max(0, slow - 2);
@@ -138,7 +147,7 @@ export function startLoop(app, { update, draw }) {
   warmLater(app);
   renderer.setAnimationLoop((now) => {
     if (app.paused) { last = now; return; }               // a full-screen studio of its own is open (actor-studio.js)
-    const took = now - last, dt = Math.min(Math.max(took, 0) / 1000, 1 / 30);
+    const took = now - last, dt = Math.max(1e-5, Math.min(Math.max(took, 0) / 1000, 1 / 30) * (app.timeScale ?? 1));      // timeScale: slow motion (play-runtime.js)
     last = now;
     app.frame.dt = dt;
     if (beat++ % 90 === 0) scene.traverse(tidyOne);       // things added since

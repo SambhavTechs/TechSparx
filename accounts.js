@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { PARAMETRIC } from './geometry.js';
 import { PARTS } from './machine.js';
-import { PEOPLE } from './people.js';
+import { isKind } from './people.js';
 import { CLOUD_URL } from './config.js';
 import { initAppearance, picker, previewFonts } from './appearance.js';
 import { initTour } from './tour.js';
@@ -265,7 +265,7 @@ function cleanData(data) {
   const clean = { ...data };
   if (clean.param && !PARAMETRIC[clean.param.kind]) clean.param = null;
   if (clean.part && !PARTS[clean.part.kind]) clean.part = null;
-  if (clean.person && !PEOPLE[clean.person.kind]) clean.person = null;
+  if (clean.person && !isKind(clean.person.kind)) clean.person = null;
   if (clean.fixture && !['door', 'window'].includes(clean.fixture.type)) clean.fixture = clean.mount = null;
   return clean;
 }

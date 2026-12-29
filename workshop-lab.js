@@ -1,6 +1,5 @@
-// What characters can do and hold, and cars. The Workshop screen itself is in workshop-studio.js.
+// What characters can do and hold, and cars.
 //
-//   Archetypes     whole characters the Workshop's prompt builds on: body, face, clothes, attacks.
 //   Snap dots      drag a sword, shield, hat or cape near someone and green dots light up. Let go on one and it stays there.
 //   Moves          ready-made combat moves. Moves recorded in older projects still play and export.
 //   Attacks        up to five effect layers each, on the keys 1, 2, 3 and the mouse button while you play (P).
@@ -11,7 +10,6 @@
 import * as THREE from 'three';
 import { CARS, CAR_PARTS } from './car-forge.js';
 import { initGamePack } from './game-pack.js';
-import { initWorkshopStudio } from './workshop-studio.js';
 import { SOCKETS, newRig, plainClip, clipOf, comboOf } from './fight-clips.js';
 import { initJuice } from './fight-juice.js';
 import { initFightStudio } from './fight-studio.js';
@@ -90,18 +88,6 @@ function fxGeometry(shape) {
   })();
   return kit[shape] ?? kit.ring;
 }
-
-/* ================================================================ looks */
-
-// face: jaw, nose width, brow, cheeks | brow ridge, eye tilt, nose bridge, cheekbones, (spare), chin, lips, cranium, ears
-const ARCHETYPES = {
-  anime: { name: 'Anime Fighter', person: { build: 'athletic', muscle: 0.62, outfit: 'tee', legs: 'cargo', shirt: '#ff7a1a', pants: '#1f3fae', hair: 'curly', hairColor: '#f2c230', skin: '#f0c8aa' }, up: 'local', face: [0.15, 0.2, 0.7, 0.4, 0.6, 0.85, 0.35, 0.6, 0.5, 0.35, 0.3, 0.7, 0.4], attacks: ['tide', 'comet', 'quake'] },
-  boss: { name: 'Street Boss', person: { build: 'broad', muscle: 0.8, outfit: 'jacket', legs: 'cargo', shirt: '#1c1d21', pants: '#26282e', outer: '#4a1f1f', hair: 'buzz', hairColor: '#1b1512', skin: '#8a5533' }, up: 'street', face: [0.9, 0.75, 0.8, 0.4, 0.9, 0.35, 0.6, 0.55, 0.5, 0.8, 0.6, 0.45, 0.55], attacks: ['comet', 'ember', 'quake'] },
-  cyber: { name: 'Cyber Shadow', person: { build: 'slim', muscle: 0.55, outfit: 'hoodie', legs: 'cargo', shirt: '#15181f', pants: '#0f1116', hair: 'bob', hairColor: '#3ce0ff', skin: '#cf9f74' }, up: 'street', face: [0.3, 0.3, 0.5, 0.7, 0.45, 0.8, 0.6, 0.85, 0.5, 0.5, 0.55, 0.5, 0.4], attacks: ['storm', 'comet', 'frost'] },
-  vip: { name: 'Estate VIP', person: { build: 'tall', muscle: 0.5, outfit: 'suit', legs: 'jeans', shirt: '#eef0f2', pants: '#1c2231', outer: '#1d2433', hair: 'short', hairColor: '#4a2f20', skin: '#5f3424' }, up: 'presidential', face: [0.55, 0.45, 0.5, 0.65, 0.5, 0.5, 0.7, 0.75, 0.5, 0.6, 0.55, 0.5, 0.45], attacks: ['frost', 'storm', 'tide'] },
-  athlete: { name: 'Athlete', person: { build: 'athletic', muscle: 0.85, outfit: 'tee', legs: 'shorts', shirt: '#e9edf2', pants: '#c9302c', hair: 'ponytail', hairColor: '#2f2320', skin: '#b98a5a' }, up: 'local', face: [0.55, 0.45, 0.5, 0.6, 0.5, 0.6, 0.5, 0.65, 0.5, 0.55, 0.55, 0.5, 0.5], attacks: ['ember', 'frost', 'storm'] },
-};
-const TONES = ['#2f1a13', '#3b2219', '#5f3424', '#7a4a2e', '#8a5533', '#a8743f', '#b98a5a', '#cf9f74', '#e0b28a', '#f0c8aa', '#f6d8c2'];
 
 export function initWorkshopLab(app) {
   const { $, state, world, scene, camera, renderer } = app;
@@ -387,7 +373,6 @@ export function initWorkshopLab(app) {
       }
     }
     for (const [o, b] of beams) if (o.parent !== world) { b.forEach((s) => { s.removeFromParent(); s.material.dispose(); app.overlays.splice(app.overlays.indexOf(s), 1); }); beams.delete(o); }
-    for (const [o, a] of app.sit.actors) if (o.userData.person?.breeze) { const t = wind.uWind.value + a.phase; a.hairPivot.rotation.x += 0.12 + 0.07 * Math.sin(t * 2.6); a.hairPivot.rotation.z += 0.08 * Math.sin(t * 1.9 + 1); }
   });
 
   /* ============================================================= panels */
@@ -401,12 +386,6 @@ export function initWorkshopLab(app) {
   const flowBtn = el('<button type="button" class="btn wide" id="flowBtn" data-tip="Makes it wave like cloth in the wind, hanging from its top edge."><span>Flowing Cloth</span></button>');
   carBox.after(flowBtn); flowBtn.addEventListener('click', () => { if (state.selected) flow(state.selected); });
 
-  function become(o, id) {
-    const a = ARCHETYPES[id], { rig: _, paint: __, ...was } = o.userData.person, me = personaOf(o);
-    app.pushUndo();
-    app.sit.rebuild(o, { ...was, pose: was.seat ? was.pose : 'stand', ...a.person, detail: Math.max(1, was.detail ?? 0), persona: { ...me, up: a.up, face: [...a.face] }, attacks: Object.fromEntries(a.attacks.map((k, i) => [i + 1, structuredClone(EFFECTS[k])])) });
-    app.refreshInspector(); app.toast(`${me.name} is now: ${a.name}`);
-  }
   carBox.addEventListener('change', (e) => {
     const o = state.selected, k = e.target.dataset?.part ?? e.target.dataset?.lab ?? (e.target.id === 'carPaint' ? 'paint' : null);
     if (!k || !o?.userData.car || !free()) return;
@@ -421,10 +400,9 @@ export function initWorkshopLab(app) {
     if (o?.userData.car) { const T = o.userData.car.tune ?? {}; carBox.querySelectorAll('[data-part]').forEach((s) => { s.value = T[s.dataset.part] ?? 'stock'; }); for (const [k, d] of [['ride', 0], ['camber', 0], ['glow', 0], ['gloss', 0.7], ['metal', 0.85]]) carBox.querySelector(`[data-lab="${k}"]`).value = T[k] ?? d; $('#carPaint').value = T.paint ?? `#${CARS[o.userData.car.id].hex.toString(16).padStart(6, '0')}`; }
   }
   app.refreshHooks.push(refresh);
-  app.lab = { become, give, tune, attack, combo, cast, act, attacksOf, ARCHETYPES, refresh };
+  app.lab = { give, tune, attack, combo, cast, act, attacksOf, refresh };
   initJuice(app);                 // after the hook that moves held things, so the trails follow where they are now
   initGamePack(app);
-  initWorkshopStudio(app, { act, idle: LOOPS.Idle, victory: MOVES.victory.keys, give, ARCHETYPES, EFFECTS, TONES });
   initFightStudio(app, { act, give, GEAR, attacksOf });
-  app.commands?.push(...Object.keys(GEAR).map((k) => ({ name: `Add a ${GEAR[k][0].toLowerCase()}`, run: () => give(k) })), ...Object.entries(ARCHETYPES).map(([k, a]) => ({ name: `Character: ${a.name}`, run: () => { if (isPerson(state.selected)) become(state.selected, k); else app.toast('Pick a person first.'); } })));
+  app.commands?.push(...Object.keys(GEAR).map((k) => ({ name: `Add a ${GEAR[k][0].toLowerCase()}`, run: () => give(k) })));
 }
