@@ -1,16 +1,16 @@
 // A city that grows along roads you draw: kerbs, buildings with lit windows,
 // street lamps, traffic that keeps its distance, wet asphalt and flythroughs.
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraPosition, float, floor, fract, hash, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, step, uv, vec2, vec3, vec4, max, normalGeometry } from 'three/tsl';
+import { float, fract, hash, instanceIndex, max, mix, mx_noise_float, positionWorld, smoothstep, step, uv, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Workspace } from '../core/scene-manager.js';
 import { bakeProbes, hitBox, planarReflection, probeLight } from '../core/aaaa-pipeline.js';
-import { groundMaterial, loadScan, weather, wetten } from '../core/aaaa-surface.js';
+import { groundMaterial, loadProp, loadScan, propMaterial, weather, wetten } from '../core/aaaa-surface.js';
 import { WorldSim, skyAt, sunColour } from '../rage/world-sim.js';
 import { RageCamera } from '../rage/rage-camera.js';
 import { Vehicle } from '../rage/physics-world.js';
 
-const WIDTH = 8, WALK = 3.2, KERB = 0.14;
+const BAY = 3, LANTERN = 3.3, TREES = 8, WIDTH = 12, WALK = 3.2, KERB = 0.14;
 const START = [[-46, -30], [-8, -40], [36, -32], [52, 2], [34, 34], [-6, 28], [-44, 36], [-56, 4]];
 
 /* ------------------------------------------------------------------ cars */
@@ -49,10 +49,10 @@ export function ribbon({ at, side, n, length }, from, to, y) {
 export function placeBuildings(road, seed = 3) {
   const out = []; let s = seed; const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646, edge = WIDTH / 2 + WALK;
   for (const way of [1, -1]) for (let i = 0, next = 0; i < road.n; i++) {
-    if (i < next) continue; const w = 9 + rnd() * 9, d = 9 + rnd() * 7, h = 9 + rnd() ** 2 * 46, p = road.at[i], n = road.side[i], c = p.clone().addScaledVector(n, way * (edge + d / 2 + 0.4)), r = Math.hypot(w, d) / 2;
+    if (i < next) continue; const w = BAY * (3 + Math.floor(rnd() * 4)), d = BAY * (3 + Math.floor(rnd() * 3)), floors = 3 + Math.floor(rnd() ** 1.4 * 7), h = floors * BAY + 1, p = road.at[i], n = road.side[i], c = p.clone().addScaledVector(n, way * (edge + d / 2 + 0.4)), r = Math.hypot(w, d) / 2;
     const yaw = Math.atan2(-way * n.x, -way * n.z), inside = (q, grow) => { const x = q.x - c.x, z = q.z - c.z, a = Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw)), b = Math.abs(x * Math.sin(yaw) + z * Math.cos(yaw)); return a < w / 2 + grow && b < d / 2 + grow; };
     if (road.at.some((q) => inside(q, edge - 0.3)) || out.some((b) => b.centre.distanceTo(c) < (b.r + r) * 0.78)) continue;
-    out.push({ centre: c, w, d, h: Math.round(h / 3.4) * 3.4 + 1, yaw, r, seed: rnd() }); next = i + Math.ceil((w + 1.2) / (road.length / road.n));
+    out.push({ centre: c, w, d, h, floors, yaw, r, seed: rnd() }); next = i + Math.ceil((w + 1.2) / (road.length / road.n));
   }
   return out;
 }
@@ -68,18 +68,19 @@ export class SplineCity extends Workspace {
   }
   async load() {
     const { engine, scene } = this; this.world = new WorldSim(engine, scene, { hour: 17.1, fog: 0.0032, reach: 110, far: 260 }); this.world.rain = 0;
-    [this.asphalt, this.cobble] = await Promise.all([loadScan(engine, 'asphalt'), loadScan(engine, 'cobble'), this.world.load()]); this.world.addRain(0); weather.uWetness.value = 0.55; this.mirror = planarReflection(scene, engine.tier, { y: 0.02 });
+    [this.asphalt, this.cobble] = await Promise.all([loadScan(engine, 'asphalt'), loadScan(engine, 'cobble'), this.world.load()]); [this.brick, this.factory, this.plaster] = await Promise.all(['brick_wall_001', 'factory_brick', 'grey_plaster_02'].map((n) => loadScan(engine, n)));
+    this.props = Object.fromEntries((await Promise.all(['apartments', 'street_lamp_01', 'jacaranda_tree', 'covered_car', 'metal_trash_can', 'fire_hydrant', 'exterior_aircon_unit'].map((n) => loadProp(engine, n, { leafy: n === 'jacaranda_tree' })))).map((p) => [p.name, p])); this.world.addRain(0); weather.uWetness.value = 0.55; this.mirror = planarReflection(scene, engine.tier, { y: 0.02 });
     this.marks = new THREE.Group(); this.marks.visible = false; scene.add(this.marks); this.rebuild();
   }
   clear() { for (const o of this.parts) { this.scene.remove(o); o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); if (!o.userData.shared) o.material?.dispose?.(); } this.parts = []; this.probes?.dispose(); this.probes = null; }
   put(mesh, shared = false) { mesh.userData.shared = shared; mesh.receiveShadow = true; this.parts.push(mesh); this.scene.add(mesh); return mesh; }
   many(geometry, material, matrices, shadow = true) { const m = new THREE.InstancedMesh(geometry, material, Math.max(1, matrices.length)); matrices.forEach((x, i) => m.setMatrixAt(i, x)); m.count = matrices.length; m.castShadow = shadow; m.computeBoundingSphere(); return this.put(m); }
   rebuild() {
-    this.clear(); const { engine } = this, road = (this.road = layRoad(this.points)), blocks = (this.blocks = placeBuildings(road, this.seed ?? 3));
+    this.clear(); this.looks = new Map(); this.triangles = 0; const { engine } = this, road = (this.road = layRoad(this.points)), blocks = (this.blocks = placeBuildings(road, this.seed ?? 3));
     this.boxes = blocks.map((b) => { const c = Math.abs(Math.cos(b.yaw)), s = Math.abs(Math.sin(b.yaw)), x = (b.w * c + b.d * s) / 2, z = (b.w * s + b.d * c) / 2; return { min: [b.centre.x - x, 0, b.centre.z - z], max: [b.centre.x + x, b.h, b.centre.z + z], albedo: [0.34 + b.seed * 0.2, 0.3 + b.seed * 0.16, 0.27 + b.seed * 0.12] }; });
     if (engine.tier.probes) { const d = new THREE.Vector3(); this.world.update(0, new THREE.Vector3(), this.view.camera); d.copy(this.world.direction); this.probes = probeLight(bakeProbes({ boxes: this.boxes, min: [-80, 1, -62], max: [80, 26, 62], grid: [26, 2, 20], rays: 40, sun: d.toArray(), sunColour: sunColour(Math.max(0, d.y)).map((c) => c * 4), sky: skyAt(new THREE.Vector3(0, 1, 0), d) })); }
     const across = uv().x, along = uv().y, line = (x, w) => smoothstep(w, w - 0.02, across.sub(x).abs()), worn = smoothstep(-0.35, 0.2, mx_noise_float(positionWorld.xz.mul(2.4))), dash = step(fract(along.div(6)), 0.5);
-    const lane = { colour: vec3(0.72, 0.7, 0.64), mask: max(line(0, 0.07).mul(dash), max(line(WIDTH / 2 - 0.3, 0.06), line(-WIDTH / 2 + 0.3, 0.06))).mul(worn).mul(0.85) };
+    const lane = { colour: vec3(0.72, 0.7, 0.64), mask: max(line(0, 0.07).mul(dash), max(line(WIDTH / 2 - 2.15, 0.05), line(-WIDTH / 2 + 2.15, 0.05))).mul(worn).mul(0.85) };
     this.put(new THREE.Mesh(ribbon(road, -WIDTH / 2, WIDTH / 2, 0.02), groundMaterial(engine, this.asphalt, { lane, mirror: this.mirror, probes: this.probes, puddles: 0.6 })));
     for (const s of [1, -1]) { const path = this.put(new THREE.Mesh(ribbon(road, s * (WIDTH / 2 + 0.16), s * (WIDTH / 2 + WALK), KERB), s === 1 ? (this.paving = groundMaterial(engine, this.cobble, { probes: this.probes, puddles: 0.3, tint: vec3(0.9) })) : this.paving), s === 1); path.castShadow = false; }
     const stone = []; for (let i = 0; i < road.n; i++) for (const s of [1, -1]) { const a = road.at[i].clone().addScaledVector(road.side[i], s * (WIDTH / 2 + 0.08)), b = road.at[(i + 1) % road.n].clone().addScaledVector(road.side[(i + 1) % road.n], s * (WIDTH / 2 + 0.08)), d = b.clone().sub(a), m = new THREE.Matrix4().makeRotationY(Math.atan2(d.x, d.z)); stone.push(m.setPosition(a.add(b).multiplyScalar(0.5).setY(KERB / 2)).multiply(new THREE.Matrix4().makeScale(0.17, KERB + 0.02, d.length() * 0.985))); }
@@ -87,31 +88,56 @@ export class SplineCity extends Workspace {
     const base = this.put(new THREE.Mesh(new THREE.PlaneGeometry(420, 420).rotateX(-Math.PI / 2), groundMaterial(engine, this.asphalt, { probes: null, puddles: 0.2, tint: vec3(0.72, 0.72, 0.7) }))); base.position.y = -0.03;
     this.buildings(blocks); this.streetLamps(road); this.traffic(road); this.markers();
   }
-  buildings(blocks) {
-    const dims = new Float32Array(blocks.length * 4), matrices = blocks.map((b, i) => { dims.set([b.w, b.h, b.d, b.seed], i * 4); return new THREE.Matrix4().makeRotationY(b.yaw).setPosition(b.centre.x, b.h / 2, b.centre.z).multiply(new THREE.Matrix4().makeScale(b.w, b.h, b.d)); });
-    const g = new THREE.BoxGeometry(1, 1, 1); g.setAttribute('dims', new THREE.InstancedBufferAttribute(dims, 4)); const m = new THREE.MeshStandardNodeMaterial(), size = attribute('dims', 'vec4'), seed = size.w, probes = this.probes, night = this.world.u.lampOn;
-    // Windows are laid out in metres from each wall's own size, so none are cut or stretched.
-    const look = () => {
-      const n = normalGeometry, local = positionGeometry.add(0.5), wide = mix(size.x, size.z, step(0.5, n.x.abs())), px = mix(local.x, local.z, step(0.5, n.x.abs())).mul(wide), py = local.y.mul(size.y), cols = floor(wide.div(2.1)).max(1), cell = vec2(px.div(wide).mul(cols), py.sub(1).div(3.4)).toVar(), id = floor(cell), f = fract(cell), side = step(n.y.abs(), 0.5);
-      const inset = smoothstep(0.17, 0.19, f.x).mul(smoothstep(0.83, 0.81, f.x)).mul(smoothstep(0.24, 0.255, f.y)).mul(smoothstep(0.84, 0.825, f.y)).mul(step(0, id.y)).mul(side).toVar(), frame = inset.mul(float(1).sub(smoothstep(0.205, 0.215, f.x).mul(smoothstep(0.795, 0.785, f.x)).mul(smoothstep(0.27, 0.28, f.y)).mul(smoothstep(0.81, 0.8, f.y)).mul(smoothstep(0.006, 0.012, f.x.sub(0.5).abs()))));
-      const row = floor(py.div(0.075)), brick = vec2(px.div(0.22).add(row.mod(2).mul(0.5)), py.div(0.075)), mortar = smoothstep(0.03, 0.07, fract(brick.x).sub(0.5).abs().sub(0.5).abs()).mul(smoothstep(0.08, 0.16, fract(brick.y).sub(0.5).abs().sub(0.5).abs())), one = hash(floor(brick.x).add(row.mul(517))), isBrick = step(0.45, seed);
-      const near = smoothstep(45, 18, positionWorld.sub(cameraPosition).length()), red = mix(vec3(0.3, 0.12, 0.075), vec3(0.42, 0.2, 0.13), one.mul(near).add(near.oneMinus().mul(0.5))).mul(mix(0.92, mortar.mul(0.35).add(0.65), near)), plaster = mix(vec3(0.42, 0.39, 0.34), vec3(0.3, 0.33, 0.36), fract(seed.mul(7))).mul(mx_noise_float(positionWorld.mul(0.7)).mul(0.1).add(0.95));
-      const grime = smoothstep(0, 5, py).mul(0.3).add(0.7).mul(mx_noise_float(vec2(px.mul(1.3), py.mul(0.12))).mul(0.14).add(0.94)), ledge = smoothstep(0.03, 0.02, f.y.sub(0.02).abs()).mul(side);
-      const wall = mix(plaster, red, isBrick).mul(grime).mul(ledge.mul(0.3).add(1)), lit = step(0.52, hash(id.x.add(id.y.mul(57)).add(seed.mul(9173)).add(n.x.add(n.z.mul(2)).mul(31)))), warm = mix(vec3(1, 0.62, 0.28), vec3(0.75, 0.86, 1), step(0.8, hash(id.x.mul(13).add(id.y))));
-      const curtain = smoothstep(0.2, 0.32, f.x.sub(0.5).abs()).mul(0.6).add(0.4), glass = inset.sub(frame).max(0); return { wall: mix(mix(wall, vec3(0.72, 0.7, 0.66), frame), vec3(0.018, 0.022, 0.028), glass), glass, glow: warm.mul(lit).mul(curtain).mul(glass).mul(night).mul(1.5) };
-    };
-    const all = Fn(() => look().wall)(), glassy = Fn(() => look().glass)(), glow = Fn(() => look().glow)();
-    m.emissiveNode = glow; wetten(m, { colour: all, roughness: mix(float(0.86), float(0.05), glassy), probes }); m.metalnessNode = glassy.mul(0.3); this.many(g, m, matrices);
-    const trim = [], units = [], o = new THREE.Object3D(), add = (list, b, x, y, z, w, h, d) => { o.position.set(x, y, z).applyAxisAngle(UP, b.yaw).add(b.centre); o.rotation.set(0, b.yaw, 0); o.scale.set(w, h, d); o.updateMatrix(); list.push(o.matrix.clone()); };
-    for (const b of blocks) { add(trim, b, 0, b.h + 0.2, 0, b.w + 0.5, 0.45, b.d + 0.5); add(trim, b, 0, 4.25, b.d / 2 + 0.12, b.w + 0.1, 0.28, 0.34); add(trim, b, 0, 0.35, 0, b.w + 0.24, 0.7, b.d + 0.24); const k = 1 + Math.floor(b.seed * 3); for (let i = 0; i < k; i++) add(units, b, (i - k / 2 + 0.4) * 2.6, b.h + 1.1, (b.seed - 0.5) * b.d * 0.5, 1.7, 1.4, 1.5); }
-    const cut = new THREE.MeshStandardNodeMaterial(); wetten(cut, { colour: vec3(0.36, 0.34, 0.31).mul(mx_noise_float(positionWorld.mul(2)).mul(0.15).add(1)), roughness: float(0.84), probes }); this.many(new THREE.BoxGeometry(1, 1, 1), cut, trim); const tin = new THREE.MeshStandardNodeMaterial(); wetten(tin, { colour: vec3(0.4, 0.42, 0.43), roughness: float(0.45) }); tin.metalnessNode = float(0.7); this.many(new THREE.BoxGeometry(1, 1, 1), tin, units);
+  /** One instanced mesh for each material of a prop piece. */
+  place(prop, piece, matrices, { shadow = true, glow = null, scan = null } = {}) {
+    if (!matrices.length) return;
+    for (const { geometry, source } of prop.pieces.get(piece) ?? []) {
+      const glass = /glass|bulb/.test(source.name), key = `${prop.name}|${source.name}|${scan?.name ?? ''}|${glass}`, m = this.looks.get(key) ?? propMaterial(prop, source, { probes: this.probes, glow: glass ? glow : null, scan: glass ? null : scan }); this.looks.set(key, m);
+      this.many(scan ? flatMapped(geometry, scan.tile) : geometry, m, matrices, shadow && !glass); this.triangles += ((geometry.index?.count ?? geometry.attributes.position.count) / 3) * matrices.length;
+    }
   }
+  /**
+   * Apartment blocks put together from a real facade kit: 3 metre bays, one piece each.
+   * Window frames near the street are full detail; higher floors and side walls use a light copy.
+   */
+  buildings(blocks) {
+    const kit = this.props.apartments, lists = new Map(), at = new THREE.Matrix4(), night = this.world.u.lampOn, add = (piece, style, m) => { const k = `${piece}|${style}`; if (!lists.has(k)) lists.set(k, []); lists.get(k).push(m); }, cores = [], roofs = [], units = [];
+    for (const b of blocks) {
+      const home = new THREE.Matrix4().makeRotationY(b.yaw).setPosition(b.centre.x, KERB, b.centre.z), floors = b.floors, style = Math.floor(b.seed * 3.999), pick = (n) => { const x = Math.sin((b.seed * 97 + n) * 12.9898) * 43758.5453; return x - Math.floor(x); };
+      for (let side = 0; side < 4; side++) {
+        const bays = (side % 2 ? b.d : b.w) / BAY, half = [[-b.w / 2, b.d / 2], [b.w / 2, b.d / 2], [b.w / 2, -b.d / 2], [-b.w / 2, -b.d / 2]][side], wall = home.clone().multiply(new THREE.Matrix4().makeRotationY((side * Math.PI) / 2).setPosition(half[0], 0, half[1])), spot = (x, y) => wall.clone().multiply(at.makeTranslation(x, y, 0));
+        for (let i = 0; i < bays; i++) {
+          const column = side === 0 ? ['small_01', 'double_02', 'large_02'][Math.floor(pick(Math.min(i, bays - 1 - i)) * 3)] : pick(side * 9 + i) > 0.45 ? 'small_01' : null;
+          for (let f = 0; f < floors; f++) {
+            const m = spot(i * BAY, f * BAY), door = side === 0 && f === 0 && i === Math.floor(bays / 2);
+            if (door) { const d = b.w > 12 ? 'large_01' : 'small_01'; add(`wall_door_centered_${d}`, style, m); add(`door_centered_${d}`, 0, m); } else if (!column) add('wall_standard_standard_01', style, m);
+            else { add(`wall_window_centered_${column}`, style, m); add(`${side === 0 && f < 3 ? '' : 'far_'}window_centered_${column}`, 0, m); }
+          }
+          add('cornice_standard_standard_01', 0, spot(i * BAY, BAY - 0.1)); add('crown_standard_standard_01', 0, spot(i * BAY, floors * BAY));
+        }
+        for (let f = 0; f < floors; f++) add('wall_pier_corner_01', style, spot(0, f * BAY));
+        add('cornice_pier_corner_01', 0, spot(0, BAY - 0.1)); add('crown_pier_corner_01', 0, spot(0, floors * BAY));
+      }
+      const box = (x, y, z, w, h, d) => home.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z)).multiply(new THREE.Matrix4().makeScale(w, h, d)), top = floors * BAY; cores.push(box(0, top / 2, 0, b.w - 0.7, top, b.d - 0.7)); roofs.push(box(0, KERB / -2, 0.35, b.w + 0.1, KERB + 0.1, b.d + 0.8), box(0, top + 0.05, 0, b.w - 0.04, 0.12, b.d - 0.04));
+      for (let i = 0; i < 1 + Math.floor(b.seed * 3); i++) units.push(home.clone().multiply(new THREE.Matrix4().makeRotationY(b.seed * 6).setPosition((pick(i + 40) - 0.5) * (b.w - 3), top + 0.11, (pick(i + 50) - 0.5) * (b.d - 3))));
+    }
+    const lit = step(0.5, hash(instanceIndex.add(13))), warm = mix(vec3(1, 0.6, 0.26), vec3(0.78, 0.87, 1), step(0.82, hash(instanceIndex.add(301)))), glow = warm.mul(lit).mul(hash(instanceIndex.add(97)).mul(0.9).add(0.3)).mul(night), walls = [null, this.brick, this.factory, this.plaster];
+    for (const [key, list] of lists) { const [piece, style] = key.split('|'); this.place(kit, piece, list, { glow, scan: walls[style], shadow: !/^(far_)?window/.test(piece) }); }
+    const dark = new THREE.MeshStandardNodeMaterial({ color: 0x0b0c0e, roughness: 1 }); this.many(new THREE.BoxGeometry(1, 1, 1), dark, cores); const felt = new THREE.MeshStandardNodeMaterial(); wetten(felt, { colour: vec3(0.16, 0.16, 0.165).mul(mx_noise_float(positionWorld.mul(1.6)).mul(0.2).add(1)), roughness: float(0.9), probes: this.probes }); this.many(new THREE.BoxGeometry(1, 1, 1), felt, roofs);
+    this.place(this.props.exterior_aircon_unit, 'exterior_aircon_unit', units);
+  }
+  /** Lamps, trees, parked cars, bins and hydrants along the pavement. */
   streetLamps(road) {
-    const pole = mergeGeometries([new THREE.CylinderGeometry(0.05, 0.085, 5.6, 12).translate(0, 2.8, 0), new THREE.CylinderGeometry(0.14, 0.18, 0.5, 12).translate(0, 0.25, 0), new THREE.CylinderGeometry(0.035, 0.035, 1.5, 8).rotateX(Math.PI / 2).translate(0, 5.55, 0.7), new THREE.BoxGeometry(0.24, 0.09, 0.6).translate(0, 5.55, 1.5)]), bulb = new THREE.BoxGeometry(0.17, 0.02, 0.48).translate(0, 5.5, 1.5), where = [], lamps = [], warm = new THREE.Color(1, 0.68, 0.36), step6 = Math.max(4, Math.round(22 / (road.length / road.n)));
-    for (let i = 0; i < road.n - step6 / 2; i += step6) { const way = (i / step6) % 2 ? 1 : -1, n = road.side[i], p = road.at[i].clone().addScaledVector(n, way * (WIDTH / 2 + 0.5)); where.push(new THREE.Matrix4().makeRotationY(Math.atan2(-way * n.x, -way * n.z)).setPosition(p.x, KERB, p.z)); lamps.push({ position: p.clone().addScaledVector(n, -way * 1.5).setY(5.5), colour: warm, power: 1 }); }
-    this.many(pole, new THREE.MeshStandardMaterial({ color: 0x1b1e21, metalness: 0.8, roughness: 0.45 }), where); const lit = new THREE.MeshBasicNodeMaterial(); lit.colorNode = vec4(vec3(1, 0.72, 0.42).mul(this.world.u.lampOn.mul(7).add(0.25)), 1); this.many(bulb, lit, where, false); this.world.setLamps(lamps);
+    const { props } = this, all = (prop, list, o) => { for (const piece of prop.pieces.keys()) this.place(prop, piece, list, o); }, lampsAt = [], lamps = [], trees = [], parked = [], bins = [], hydrants = [], warm = new THREE.Color(1, 0.68, 0.36), gap = road.length / road.n, every = Math.max(3, Math.round(16 / gap)), spot = (i, off, y, turn = 0, size = 1) => { const n = road.side[i % road.n], p = road.at[i % road.n]; return new THREE.Matrix4().makeRotationY(Math.atan2(-n.z, n.x) + turn).setPosition(p.x + n.x * off, y, p.z + n.z * off).multiply(new THREE.Matrix4().makeScale(size, size, size)); }; this.solids = [...this.boxes];
+    for (let i = 0, k = 0; i < road.n - every / 2; i += every, k++) {
+      const way = k % 2 ? 1 : -1, edge = WIDTH / 2 + 0.55; lampsAt.push(spot(i, way * edge, KERB)); const n = road.side[i], p = road.at[i]; lamps.push({ position: new THREE.Vector3(p.x + n.x * way * edge, LANTERN + KERB, p.z + n.z * way * edge), colour: warm, power: 1 });
+      if (k % 3 === 0) bins.push(spot(i + 1, way * edge, KERB, k)); if (k % 5 === 2) hydrants.push(spot(i + 2, way * edge, KERB, way > 0 ? 0 : Math.PI));
+      if (k % 4 !== 3) { const j = (i + Math.floor(every / 2)) % road.n, q = road.at[j], m = road.side[j], x = q.x - m.x * way * (WIDTH / 2 - 1.05), z = q.z - m.z * way * (WIDTH / 2 - 1.05); parked.push(spot(j, -way * (WIDTH / 2 - 1.05), 0.02, k % 3 ? 0 : Math.PI)); this.solids.push({ min: [x - 1.2, 0, z - 1.2], max: [x + 1.2, 1.4, z + 1.2] }); }
+      for (const s of [1, -1]) { const j = (i + Math.floor(every / 3)) % road.n, q = road.at[j].clone().addScaledVector(road.side[j], s * (WIDTH / 2 + 5)); if (trees.length < TREES && !this.boxes.some((b) => q.x > b.min[0] - 4 && q.x < b.max[0] + 4 && q.z > b.min[2] - 4 && q.z < b.max[2] + 4) && !road.at.some((r) => r.distanceTo(q) < WIDTH / 2 + 1.5)) trees.push(spot(j, s * (WIDTH / 2 + 5), -0.03, i * 1.7, 0.34 + 0.1 * ((k * 0.618) % 1))); }
+    }
+    const lit = vec3(1, 0.7, 0.4).mul(this.world.u.lampOn.mul(5).add(0.06)); all(props.street_lamp_01, lampsAt, { glow: lit }); all(props.jacaranda_tree, trees); all(props.covered_car, parked); all(props.metal_trash_can, bins); all(props.fire_hydrant, hydrants); this.parked = parked.length; this.trees = trees.length; this.world.setLamps(lamps);
     // Real lights for the nearest few only; the fog glow covers the rest.
-    this.spots = Array.from({ length: this.engine.tier.name === 'low' ? 2 : 6 }, () => { const s = new THREE.SpotLight(0xffb469, 0, 20, 1.05, 0.7, 2); s.userData.shared = true; this.scene.add(s, s.target); this.parts.push(s, s.target); return s; });
+    this.spots = Array.from({ length: this.engine.tier.name === 'low' ? 2 : 6 }, () => { const s = new THREE.SpotLight(0xffb469, 0, 18, 1.3, 0.8, 2); s.userData.shared = true; this.scene.add(s, s.target); this.parts.push(s, s.target); return s; });
   }
   traffic(road) {
     const looks = [0xa8201a, 0x20324a, 0xd8d8d4, 0x15171a, 0x4d5a52, 0xb98a2f], model = buildCar(this.engine, 0xffffff), count = this.cars; model.dispose(); this.fleet = [];
@@ -141,13 +167,13 @@ export class SplineCity extends Workspace {
   blocked(a, b) { const d = b.clone().sub(a), far = d.length(); d.divideScalar(far || 1); let best = null; for (const x of this.boxes) { const h = hitBox(a.toArray(), d.toArray(), x); if (h && h.t < far && (best === null || h.t < best)) best = h.t; } return best; }
   step(dt) {
     const L = this.road.length; for (const c of this.fleet) { let gap = 99; for (const o of this.fleet) if (o !== c && o.way === c.way) { const d = ((((o.s - c.s) * c.way) % L) + L) % L; if (d < gap) gap = d; } const want = Math.min(c.top, Math.max(0, (gap - 6.5) * 0.9)); c.v += Math.max(-7, Math.min(2.5, (want - c.v) * 1.6)) * dt; c.s = (((c.s + c.v * c.way * dt) % L) + L) % L; c.turned += (c.v * dt) / 0.33; }
-    if (this.driving) { const k = (...x) => (x.some((q) => this.keys.has(q)) ? 1 : 0), was = this.car.position.clone(); this.car.step(dt, { gas: k('KeyW', 'ArrowUp'), brake: k('KeyS', 'ArrowDown'), steer: k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight') }); const p = this.car.position; if (this.boxes.some((b) => p.x > b.min[0] - 1 && p.x < b.max[0] + 1 && p.z > b.min[2] - 1 && p.z < b.max[2] + 1)) { p.x = was.x; p.z = was.z; if (Math.abs(this.car.speed) > 2) { this.foley?.thud(Math.abs(this.car.speed) / 6); this.view.impulse(0.8); } this.car.speed *= -0.25; } }
+    if (this.driving) { const k = (...x) => (x.some((q) => this.keys.has(q)) ? 1 : 0), was = this.car.position.clone(); this.car.step(dt, { gas: k('KeyW', 'ArrowUp'), brake: k('KeyS', 'ArrowDown'), steer: k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight') }); const p = this.car.position; if (this.solids.some((b) => p.x > b.min[0] - 1 && p.x < b.max[0] + 1 && p.z > b.min[2] - 1 && p.z < b.max[2] + 1)) { p.x = was.x; p.z = was.z; if (Math.abs(this.car.speed) > 2) { this.foley?.thud(Math.abs(this.car.speed) / 6); this.view.impulse(0.8); } this.car.speed *= -0.25; } }
   }
   update(dt) {
     const { road } = this, m = new THREE.Matrix4(), w = new THREE.Matrix4(), one = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0);
     this.fleet.forEach((c, i) => { const u = c.s / road.length, p = road.curve.getPointAt(u % 1), t = road.curve.getTangentAt(u % 1).multiplyScalar(c.way), side = new THREE.Vector3(-t.z, 0, t.x); p.addScaledVector(side, 2); m.makeRotationAxis(up, Math.atan2(t.x, t.z)).setPosition(p.x, 0.36, p.z); for (const mesh of this.fleetMeshes) if (!mesh.userData.wheel) mesh.setMatrixAt(i, m); else for (let k = 0; k < 4; k++) { w.makeRotationX(c.turned).setPosition(k % 2 ? 0.8 : -0.8, 0, k < 2 ? 1.35 : -1.35); mesh.setMatrixAt(i * 4 + k, one.copy(m).multiply(w)); } }); for (const mesh of this.fleetMeshes) mesh.instanceMatrix.needsUpdate = true;
     const focus = this.driving ? this.car.position : this.view.flight ? this.view.camera.position : this.view.goal.target; if (this.driving) { this.mine.pose(this.car); this.view.track(this.car.position, { speed: Math.abs(this.car.speed), yaw: this.car.yaw, height: 1.15 }); }
-    this.world.update(dt, focus, this.view.camera); this.foley?.ambient(this.world.wind * 0.6, this.world.rain); const near = [...this.world.lamps].sort((a, b) => a.position.distanceToSquared(focus) - b.position.distanceToSquared(focus)); this.spots.forEach((s, i) => { const l = near[i]; if (!l) { s.intensity = 0; return; } s.position.copy(l.position); s.target.position.copy(l.position).setY(0); s.target.updateMatrixWorld(); s.intensity = 170 * this.world.u.lampOn.value; });
+    this.world.update(dt, focus, this.view.camera); this.foley?.ambient(this.world.wind * 0.6, this.world.rain); const near = [...this.world.lamps].sort((a, b) => a.position.distanceToSquared(focus) - b.position.distanceToSquared(focus)); this.spots.forEach((s, i) => { const l = near[i]; if (!l) { s.intensity = 0; return; } s.position.copy(l.position); s.target.position.copy(l.position).setY(0); s.target.updateMatrixWorld(); s.intensity = 75 * this.world.u.lampOn.value; });
   }
   fields() { const w = this.world; if (this.selected !== this.sky) return []; return [{ label: 'Hour', type: 'range', min: 0, max: 24, step: 0.1, value: w.hour, set: (v) => w.setHour(v) }, { label: 'Rain', type: 'range', min: 0, max: 1, step: 0.05, value: w.rain, set: (v) => { w.rain = v; } }, { label: 'Wind', type: 'range', min: 0, max: 1, step: 0.05, value: w.wind, set: (v) => { w.wind = v; } }, { label: 'Cars', type: 'range', min: 0, max: 60, step: 2, value: this.cars, commit: (v) => { this.cars = v; this.rebuild(); } }]; }
   state() { const w = this.world; return { city: { points: this.points.map((p) => p.map((v) => Math.round(v * 10) / 10)), cars: this.cars, seed: this.seed ?? 3 }, weather: { hour: Math.round(w.hour * 100) / 100, rain: w.rain, wind: w.wind } }; }
@@ -155,6 +181,8 @@ export class SplineCity extends Workspace {
     if (k) for (const [n, lo, hi] of [['hour', 0, 24], ['rain', 0, 1], ['wind', 0, 1]]) if (Number.isFinite(k[n])) this.world[n] = Math.min(hi, Math.max(lo, k[n]));
     if (city) { const p = Array.isArray(city.points) ? city.points.filter((q) => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)).slice(0, 25).map((q) => q.map(clampTo)) : []; if (p.length >= 4) this.points = p; if (Number.isFinite(city.cars)) this.cars = Math.min(60, Math.max(0, Math.round(city.cars))); if (Number.isInteger(city.seed) && city.seed > 0 && city.seed < 1e9) this.seed = city.seed; this.rebuild(); } this.changed();
   }
-  dispose() { this.clear(); this.mirror?.dispose(); this.asphalt?.dispose(); this.cobble?.dispose(); this.mine?.dispose(); this.markMaterial?.dispose(); this.world?.dispose(); this.foley?.silence(); }
+  dispose() { this.clear(); this.mirror?.dispose(); this.asphalt?.dispose(); this.cobble?.dispose(); for (const x of [this.brick, this.factory, this.plaster, ...Object.values(this.props ?? {})]) x?.dispose(); this.mine?.dispose(); this.markMaterial?.dispose(); this.world?.dispose(); this.foley?.silence(); }
 }
-const UP = new THREE.Vector3(0, 1, 0), clampTo = (v) => Math.max(-75, Math.min(75, v));
+/** A wall panel whose picture is laid out in metres, so bricks run on from one bay to the next. */
+function flatMapped(geometry, tile) { const g = geometry.clone(), p = g.attributes.position, at = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { at[i * 2] = (p.getX(i) - p.getZ(i)) / tile; at[i * 2 + 1] = p.getY(i) / tile; } g.setAttribute('uv', new THREE.BufferAttribute(at, 2)); return g; }
+const clampTo = (v) => Math.max(-75, Math.min(75, v));

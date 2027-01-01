@@ -1,0 +1,52 @@
+{
+  "asset": "factory_brick",
+  "name": "Factory Brick",
+  "source": "https://polyhaven.com/a/factory_brick",
+  "provider": "Poly Haven",
+  "authors": {
+    "Rob Tuytel": "All"
+  },
+  "license": "CC0",
+  "kind": "surface",
+  "variant": "2k",
+  "provider_dimensions": [
+    1500,
+    1500.0001192092896
+  ],
+  "files": [
+    {
+      "role": "Diffuse",
+      "path": "Diffuse.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/factory_brick/factory_brick_diff_2k.jpg",
+      "bytes": 4155985,
+      "sha256": "6ff9f4696b75de41972a80d2d73a318bc131e84512e0f4b6b0903dd69312e8e3",
+      "pixels": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "role": "nor_gl",
+      "path": "nor_gl.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/factory_brick/factory_brick_nor_gl_2k.jpg",
+      "bytes": 4655088,
+      "sha256": "940b583a6b44f2be46c235f5b1aa15bcbe9ee98208cb46e6025b18d0b3b41cee",
+      "pixels": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "role": "arm",
+      "path": "arm.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/factory_brick/factory_brick_arm_2k.jpg",
+      "bytes": 4598747,
+      "sha256": "909b08c0fc72fa21848f54229940eca38405dcb41452920b7492b5224192760a",
+      "pixels": [
+        2048,
+        2048
+      ]
+    }
+  ],
+  "download_bytes": 13409820
+}

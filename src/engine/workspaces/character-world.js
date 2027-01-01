@@ -1,10 +1,10 @@
 // A scanned person on a muddy road: walk, run, jump, carry a crate, get knocked
 // over, or drive. Footprints and tyre ruts stay in the mud, and rain fills them.
 import * as THREE from 'three/webgpu';
-import { positionWorld, vec3, mix, smoothstep, float, mx_noise_float, vec4, uv } from 'three/tsl';
+import { positionWorld, vec3, mix, smoothstep, mx_noise_float } from 'three/tsl';
 import { Workspace } from '../core/scene-manager.js';
 import { bakeProbes, hitBox, planarReflection, probeLight } from '../core/aaaa-pipeline.js';
-import { groundMaterial, loadScan, personMaterial, weather, wetten } from '../core/aaaa-surface.js';
+import { groundMaterial, loadProp, loadScan, personMaterial, propMaterial, weather } from '../core/aaaa-surface.js';
 import { WorldSim, skyAt, sunColour } from '../rage/world-sim.js';
 import { Bursts, TrailMap } from '../rage/terrain-deform.js';
 import { RageCamera } from '../rage/rage-camera.js';
@@ -13,7 +13,8 @@ import { JOINTS, PersonMotion, makeSkeleton } from '../rage/procedural-ik.js';
 import { buildCar } from './spline-city.js';
 
 export const PEOPLE = ['ada', 'ben', 'ella', 'joy', 'kit', 'layla', 'leo', 'max', 'nina', 'sam', 'tariq', 'theo'];
-const ROAD = 2.4;
+const ROAD = 2.4, CRATE = new THREE.Vector3(0.24, 0.133, 0.133);
+const BAKED = new Set(['ada']);          // people with light baked by scripts/blender_bake_pipeline.py --person
 export const roadX = (z) => Math.sin(z * 0.045) * 3.2 + Math.sin(z * 0.017 + 1) * 2;
 /** Height of the ground: a worn road between low, uneven banks. */
 export function height(x, z) {
@@ -29,7 +30,7 @@ export async function loadPerson(engine, id) {
   const meshes = []; file.scene.traverse((o) => o.isMesh && meshes.push(o));
   const pictures = await Promise.all(meshes.map(async ({ name }) => {
     const get = async (tail, colour) => { const t = await engine.loaders.texture(`models/humans/${id}_${name}${tail}.webp`, { colour, repeat: false }); t.flipY = false; t.needsUpdate = true; return t; };
-    return Promise.all([get('', true), name !== 'extra' || id === 'sam' ? get('_n', false).catch(() => null) : null]);
+    return Promise.all([get('', true), name !== 'extra' || id === 'sam' ? get('_n', false).catch(() => null) : null, BAKED.has(id) && name !== 'extra' ? get('_bake', false).catch(() => null) : null]);
   }));
   group.add(skeleton.bones[0]); group.scale.setScalar(info.size); group.userData.textures = pictures.flat().filter(Boolean);
   meshes.forEach((source, i) => {
@@ -40,7 +41,7 @@ export async function loadPerson(engine, id) {
       const data = new Float32Array(a.count * a.itemSize); for (let v = 0; v < a.count; v++) for (let c = 0; c < a.itemSize; c++) data[v * a.itemSize + c] = a.getComponent(v, c);
       g.setAttribute(name, new THREE.BufferAttribute(data, a.itemSize));
     }
-    const skin = new THREE.SkinnedMesh(g, personMaterial(engine, { map: pictures[i][0], normal: pictures[i][1], hair: source.name === 'extra' && info.extra === 'hair' }));
+    const skin = new THREE.SkinnedMesh(g, personMaterial(engine, { map: pictures[i][0], normal: pictures[i][1], bake: pictures[i][2], hair: source.name === 'extra' && info.extra === 'hair' }));
     skin.name = source.name; skin.bind(skeleton, new THREE.Matrix4()); skin.frustumCulled = false; skin.castShadow = skin.receiveShadow = true; group.add(skin); source.material.dispose?.();
   });
   return { id, group, skeleton, info, size: info.size };
@@ -54,7 +55,7 @@ function palmVertex(mesh, joint, rest, inward) {
 }
 
 export class CharacterWorld extends Workspace {
-  constructor(engine, { foley, person = 'leo' } = {}) {
+  constructor(engine, { foley, person = 'ada' } = {}) {
     super(engine); this.name = 'character'; this.foley = foley; this.personId = person; this.keys = new Set(); this.boxes = []; this.props = []; this.driving = false; this.textures = [];
     this.view = new RageCamera(engine.canvas, { distance: 3.6, yaw: Math.PI, pitch: 0.16, min: 1.1, max: 14, follow: true, blocked: (a, b) => this.blocked(a, b) });
     this.look = { exposure: 1, bloom: 0.2 };
@@ -71,8 +72,9 @@ export class CharacterWorld extends Workspace {
     this.world = new WorldSim(engine, scene, { hour: 12.8, fog: 0.005, reach: 44, far: 160 }); this.trail = new TrailMap();
     const [mud, , physics] = await Promise.all([loadScan(engine, 'mud'), this.world.load(), createPhysics({ ground: height, area: 120 })]);
     this.physics = physics; this.scan = mud; this.mirror = planarReflection(scene, tier, { y: -0.02 });
-    this.addWalls();
+    this.scans = Object.fromEntries((await Promise.all(['rock_moss_set_01', 'boulder_01', 'jacaranda_tree', 'plastic_crate_03'].map((n) => loadProp(engine, n, { leafy: n === 'jacaranda_tree' })))).map((p) => [p.name, p])); const showScenery = this.addScenery();
     if (tier.probes) { const d = new THREE.Vector3(0.55, 0.74, 0.38), sky = skyAt(new THREE.Vector3(0, 1, 0), d); this.probes = probeLight(bakeProbes({ boxes: this.boxes, min: [-12, 0.25, -14], max: [12, 2.4, 14], grid: [14, 2, 16], sun: d.toArray(), sunColour: sunColour(d.y).map((c) => c * 4), sky })); }
+    showScenery();
     const g = new THREE.PlaneGeometry(120, 120, 300, 300).rotateX(-Math.PI / 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i))); g.computeVertexNormals();
     const bend = positionWorld.z.mul(0.045).sin().mul(3.2).add(positionWorld.z.mul(0.017).add(1).sin().mul(2)), off = positionWorld.x.sub(bend).abs().add(mx_noise_float(positionWorld.xz.mul(0.9)).mul(0.5));
     const green = smoothstep(ROAD * 0.95, ROAD * 1.5, off);
@@ -84,14 +86,16 @@ export class CharacterWorld extends Workspace {
     for (let i = 0; i < 60; i++) this.car.step(1 / 60);
     this.view.track(this.person.position, {}); for (const k of ['x', 'y', 'z']) this.view.now[k].x = this.view.goal.target[k];
   }
-  addWalls() {
-    // Broken stone walls along the banks: something for light to bounce off and the camera to avoid.
-    const m = new THREE.MeshStandardNodeMaterial(), c = mx_noise_float(positionWorld.mul(vec3(3.5, 6, 3.5))).mul(0.5).add(0.5), fine = mx_noise_float(positionWorld.mul(26)).mul(0.12), joint = smoothstep(0.04, 0.09, positionWorld.y.mul(4.2).fract().sub(0.5).abs().sub(0.5).abs());
-    wetten(m, { colour: mix(vec3(0.16, 0.145, 0.125), vec3(0.34, 0.315, 0.275), c.add(fine)).mul(joint.mul(0.5).add(0.5)), roughness: float(0.88) });
-    const spots = []; for (let i = 0; i < 26; i++) { const z = -26 + i * 2.05, side = i % 5 < 3 ? 1 : -1; if (i % 7 === 6) continue; spots.push([roadX(z) + side * 5.1, z, 0.55 + 0.35 * ((i * 0.618) % 1)]); }
-    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1, 1, 1, 1), m, spots.length), o = new THREE.Object3D();
-    spots.forEach(([x, z, h], i) => { const y = height(x, z); o.position.set(x, y + h / 2 - 0.1, z); o.scale.set(0.48, h + 0.2, 2.02); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix); const half = o.scale.clone().multiplyScalar(0.5); this.physics.addStaticBox(o.position, half); this.boxes.push({ min: o.position.clone().sub(half).toArray(), max: o.position.clone().add(half).toArray(), albedo: [0.26, 0.24, 0.2] }); });
-    mesh.castShadow = mesh.receiveShadow = true; this.scene.add(mesh);
+  /** Mossy rocks and boulders along the banks, and a few trees behind them. */
+  addScenery() {
+    const rocks = this.scans.rock_moss_set_01, boulder = this.scans.boulder_01, tree = this.scans.jacaranda_tree, names = [...rocks.pieces.keys()], lists = new Map(), o = new THREE.Object3D(), put = (prop, piece) => { const k = `${prop.name}|${piece}`; if (!lists.has(k)) lists.set(k, { prop, piece, at: [] }); o.updateMatrix(); lists.get(k).at.push(o.matrix.clone()); };
+    for (let i = 0; i < 26; i++) {
+      const z = -26 + i * 2.05 + Math.sin(i * 5.1) * 0.7, side = i % 5 < 3 ? 1 : -1, big = i % 6 === 4, prop = big ? boulder : rocks, piece = big ? [...boulder.pieces.keys()][0] : names[(i * 7) % names.length], x = roadX(z) + side * (5.3 + 1.6 * ((i * 0.618) % 1)), g = prop.pieces.get(piece)[0].geometry; if (i % 7 === 6) continue;
+      if (!g.boundingBox) g.computeBoundingBox(); const size = 0.6 + 0.5 * ((i * 0.382) % 1), dim = g.boundingBox.getSize(new THREE.Vector3()).multiplyScalar(size), y = height(x, z) - dim.y * 0.14; o.position.set(x, y, z); o.rotation.set(0, i * 2.4, 0); o.scale.setScalar(size); put(prop, piece);
+      const half = new THREE.Vector3(Math.min(dim.x, dim.z) * 0.38, dim.y * 0.42, Math.min(dim.x, dim.z) * 0.38), mid = new THREE.Vector3(x, y + dim.y * 0.45, z); this.physics.addStaticBox(mid, half); this.boxes.push({ min: mid.clone().sub(half).toArray(), max: mid.clone().add(half).toArray(), albedo: [0.2, 0.21, 0.15] });
+    }
+    for (const [off, z, size, turn] of [[15, 9, 0.55, 0.4], [-14, -4, 0.62, 2.1], [17, -19, 0.7, 4], [-18, 20, 0.66, 5.2]]) { const x = roadX(z) + off; o.position.set(x, height(x, z) - 0.05, z); o.rotation.set(0, turn, 0); o.scale.setScalar(size); for (const piece of tree.pieces.keys()) put(tree, piece); }
+    return () => { for (const { prop, piece, at } of lists.values()) for (const { geometry, source } of prop.pieces.get(piece)) { const m = new THREE.InstancedMesh(geometry, propMaterial(prop, source, { probes: prop.leafy ? null : this.probes }), at.length); at.forEach((x, i) => m.setMatrixAt(i, x)); m.computeBoundingSphere(); m.castShadow = m.receiveShadow = true; this.scene.add(m); } };
   }
   grassSpots(count) {
     const out = []; let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -104,24 +108,20 @@ export class CharacterWorld extends Workspace {
     if (this.figure) { this.scene.remove(this.figure.group); this.figure.group.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); this.figure.group.userData.textures.forEach((t) => t.dispose()); this.figure.skeleton.dispose(); }
     this.figure = next; this.personId = next.id; this.scene.add(next.group); this.person = new PersonMotion(next.skeleton, { ground: height, scale: next.size, x: at.x, z: at.z, yaw }); this.person.update(1 / 60); this.changed();
   }
-  crateMaterial() {
-    if (this.wood) return this.wood; const m = new THREE.MeshStandardNodeMaterial(), plank = uv().y.mul(5), line = smoothstep(0.02, 0.07, plank.fract().sub(0.5).abs().sub(0.5).abs()), grain = mx_noise_float(vec3(uv().x.mul(3), uv().y.mul(70), plank.floor().mul(7))).mul(0.5).add(0.5);
-    const c = mix(vec3(0.3, 0.19, 0.095), vec3(0.52, 0.36, 0.2), grain).mul(line.mul(0.65).add(0.35)); m.colorNode = vec4(mix(c, c.mul(0.6), weather.uWetness), 1); m.roughnessNode = mix(float(0.78), float(0.35), weather.uWetness); return (this.wood = m);
-  }
   spawnSpot() { const p = this.person.position, y = this.person.yaw; return new THREE.Vector3(p.x + Math.sin(y) * 1.3, p.y + 1.1, p.z + Math.cos(y) * 1.3); }
-  addCrate(at = this.spawnSpot()) { const half = new THREE.Vector3(0.18, 0.15, 0.15), mesh = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.3, 0.3), this.crateMaterial()); this.addProp(mesh, { shape: 'box', half, position: at, mass: 7 }, true); }
+  addCrate(at = this.spawnSpot()) { const [{ geometry, source }] = this.scans.plastic_crate_03.pieces.values().next().value, half = CRATE.clone(), mesh = new THREE.Mesh(geometry.clone().translate(0, -CRATE.y, 0), (this.crateLook ??= propMaterial(this.scans.plastic_crate_03, source))); this.addProp(mesh, { shape: 'box', half, position: at, mass: 7 }, true); }
   addBall(at = this.spawnSpot()) { const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.12, 32, 20), (this.leather ??= new THREE.MeshPhysicalMaterial({ color: 0xc65a1e, roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.4 }))); this.addProp(mesh, { shape: 'ball', half: new THREE.Vector3(0.12, 0.12, 0.12), position: at, mass: 0.45, bounce: 0.65 }); }
   addProp(mesh, body, carry = false) { mesh.castShadow = mesh.receiveShadow = true; this.scene.add(mesh); this.props.push({ mesh, carry, body: this.physics.addBody(body) }); if (this.props.length > 40) { const old = this.props.shift(); this.physics.remove(old.body); this.scene.remove(old.mesh); old.mesh.geometry.dispose(); } }
   carry() {
     if (this.held) return this.drop();
     const p = this.person.position, near = this.props.filter((c) => c.carry).map((c) => [c, c.body.position.distanceTo(p)]).sort((a, b) => a[1] - b[1])[0]; if (!near || near[1] > 1.5) return this.say('Stand next to a crate to carry it.');
     const skin = this.figure.group.children.filter((o) => o.isSkinnedMesh), info = this.figure.info, hands = [];
-    for (const [side, sign] of [['R', 1], ['L', -1]]) { const joint = JOINTS.indexOf(`ha${side}`); for (const mesh of skin) { const vertex = palmVertex(mesh, joint, info.rest[joint], -sign); if (vertex < 0) continue; hands.push({ side, mesh, vertex, point: new THREE.Vector3(sign * 0.18, -0.04, 0), normal: new THREE.Vector3(sign, 0, 0), orientation: new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.25, 0, 0)), pole: new THREE.Vector3(sign * 0.35, -1, -0.35) }); break; } }
+    for (const [side, sign] of [['R', 1], ['L', -1]]) { const joint = JOINTS.indexOf(`ha${side}`); for (const mesh of skin) { const vertex = palmVertex(mesh, joint, info.rest[joint], -sign); if (vertex < 0) continue; hands.push({ side, mesh, vertex, point: new THREE.Vector3(sign * CRATE.x, -0.03, 0), normal: new THREE.Vector3(sign, 0, 0), orientation: new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.25, 0, 0)), pole: new THREE.Vector3(sign * 0.35, -1, -0.35) }); break; } }
     if (hands.length !== 2) return this.say('This person cannot carry things.');
     this.held = near[0]; this.physics.remove(this.held.body); this.placeHeld(1); this.person.hold(this.held.mesh, hands);
   }
   placeHeld(k) { const p = this.person, chest = p.world[1].clone().multiplyScalar(p.scale), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw), to = new THREE.Vector3(0, 0.17, 0.33).applyQuaternion(q).add(chest); this.held.mesh.position.lerp(to, k); this.held.mesh.quaternion.slerp(q, k); this.held.mesh.updateMatrixWorld(true); }
-  drop() { if (!this.held) return; this.person.release(); const h = this.held; this.held = null; h.body = this.physics.addBody({ shape: 'box', half: new THREE.Vector3(0.18, 0.15, 0.15), position: h.mesh.position, quaternion: h.mesh.quaternion, mass: 7 }); }
+  drop() { if (!this.held) return; this.person.release(); const h = this.held; this.held = null; h.body = this.physics.addBody({ shape: 'box', half: CRATE.clone(), position: h.mesh.position, quaternion: h.mesh.quaternion, mass: 7 }); }
   knock() { const a = this.person.yaw + 2.6; this.drop(); this.person.knock('chest', new THREE.Vector3(Math.sin(a) * 3.2, 0.4, Math.cos(a) * 3.2)); this.foley?.thud(1); this.view.impulse(1.2); }
   drive() {
     if (!this.driving && this.car.position.distanceTo(this.person.position) > 3.5) return this.say('Walk up to the car first, then press F.');
@@ -172,6 +172,6 @@ export class CharacterWorld extends Workspace {
   dive() { this.view.goal.distance = this.view.goal.distance < 1.6 ? 3.6 : 1.1; }
   state() { const p = this.person, w = this.world; return p ? { character: { id: this.personId, position: p.position.toArray().map(short), yaw: short(p.yaw), speed: short(p.speed), driving: this.driving }, weather: { hour: short(w.hour), rain: w.rain, wind: w.wind } } : {}; }
   apply({ weather: w } = {}) { if (!w || !this.world) return; for (const [k, lo, hi] of [['hour', 0, 24], ['rain', 0, 1], ['wind', 0, 1]]) if (Number.isFinite(w[k])) this.world[k] = Math.min(hi, Math.max(lo, w[k])); this.changed(); }
-  dispose() { this.gone = true; this.figure?.group.userData.textures.forEach((t) => t.dispose()); this.mirror?.dispose(); this.probes?.dispose(); this.trail?.dispose(); this.bursts?.dispose(); this.scan?.dispose(); this.physics?.dispose(); this.world?.dispose(); this.wood?.dispose(); this.leather?.dispose(); this.carModel?.dispose?.(); this.foley?.silence(); }
+  dispose() { this.gone = true; this.figure?.group.userData.textures.forEach((t) => t.dispose()); this.mirror?.dispose(); this.probes?.dispose(); this.trail?.dispose(); this.bursts?.dispose(); this.scan?.dispose(); this.physics?.dispose(); this.world?.dispose(); this.crateLook?.dispose(); for (const x of Object.values(this.scans ?? {})) x.dispose(); this.leather?.dispose(); this.carModel?.dispose?.(); this.foley?.silence(); }
 }
 const short = (v) => Math.round(v * 1000) / 1000;

@@ -141,6 +141,7 @@ export class WorldSim {
     if (this.sky) { this.scene.environmentRotation.set(0, spin, 0); this.scene.environmentIntensity = photo * (1 - grey * 0.55); }
     const side = skyAt(new THREE.Vector3(-sun.z, 0.12, sun.x).normalize(), sun), top = skyAt(UP, sun), mean = (side[0] + side[1] + side[2]) / 3;
     u.fogColour.value.fromArray(side.map((c) => THREE.MathUtils.lerp(c, mean * 0.75, grey * 0.8)));
+    weather.uAmbient.value.fromArray(side.map((c, i) => (c + top[i]) * 0.45 * (1 - grey * 0.3)));
     u.fogSun.value.fromArray(sunColour(Math.max(sun.y, 0)).map((c) => c * 1.3 * u.up.value * (1 - grey)));
     u.fog.value = this.fogBase * (1 + this.rain * 2.2 + (1 - day) * 0.8);
     this.fill.color.setRGB(...top.map((c) => c * 0.8 + mean * 0.3)); this.fill.groundColor.setRGB(mean * 0.35, mean * 0.3, mean * 0.22); this.fill.intensity = 2.2 * (1 - photo * 0.85) + 0.12;
@@ -153,6 +154,6 @@ export class WorldSim {
     this.dome.position.copy(camera.position); this.rainfall?.update();
     this.sunPower = u.up.value * (1 - grey);
   }
-  dispose() { this.gone = true; this.sun.dispose(); this.sky?.dispose(); this.empty.dispose(); this.scene.environment = null; this.scene.fogNode = null; weather.uRain.value = 0; weather.uWetness.value = 0; }
+  dispose() { this.gone = true; this.sun.dispose(); this.sky?.dispose(); this.empty.dispose(); this.scene.environment = null; this.scene.fogNode = null; weather.uRain.value = 0; weather.uWetness.value = 0; weather.uAmbient.value.set(0, 0, 0); }
 }
 const UP = new THREE.Vector3(0, 1, 0);

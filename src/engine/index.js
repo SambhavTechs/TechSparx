@@ -28,10 +28,10 @@ const ROOMS = { cad: ['Workshop', 'Shapes, machine parts and moving mechanisms.'
 const SHAPE_TOOLS = ['move', 'resize', 'rotate'];
 
 async function start() {
-  const stage = $('#stage'), viewport = $('#viewport'), choice = store.get('techsparx-next-quality') ?? 'auto';
+  const stage = $('#stage'), viewport = $('#viewport'), choice = store.get('techsparx-next-quality') ?? 'high';
   const engine = await createRenderer(viewport, { quality: choice, forceWebGL: new URLSearchParams(location.search).get('gl') === '1' });
   const foley = new Foley(), manager = new SceneManager(engine, { onNotice: say, auto: choice === 'auto', onFrame });
-  const rooms = { character: (e) => new CharacterWorld(e, { foley, person: store.get('techsparx-next-person') ?? 'leo' }), electronics: (e) => new ElectronicsLab(e, { foley }), cad: (e) => new CadStudio(e, { foley }), city: (e) => new SplineCity(e, { foley }) };
+  const rooms = { character: (e) => new CharacterWorld(e, { foley, person: store.get('techsparx-next-person') ?? 'ada' }), electronics: (e) => new ElectronicsLab(e, { foley }), cad: (e) => new CadStudio(e, { foley }), city: (e) => new SplineCity(e, { foley }) };
   const wire = (w) => { w.say = say; w.changed = (quick) => { if (w === manager.current || !manager.current) refresh(quick); }; return w; };
   for (const [name, build] of Object.entries(rooms)) manager.register(name, (e) => wire(build(e)));
   const now = () => manager.current;
@@ -109,7 +109,7 @@ async function start() {
   const snap = () => new Promise((done) => { const w = now(); manager.pipeline.render({ sun: w.world?.direction ?? null, sunPower: w.world?.sunPower ?? 0, focus: w.view.focus }); engine.canvas.toBlob(done, 'image/png'); }); on('#pictureBtn', 'click', async () => { if (!now()) return; const b = await snap(); b ? download(b, 'techsparx.png') : say('The picture could not be saved.'); });
   on('#presentBtn', 'click', () => { spinning = true; stage.requestFullscreen?.().catch(() => {}); say('Press Esc to stop.'); }); document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) spinning = false; });
   on('#shareBtn', 'click', (e) => { e.stopPropagation(); const m = $('#shareMenu'); m.hidden = !m.hidden; $('#shareBtn').setAttribute('aria-expanded', String(!m.hidden)); }); document.addEventListener('click', () => { if ($('#shareMenu')) $('#shareMenu').hidden = true; });
-  on('#settingsBtn', 'click', () => { $('#settings').hidden = false; $('#qualitySelect').value = store.get('techsparx-next-quality') ?? 'auto'; }); on('#settingsCancel', 'click', () => { $('#settings').hidden = true; }); on('#settingsForm', 'submit', async (e) => { e.preventDefault(); $('#settings').hidden = true; const q = $('#qualitySelect').value; if (q === (store.get('techsparx-next-quality') ?? 'auto')) return; store.set('techsparx-next-quality', q); busy('Changing the picture quality'); try { await manager.quality(pickTier(q, { webgpu: engine.gpu }).name, q === 'auto'); } catch (err) { console.error(err); say('That could not be changed. Refresh the page.'); } busy(''); refresh(); library(); });
+  on('#settingsBtn', 'click', () => { $('#settings').hidden = false; $('#qualitySelect').value = store.get('techsparx-next-quality') ?? 'high'; }); on('#settingsCancel', 'click', () => { $('#settings').hidden = true; }); on('#settingsForm', 'submit', async (e) => { e.preventDefault(); $('#settings').hidden = true; const q = $('#qualitySelect').value; if (q === (store.get('techsparx-next-quality') ?? 'high')) return; store.set('techsparx-next-quality', q); busy('Changing the picture quality'); try { await manager.quality(pickTier(q, { webgpu: engine.gpu }).name, q === 'auto'); } catch (err) { console.error(err); say('That could not be changed. Refresh the page.'); } busy(''); refresh(); library(); });
   on('#helpBtn', 'click', () => { $('#welcome').hidden = false; }); on('#welcomeClose', 'click', () => { $('#welcome').hidden = true; }); on('#welcomeTour', 'click', () => { $('#welcome').hidden = true; say(now()?.hint ?? ''); });
 
   /* Anything else on the page belongs to features that only the regular version has. */

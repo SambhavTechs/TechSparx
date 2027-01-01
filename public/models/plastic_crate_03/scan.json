@@ -1,0 +1,80 @@
+{
+  "asset": "plastic_crate_03",
+  "name": "Plastic Crate 03",
+  "source": "https://polyhaven.com/a/plastic_crate_03",
+  "provider": "Poly Haven",
+  "authors": {
+    "Pacific Penguin": "All"
+  },
+  "license": "CC0",
+  "kind": "model",
+  "variant": "2k",
+  "provider_dimensions": [
+    481.1011254787445,
+    264.971524477005,
+    265.92550610776743
+  ],
+  "files": [
+    {
+      "role": "entry",
+      "path": "model.gltf",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/plastic_crate_03/plastic_crate_03_2k.gltf",
+      "bytes": 2817,
+      "sha256": "01483523d24a527aa7147d185b7ef13b62bb6f53bd3b6d12c1bff2503050d99d"
+    },
+    {
+      "role": "dependency",
+      "path": "textures/plastic_crate_03_nor_gl_2k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/plastic_crate_03/plastic_crate_03_nor_gl_2k.jpg",
+      "bytes": 2429331,
+      "sha256": "fb934b4c463c089c79df4b5dc09513f81ea7233b33921a58811bb2c99158d2cd",
+      "pixels": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "role": "dependency",
+      "path": "textures/plastic_crate_03_diff_2k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/plastic_crate_03/plastic_crate_03_diff_2k.jpg",
+      "bytes": 2571456,
+      "sha256": "6db3bf1b3263a93deeabb9f88a5575a5220ccb88b31a7bd32d443a82a4e03528",
+      "pixels": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "role": "dependency",
+      "path": "textures/plastic_crate_03_arm_2k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/plastic_crate_03/plastic_crate_03_arm_2k.jpg",
+      "bytes": 3255328,
+      "sha256": "81c3fef7fc2b917f68cd9506493886a702059fe13b1c9e3998f8d7d13f2a2f1c",
+      "pixels": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "role": "dependency",
+      "path": "plastic_crate_03.bin",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/plastic_crate_03/plastic_crate_03.bin",
+      "bytes": 897608,
+      "sha256": "bbe5394d543ab57819e926bd23158e8c00706b929273508d79e3b3230001b33e"
+    }
+  ],
+  "download_bytes": 9156540,
+  "materials": [
+    {
+      "name": "plastic_crate_03",
+      "alpha": "OPAQUE",
+      "color": true,
+      "normal": true,
+      "roughness": true
+    }
+  ],
+  "model": {
+    "path": "model.glb",
+    "sha256": "1f3f9ff09e078be181f2fb52893ead7ccdad1de617d3577e11c57b042a42be77"
+  }
+}

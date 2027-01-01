@@ -2,6 +2,8 @@
 light, six-direction light probes, and three detail levels as GLB.
 
     blender -b --python scripts/blender_bake_pipeline.py -- MODEL [options]
+    blender -b --python scripts/blender_bake_pipeline.py -- MODEL --web --size 1024
+    blender -b --python scripts/blender_bake_pipeline.py -- models/humans/ada.glb --person --size 2048
 
 MODEL is a .glb, .gltf, .fbx, .obj, .usd, .usda, .usdc or .usdz file, including
 SimReady USD assets. Results go to public/models/<name>/. Scripts inside opened
@@ -28,11 +30,14 @@ def options(argv):
     p = argparse.ArgumentParser(prog="blender_bake_pipeline")
     p.add_argument("model")
     p.add_argument("--name", help="output folder name (default: the file's name)")
-    p.add_argument("--size", type=int, default=4096, choices=[1024, 2048, 4096])
+    p.add_argument("--size", type=int, default=4096, choices=[512, 1024, 2048, 4096])
     p.add_argument("--samples", type=int, default=96)
     p.add_argument("--tile", type=int, default=512, help="render tile; smaller uses less memory")
     p.add_argument("--sky", default=os.path.join(ROOT, "public/skies/day/kloofendal_48d_partly_cloudy_puresky_4k.hdr"))
     p.add_argument("--probes", type=int, nargs=3, default=[6, 2, 6], metavar=("X", "Y", "Z"))
+    p.add_argument("--web", action="store_true", help="ship one model.glb and one bake.webp (bounce in RGB, occlusion in alpha) for the web engine")
+    p.add_argument("--vertex", action="store_true", help="with --web: store the bake in vertex colours, for foliage")
+    p.add_argument("--person", action="store_true", help="MODEL is models/humans/<id>.glb: bake beside its textures, leaving the body and its joints untouched")
     p.add_argument("--gpu", action="store_true", help="use the graphics card if Cycles supports it")
     return p.parse_args(argv)
 
@@ -96,7 +101,11 @@ def set_up(args):
     scene.world = world
     world.use_nodes = True
     nodes, links = world.node_tree.nodes, world.node_tree.links
-    if os.path.isfile(args.sky):
+    if args.web or args.person:
+        # Even white light: what comes out is how open each point is and the colour its neighbours pass on,
+        # so it stays right whichever way the thing turns and whatever the hour.
+        nodes["Background"].inputs["Color"].default_value = (1, 1, 1, 1)
+    elif os.path.isfile(args.sky):
         env = nodes.new("ShaderNodeTexEnvironment")
         env.image = bpy.data.images.load(args.sky)
         links.new(env.outputs["Color"], nodes["Background"].inputs["Color"])
@@ -246,6 +255,118 @@ def export_levels(obj, folder):
         print("Wrote", path)
 
 
+def target(materials, image):
+    """Makes `image` the one Cycles bakes into, for these materials. Returns an undo."""
+    added = []
+    for mat in {m for m in materials if m}:
+        node = mat.node_tree.nodes.new("ShaderNodeTexImage")
+        node.image = image
+        mat.node_tree.nodes.active = node
+        added.append((mat, node))
+    return lambda: [mat.node_tree.nodes.remove(node) for mat, node in added]
+
+
+def bake_pair(objects, size, path, layer):
+    """Occlusion and bounced light in one picture: RGB bounce (square root), alpha occlusion."""
+    import numpy as np
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objects:
+        o.select_set(True)
+        o.data.uv_layers.active = o.data.uv_layers[layer]
+    bpy.context.view_layer.objects.active = objects[0]
+    got = []
+    for kind, how in (("AO", {}), ("DIFFUSE", {"pass_filter": {"INDIRECT"}})):
+        image = bpy.data.images.new(kind, size, size, alpha=False, float_buffer=True)
+        image.colorspace_settings.name = "Non-Color"
+        undo = target([s.material for o in objects for s in o.material_slots], image)
+        bpy.ops.object.bake(type=kind, margin=6, use_clear=True, uv_layer=layer, **how)
+        undo()
+        a = np.empty(size * size * 4, np.float32)
+        image.pixels.foreach_get(a)
+        got.append(a.reshape(-1, 4))
+        bpy.data.images.remove(image)
+    ao, light = got[0][:, 0], got[1][:, :3]
+    seen = ao > 0.001
+    print(f"BAKED {os.path.basename(path)}: occlusion mean {ao[seen].mean():.3f} min {ao[seen].min():.3f}, bounce mean {light[seen].mean():.4f}, texels used {seen.mean():.0%}")
+    both = np.empty((size * size, 4), np.float32)
+    both[:, :3] = np.sqrt(np.clip(light, 0, 1))
+    both[:, 3] = np.clip(ao, 0.004, 1)
+    image = bpy.data.images.new("bake", size, size, alpha=True)
+    image.colorspace_settings.name = "Non-Color"
+    image.alpha_mode = "CHANNEL_PACKED"
+    image.pixels.foreach_set(both.ravel())
+    image.filepath_raw = path
+    image.file_format = "WEBP"
+    image.save(quality=90)
+    print("Wrote", path)
+
+
+def bake_person(source, args):
+    """A scanned person from models/humans: same UVs, same body, one more texture for each part."""
+    folder, who = os.path.dirname(source), os.path.splitext(os.path.basename(source))[0]
+    meshes = load(source)
+    set_up(args)
+    for o in meshes:
+        part = o.name.split(".")[0]
+        mat = bpy.data.materials.new(part)
+        mat.use_nodes = True
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        tex = nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(os.path.join(folder, f"{who}_{part}.webp"))
+        links.new(tex.outputs["Color"], nodes["Principled BSDF"].inputs["Base Color"])
+        if part == "extra":  # hair: let light through its gaps
+            links.new(tex.outputs["Alpha"], nodes["Principled BSDF"].inputs["Alpha"])
+        nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.8
+        o.data.materials.clear()
+        o.data.materials.append(mat)
+    for o in meshes:
+        if o.name.startswith("extra"):
+            continue  # hair is layers of see-through cards: occlusion would paint it black
+        bake_pair([o], args.size, os.path.join(folder, f"{who}_{o.name.split('.')[0]}_bake.webp"), o.data.uv_layers[0].name)
+
+
+def bake_web(source, args, folder):
+    """Keeps the model's parts separate (each can be instanced) and ships one GLB and one bake."""
+    meshes = load(source)
+    os.makedirs(folder, exist_ok=True)
+    set_up(args)
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    if args.vertex:
+        import numpy as np
+        for o in meshes:
+            o.data.color_attributes.active_color = o.data.color_attributes.new("Bake", "BYTE_COLOR", "CORNER")
+        bpy.context.scene.render.bake.target = "VERTEX_COLORS"
+        sums = {}
+        for kind, how in (("AO", {}), ("DIFFUSE", {"pass_filter": {"INDIRECT"}})):
+            bpy.ops.object.bake(type=kind, use_clear=True, target="VERTEX_COLORS", **how)
+            for o in meshes:
+                a = np.empty(len(o.data.loops) * 4, np.float32)
+                o.data.color_attributes["Bake"].data.foreach_get("color", a)
+                sums[o.name] = sums.get(o.name, 0) + a
+        for o in meshes:
+            a = np.clip(sums[o.name], 0, 1)
+            a[3::4] = 1
+            o.data.color_attributes["Bake"].data.foreach_set("color", a)
+            print(f"BAKED {o.name}: light reaching it, mean {a.reshape(-1, 4)[:, :3].mean():.3f}")
+    else:
+        for o in meshes:
+            o.data.uv_layers.active = o.data.uv_layers.new(name="Bake")
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.002)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        bake_pair(meshes, args.size, os.path.join(folder, "bake.webp"), "Bake")
+    path = os.path.join(folder, "model.glb")
+    for o in meshes:
+        o.data.uv_layers.active = o.data.uv_layers[0]
+    extra = {"export_vertex_color": "ACTIVE", "export_all_vertex_colors": False} if args.vertex else {}
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, export_image_format="WEBP", export_image_quality=88, **extra)
+    print("Wrote", path, f"{os.path.getsize(path) / 1e6:.1f} MB")
+
+
 def main():
     if bpy is None:
         raise SystemExit("Run this with Blender:\n  blender -b --python scripts/blender_bake_pipeline.py -- MODEL")
@@ -253,7 +374,11 @@ def main():
     source = os.path.abspath(args.model)
     if not os.path.isfile(source):
         raise SystemExit(f"Cannot find {source}")
+    if args.person:
+        return bake_person(source, args)
     folder = os.path.join(ROOT, "public", "models", safe_name(args.name or os.path.splitext(os.path.basename(source))[0]))
+    if args.web:
+        return bake_web(source, args, folder)
     meshes = load(source)
     os.makedirs(folder, exist_ok=True)
     set_up(args)

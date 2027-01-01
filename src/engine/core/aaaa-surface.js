@@ -7,7 +7,7 @@ import {
 } from 'three/tsl';
 
 /** Shared by every material, the grass, the rain and the sound. */
-export const weather = { uTime: uniform(0), uWind: uniform(new THREE.Vector2(0.8, 0.3)), uWetness: uniform(0), uRain: uniform(0) };
+export const weather = { uTime: uniform(0), uWind: uniform(new THREE.Vector2(0.8, 0.3)), uWetness: uniform(0), uRain: uniform(0), uAmbient: uniform(new THREE.Vector3()) };
 
 /* ---------------------------------------------------------------- textures */
 
@@ -27,12 +27,12 @@ export function waveNormals(size = 128, waves = 14) {
 let waves = null;
 const waveMap = (engine) => (waves ??= engine.tune(waveNormals()));
 
-const SCANS = { mud: { tile: 1.3, depth: 0.06 }, asphalt: { tile: 3, depth: 0.014 }, cobble: { tile: 1.5, depth: 0.05 } };
+const SCANS = { mud: { tile: 1.3, depth: 0.06 }, asphalt: { tile: 3, depth: 0.014 }, cobble: { tile: 1.5, depth: 0.05 }, brick_wall_001: { tile: 3, wall: true }, factory_brick: { tile: 1.5, wall: true }, grey_plaster_02: { tile: 1, wall: true } };
 /** One of the Poly Haven ground scans in public/textures. */
 export async function loadScan(engine, name) {
   const base = `public/textures/${name}/`, get = (file, colour) => engine.loaders.texture(base + file, { colour });
-  const [map, normal, arm, height] = await Promise.all([get('Diffuse.jpg', true), get('nor_gl.jpg'), get('arm.jpg'), get('Height.jpg')]);
-  return { ...SCANS[name], name, map, normal, arm, height, dispose() { for (const t of [map, normal, arm, height]) t.dispose(); } };
+  const [map, normal, arm, height] = await Promise.all([get('Diffuse.jpg', true), get('nor_gl.jpg'), get('arm.jpg'), SCANS[name].wall ? null : get('Height.jpg')]);
+  return { ...SCANS[name], name, map, normal, arm, height, dispose() { for (const t of [map, normal, arm, height]) t?.dispose(); } };
 }
 
 /* ------------------------------------------------------------------- nodes */
@@ -158,7 +158,7 @@ export function wetten(material, { colour, roughness, probes = null }) {
  * Light passes through skin as warm red, cloth catches light at grazing angles,
  * and eyes are wet.
  */
-export function personMaterial(engine, { map, normal = null, hair = false }) {
+export function personMaterial(engine, { map, normal = null, hair = false, bake = null }) {
   const m = new THREE.MeshSSSNodeMaterial({ side: hair ? THREE.DoubleSide : THREE.FrontSide });
   const mark = attribute('_mark', 'vec4'), skin = mark.x.saturate(), eye = mark.y.saturate(), strand = mark.z.saturate(), cloth = float(1).sub(max(skin, max(eye, strand)));
   const picture = texture(map, uv()), c = picture.rgb;
@@ -172,6 +172,36 @@ export function personMaterial(engine, { map, normal = null, hair = false }) {
   m.thicknessDistortionNode = float(0.35); m.thicknessAmbientNode = float(0.02); m.thicknessAttenuationNode = float(0.35); m.thicknessPowerNode = float(3); m.thicknessScaleNode = float(1.6);
   m.sheenNode = c.mul(cloth).mul(0.5); m.sheenRoughnessNode = float(0.55);
   m.clearcoatNode = eye; m.clearcoatRoughnessNode = float(0.03);
+  if (bake) { const b = texture(bake, uv()); m.aoNode = b.a; m.emissiveNode = c.mul(b.rgb.mul(b.rgb)).mul(weather.uAmbient); }
+  return m;
+}
+/* ------------------------------------------------------------ real props */
+
+/**
+ * A Poly Haven model prepared by scripts/prepare_props.py and baked in Cycles by
+ * scripts/blender_bake_pipeline.py. `pieces` maps each part's name to its meshes.
+ */
+export async function loadProp(engine, name, { leafy = false } = {}) {
+  const base = `public/models/${name}/`, [file, bake] = await Promise.all([engine.loaders.model(`${base}model.glb`), leafy ? null : engine.loaders.texture(`${base}bake.webp`, { repeat: false })]), pieces = new Map(), textures = new Set(bake ? [bake] : []);
+  if (bake) { bake.flipY = false; bake.needsUpdate = true; }
+  for (const node of file.scene.children) { const list = []; node.traverse((o) => { if (!o.isMesh) return; list.push({ geometry: o.geometry, source: o.material }); for (const v of Object.values(o.material)) if (v?.isTexture) textures.add(v); }); if (list.length) pieces.set(node.name, list); }
+  return { name, pieces, bake, leafy, dispose() { textures.forEach((t) => t.dispose()); for (const list of pieces.values()) for (const p of list) { p.geometry.dispose(); p.source.dispose(); } } };
+}
+/** The model's own pictures, plus its Cycles bake, bounced light from the street and rain. `glow` lights glass up. */
+export function propMaterial(prop, source, { probes = null, glow = null, scan = null } = {}) {
+  const m = new THREE.MeshStandardNodeMaterial({ side: prop.leafy && /leaves/.test(source.name) ? THREE.DoubleSide : source.side }), wet = weather.uWetness;
+  m.name = source.name;
+  if (glow) { m.colorNode = vec4(0.02, 0.024, 0.03, 1); m.roughnessNode = float(0.06); m.metalnessNode = float(0); m.emissiveNode = glow; return m; }
+  const map = scan?.map ?? source.map, rough = scan?.arm ?? source.roughnessMap, metal = scan ? null : source.metalnessMap, picture = map ? texture(map) : vec4(1), c = scan ? picture.rgb : picture.rgb.mul(vec3(source.color.r, source.color.g, source.color.b));
+  m.normalMap = scan?.normal ?? source.normalMap; if (!scan) m.normalScale.copy(source.normalScale);
+  m.colorNode = vec4(c.mul(mix(1, 0.66, wet)), 1);
+  const r = rough ? texture(rough).g.mul(scan ? 1 : source.roughness) : float(source.roughness);
+  m.roughnessNode = mix(r, r.mul(0.35), wet).clamp(0.04, 1); m.metalnessNode = metal ? texture(metal).b.mul(source.metalness) : float(scan || rough ? 0 : source.metalness);
+  if (source.transparent || source.alphaTest > 0) { m.opacityNode = picture.a; m.alphaTest = 0.45; }
+  let open = float(1), light = vec3(0);
+  if (prop.leafy) { open = attribute('color').g; light = weather.uAmbient.mul(open).mul(0.35); } else if (prop.bake) { const b = texture(prop.bake, uv(1)); open = b.a; light = b.rgb.mul(b.rgb).mul(weather.uAmbient); }
+  if (probes) { open = open.mul(probes.open.mul(0.8).add(0.2)); light = light.add(probes.bounce); }
+  m.aoNode = open; m.emissiveNode = c.mul(light);
   return m;
 }
 export const disposeSurfaces = () => { waves?.dispose(); waves = null; };
