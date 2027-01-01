@@ -18,6 +18,9 @@ import { initCombine } from './combine.js';
 import { initCadKeys } from './cadkeys.js';
 import { initAlignPoints } from './alignpoints.js';
 import './generators.js';
+import { initLathe } from './lathe-tools.js';
+import { dressUp } from './electronics-live.js';
+import { initHiggsfield } from './higgsfield-bridge.js';
 import { initExportPro } from './export-pro.js';
 import { initGraphicsUltra } from './graphics-ultra.js';
 import { initRaytracer } from './raytracer.js';
@@ -1102,6 +1105,20 @@ const thumbWatcher = new IntersectionObserver((entries) => {
   runThumbQueue();
 });
 
+// Electronics are drawn one at a time, so opening their list never holds up the page.
+const partQueue = [];
+function drawPartCards() {
+  const img = partQueue.shift();
+  if (!img) return;
+  try { img.src = thumbnail(dressUp(img.dataset.part)); img.classList.add('ready'); } catch (error) { console.warn('electronics-live.js: no picture', error); img.classList.add('failed'); }
+  if (partQueue.length) setTimeout(drawPartCards, 12);
+}
+const partWatcher = new IntersectionObserver((entries) => {
+  const idle = !partQueue.length;
+  for (const e of entries) if (e.isIntersecting) { partWatcher.unobserve(e.target); partQueue.push(e.target); }
+  if (idle && partQueue.length) setTimeout(drawPartCards, 0);
+});
+
 function libraryButton({ name, image, model, subtitle, tip }, onClick) {
   const button = document.createElement('button');
   button.className = 'item';
@@ -1163,12 +1180,17 @@ function buildLibrary() {
   $('#cadSection').hidden = true;
   const electronicsGrid = section('electronics', 'Electronics and Circuits');
   for (const [kind, spec] of Object.entries(PARTS)) {
+    if (spec.group === 'electronics') {                          // pictured from the detailed model, the first time it is looked at
+      const card = libraryButton({ name: spec.name, tip: spec.tip }, () => spawn(makePart(kind, {}), spec.name, { part: { kind, values: defaultsFor(kind), color: spec.color } }));
+      const img = card.querySelector('img'); img.dataset.part = kind; partWatcher.observe(img); electronicsGrid.append(card);
+      continue;
+    }
     const geometry = makePart(kind, {});
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: spec.group === 'electronics' ? 0.05 : 0.3 });
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 });
     const image = thumbnail(new THREE.Mesh(geometry, material));
     geometry.dispose();
     material.dispose();
-    ({ electronics: electronicsGrid, generators: generatorsGrid }[spec.group] ?? partsGrid).append(libraryButton({ name: spec.name, image, tip: spec.tip },
+    (spec.group === 'generators' ? generatorsGrid : partsGrid).append(libraryButton({ name: spec.name, image, tip: spec.tip },
       () => spawn(makePart(kind, {}), spec.name, { part: { kind, values: defaultsFor(kind), color: spec.color } })));
   }
   $('#partsSection').hidden = true;
@@ -3422,8 +3444,10 @@ initPrecision(app);           // the Precision tool: sketch and extrude, edges, 
 import('./meshy.js').then((m) => m.initMeshy(app)).catch((e) => console.warn('meshy.js did not load', e));   // AI Maker: characters and objects from a description, with your own Meshy account
 initMotion(app);
 initWalk(app);
-initCircuit(app);
-initNeonCircuit(app);         // the same circuit as a neon schematic in the flat 2D view
+try {
+  initCircuit(app);
+  initNeonCircuit(app);       // the same circuit as a neon schematic in the flat 2D view
+} catch (error) { console.error('The circuit tools did not start', error); }
 initVision(app);
 initAccounts(app);
 initCollab(app);
@@ -3439,6 +3463,8 @@ for (const [name, start] of [
   ['play-physics.js', initPlayPhysics],      // breaking things: Jolt, or the solver built in
   ['play-runtime.js', initPlayRuntime],      // Play Game (Alt+P): third person, rope, cars, tumbling, slow motion, photos
   ['blueprints.js', initBlueprints],         // WHEN / DO cards
+  ['lathe-tools.js', initLathe],             // the outline drawing for turned parts
+  ['higgsfield-bridge.js', initHiggsfield],  // textures, part sounds and the showcase film
   ['studio-extras.js', initExtras],          // gives each of these its place in the panels, so it comes last
 ]) try { start(app); } catch (error) { console.error(`${name} did not start`, error); }
 rememberToolDefaults();

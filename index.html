@@ -267,18 +267,15 @@
         <h4>Circuit</h4>
         <div class="seg">
           <button class="btn primary" id="circuitRun" data-tip="Powers up the circuit. LEDs glow, motors turn, and mistakes show up for real."><i data-icon="motion"></i><span>Run</span></button>
-          <button class="btn" id="wireBtn" data-tip="Click one leg or pin, then another, to join them with a wire. Click a wire to remove it."><i data-icon="circuit"></i><span>Wire</span></button>
+          <button class="btn" id="wireBtn" data-tip="Click one pin, then another, or drag between them. Drag a plug to move it. Click a wire to bend it, color it or remove it."><i data-icon="circuit"></i><span>Wire</span></button>
         </div>
         <div class="field">Wire color<div id="wireColors" class="swatches"></div></div>
         <label class="check"><input type="checkbox" id="flowToggle" checked> Show current flow</label>
         <label class="check"><input type="checkbox" id="soundToggle" checked> Sound on</label>
-        <div id="boardEditor" hidden>
-          <h5>Arduino program</h5>
-          <div id="boardRules"></div>
-          <button class="btn wide" id="addRule" type="button"><span>Add a rule</span></button>
-        </div>
+        <div id="boardEditor" hidden></div>
         <p class="note" id="circuitInfo" role="status"></p>
         <button class="btn wide" id="circuitSample" type="button" data-tip="Adds a battery, a switch, a resistor and an LED, already wired together."><span>Add a sample circuit</span></button>
+        <button class="btn wide" id="boardSample" type="button" data-tip="Adds an Arduino with a knob, a servo and an LED, wired up and with its code."><span>Add a sample Arduino</span></button>
         <button class="btn wide" id="circuitClose"><span>Close</span></button>
       </div>
       <div id="crosshair" hidden></div>

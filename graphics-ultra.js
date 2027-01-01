@@ -217,7 +217,7 @@ export function initGraphicsUltra(app) {
     renderer.setClearAlpha(0);
     renderer.setRenderTarget(rt);
     renderer.clear();
-    renderer.render(scene, shadowCam);
+    if (app.withSolids) app.withSolids(() => renderer.render(scene, shadowCam)); else renderer.render(scene, shadowCam);
     scene.overrideMaterial = null;
     blur(1.6);
     blur(0.6);

@@ -4,7 +4,7 @@
 // pointer is over.
 
 import * as THREE from 'three';
-import { prettyOhms } from './electronics.js';
+import { prettyOhms, familyOf, glowsOf } from './electronics.js';
 import { PARTS, defaultsFor } from './machine.js';
 
 const GREEN = '#2fe0a0', WHITE = '#e8efe9', PINK = '#ff4fa3', TILE = '#030d0a', PULSE = '#e6fff6', PAGE = '#010403', BAD = '#ff4d5e';
@@ -126,7 +126,7 @@ export function initNeonCircuit(app) {
 
   // Where a part's pins and body sit on the page, in the part's own directions (u along it, v across it).
   function seat(p, touching) {
-    const { obj, kind } = p;
+    const { obj } = p, kind = familyOf(p.kind);      // every board is drawn alike, and so is every breadboard
     const m = obj.matrixWorld.elements;
     let ux = m[0], uz = m[2];
     const long = Math.hypot(ux, uz);
@@ -462,11 +462,11 @@ export function initNeonCircuit(app) {
         const q = s.pads[i], n = /^D(\d+)$/.exec(t.name)?.[1], hot = live.running && ((n && pins[n] > 0.5) || t.name === '5V' || t.name === '3V3');
         if (size > 5.5) wordAt(s, q.u, q.v - Math.sign(q.v) * 0.42, n ?? (t.name === '3V3' ? '3.3' : t.name), n ? size : size * 0.82, hot ? '#d4ff00' : '#b6c2bd');
       });
-      const lit = live.running && pins[13] > 0.5;
-      if (lit) glowDot(-2.75, 0.9, 0.9, '#d4ff00', 0.8);
-      circle(-2.75, 0.9, 0.15); ctx.fillStyle = lit ? '#d4ff00' : '#173a2f'; ctx.fill();
-      circle(-2.75, 1.4, 0.12); ctx.fillStyle = live.running ? GREEN : '#173a2f'; ctx.fill();
-      wordAt(s, -2.25, 0.9, '13', Math.max(7, size), '#6fc9a8');
+      const [[lx, , lz], [ox, , oz]] = glowsOf(s.p.part).map((g) => g.p), led = glowsOf(s.p.part)[0].pin, lit = live.running && pins[led] > 0.5;
+      if (lit) glowDot(lx, lz, 0.9, '#d4ff00', 0.8);
+      circle(lx, lz, 0.15); ctx.fillStyle = lit ? '#d4ff00' : '#173a2f'; ctx.fill();
+      circle(ox, oz, 0.12); ctx.fillStyle = live.running ? GREEN : '#173a2f'; ctx.fill();
+      wordAt(s, lx + 0.5, lz, String(led), Math.max(7, size), '#6fc9a8');
       wordAt(s, 0.3, 0, 'BOARD', Math.max(10, unit * 0.62), '#6fc9a8', 800);
     },
   };

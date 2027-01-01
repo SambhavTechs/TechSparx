@@ -604,6 +604,7 @@ export function initCombine(app) {
       app.pushUndo();
       const part = structuredClone(obj.userData.part);
       part.values[key] = value;
+      if (PARTS[part.kind].settings.find((s) => s.key === key)?.live) { obj.userData.part = part; app.refreshInspector(); return; }      // the shape stays as it is
       const geometry = makePart(part.kind, part.values, part.color);
       app.reshape(obj, () => {
         obj.userData.part = part;

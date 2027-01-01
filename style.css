@@ -508,7 +508,22 @@ a { color: var(--cyan); }
 .rule input[hidden] { display: none; }
 .rule .link { padding: 0; }
 body.wiring #viewport canvas { cursor: crosshair; }
-#termTip { position: absolute; z-index: 7; padding: 3px 8px; border-radius: 6px; background: color-mix(in srgb, var(--bg) 92%, transparent); border: 1px solid #ff4fa3; color: #ffd6ec; font-size: 12px; pointer-events: none; white-space: nowrap; }
+#termTip { position: absolute; z-index: 7; padding: 4px 11px; border-radius: 99px; background: color-mix(in srgb, var(--bg) 92%, transparent); border: 1px solid #3ee6ff; color: var(--text); font-size: 12px; pointer-events: none; white-space: nowrap; }
+#termTip[data-how=ok] { border-color: #35f0a0; } #termTip[data-how=bad] { border-color: #ffb020; color: #ffd48a; } #termTip[data-how=same] { border-color: #8a97a8; }
+#wireBar { position: absolute; z-index: 7; display: flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 99px; background: color-mix(in srgb, var(--panel) 95%, transparent); }
+#wireBar[hidden] { display: none; }
+#wireBar button { padding: 3px 9px; border: 1px solid var(--line); border-radius: 99px; background: var(--raised); color: var(--text); font-size: 12px; cursor: pointer; }
+#wireBar .swatch { width: 20px; height: 20px; padding: 0; border: 2px solid rgba(255, 255, 255, .25); border-radius: 50%; }
+#wireBar .on { border-color: #3ee6ff; }
+#circuitPanel.wide { width: min(430px, calc(100% - 76px)); }
+.board-ways { margin-bottom: 8px; } .board-ways .active { border-color: #ff4fa3; color: #ff9ad0; }
+.board-code { width: 100%; height: 230px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: 12px/1.5 Consolas, Menlo, monospace; resize: vertical; tab-size: 2; white-space: pre; }
+.board-serial { max-height: 92px; margin: 8px 0 0; padding: 7px 9px; overflow: auto; border-radius: 8px; background: var(--bg); color: #8df0ac; font: 11px/1.45 Consolas, Menlo, monospace; white-space: pre-wrap; }
+.block { position: relative; display: grid; gap: 5px; margin-bottom: 6px; padding: 7px 46px 7px 8px; border: 1px solid var(--line); border-left: 3px solid #ff4fa3; border-radius: 8px; }
+.block-line { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12px; } .block-line b { width: 34px; }
+.block-line select, .block-line input, #boardEditor .extra-pair select { min-width: 0; max-width: 100%; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--text); font-size: 12px; }
+.block-line input { width: 74px; } .block-tools { position: absolute; top: 5px; right: 6px; display: flex; gap: 5px; }
+#latheBox canvas { width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); touch-action: none; }
 #blueprintBtn b { font: 700 12px var(--head); letter-spacing: .04em; }
 #blueprintBtn.active { background: var(--cyan-soft); color: var(--cyan); }
 

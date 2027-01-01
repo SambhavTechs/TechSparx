@@ -120,6 +120,7 @@ export function initRaytracer(app) {
     app.overlays.forEach(hide);
     app.hiddenInPictures.forEach((list) => list().forEach(hide));
     world.children.forEach((o) => { if (o.userData.hole) hide(o); });
+    app.dressedSolids?.().forEach(hide);            // electronics are traced as their detailed models (electronics-live.js)
     // people are traced as they look on screen; without a living body, their solid shape stands in
     app.sit?.actors.forEach((a, o) => hide(app.livingBody && a.root.visible ? o : a.root));
     hide(app.look?.contactPlane);
@@ -177,7 +178,7 @@ export function initRaytracer(app) {
   }
 
   const sigOfScene = () => {
-    let s = `${app.revision}|${world.children.length}|${app.scape?.active ?? ''}|${sun.position.toArray().join()}`;
+    let s = `${app.circuit?.running}|${app.revision}|${world.children.length}|${app.scape?.active ?? ''}|${sun.position.toArray().join()}`;
     for (const o of world.children) {
       const e = o.matrixWorld.elements;
       s += `${(e[12] + e[13] * 3 + e[14] * 7 + e[0] * 11 + e[5] * 13 + e[10] * 17 + e[4] + e[8]).toFixed(4)}${+o.visible}${o.material?.uuid?.slice(0, 4)}`;
@@ -187,7 +188,7 @@ export function initRaytracer(app) {
   };
 
   app.rayTrace = { get samples() { return tracer?.samples ?? 0; }, get compiling() { return !!tracer?.isCompiling; } };
-  let shotWanted = false, lastCam = '', camAt = 0;
+  let shotWanted = false, lastCam = '', camAt = 0, lastRun;
   function traceFrame() {
     if (!tracer) { baseRender(false); return; }
     const now = performance.now();
@@ -197,7 +198,7 @@ export function initRaytracer(app) {
     if (cam !== camSig) { camSig = cam; lastChange = now; if (built) tracer.updateCamera(); done = false; }
     // while anything moves: the normal look, so building stays quick
     // with the camera at rest, people and everything they carry stop too, or the picture could never sharpen
-    if (cam !== lastCam) { lastCam = cam; camAt = now; }
+    if (cam !== lastCam || lastRun !== app.circuit?.running) { lastCam = cam; lastRun = app.circuit?.running; camAt = now; }      // a circuit gets a moment to light up first
     app.holdStill = now - camAt > 280 && !app.isBusy() && !app.modalActive?.() && (!app.possessed || (!!app.photoOn && now - (app.photoAim ?? 0) > 400));
     const still = now - lastChange > 280 && !app.isBusy() && !app.modalActive?.();
     if (!still) { baseRender(false); badge(`moving · ${MAX_SAMPLES} samples when still`); return; }

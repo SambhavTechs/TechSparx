@@ -22,6 +22,14 @@ const GROUPS = [
     ['D', 'Drop onto what is underneath'],
     ['L', 'Align: dots to line up two or more picked shapes'],
   ]],
+  ['Circuits', [
+    ['Click / drag from a pin', 'With Wire on: join two pins. Drag a plug to move that end'],
+    ['Click a wire', 'Bend it, color it, lay it out neatly or remove it'],
+    ['F', 'Close-up of the picked board or breadboard'],
+    ['Delete', 'Remove the picked wire'],
+    ['Esc', 'Let go of the wire, then put the Wire tool away'],
+    ['Ctrl + Enter (in code)', 'Keep the sketch and start it again'],
+  ]],
   ['Play Game', [
     ['Alt + P', 'Start playing, and stop'],
     ['W A S D, Shift', 'Move and sprint'],
