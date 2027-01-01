@@ -8,28 +8,59 @@ import * as THREE from 'three';
 
 export const GOLD = '#e0ab45', STEEL = '#c9ced5', BRASS = '#c99a4b', COPPER = '#c8703f', TIN = '#dfe3e8';
 
-// see-through finishes have a cheaper twin (plain: true) for library pictures and slower graphics
+// The factory clear coat every solid moulded, printed or painted surface gets.
+const COAT = { clearcoat: 0.65, clearcoatRoughness: 0.14 };
+export const REFLECT = 1.4;               // how strongly solid parts mirror the studio
+
+// Only the finishes with a `clear` value are see-through; gloss() makes every other one solid.
+// See-through finishes have a cheaper twin (plain: true) for library pictures and slower graphics
 const FINISHES = {
-  mask: { roughness: 0.34, metalness: 0, clearcoat: 0.65, clearcoatRoughness: 0.18 },
+  mask: { roughness: 0.2, metalness: 0, ...COAT },
   gold: { roughness: 0.12, metalness: 0.96 },
   solder: { roughness: 0.16, metalness: 0.96 },
   steel: { roughness: 0.22, metalness: 0.94, anisotropy: 0.7 },
   chrome: { roughness: 0.07, metalness: 1 },
-  alu: { roughness: 0.3, metalness: 0.92, anisotropy: 0.6 },
+  alu: { roughness: 0.22, metalness: 0.92, anisotropy: 0.6 },
   copper: { roughness: 0.2, metalness: 0.9, clearcoat: 0.8, clearcoatRoughness: 0.12 },
-  black: { roughness: 0.46, metalness: 0, clearcoat: 0.22, clearcoatRoughness: 0.4 },      // moulded chip and header plastic
-  plastic: { roughness: 0.28, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.12 },
-  soft: { roughness: 0.78, metalness: 0 },                                                  // rubber and ABS
-  enamel: { roughness: 0.4, metalness: 0.1, clearcoat: 0.55, clearcoatRoughness: 0.22 },    // powder-coated cases
-  print: { roughness: 0.6, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 },
+  black: { roughness: 0.3, metalness: 0, ...COAT },      // moulded chip and header plastic
+  plastic: { roughness: 0.2, metalness: 0, ...COAT },
+  soft: { roughness: 0.32, metalness: 0, ...COAT },                                         // rubber and ABS
+  enamel: { roughness: 0.24, metalness: 0.1, ...COAT },    // powder-coated cases
+  print: { roughness: 0.32, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 },
   ceramic: { roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 },
-  ferrite: { roughness: 0.62, metalness: 0.25 },
+  ferrite: { roughness: 0.32, metalness: 0.25, ...COAT },
   epoxy: { roughness: 0.08, metalness: 0, transmission: 0.88, ior: 1.52, thickness: 0.5, clearcoat: 1, clearcoatRoughness: 0.05, clear: 0.62 },
   clear: { roughness: 0.06, metalness: 0, transmission: 0.88, ior: 1.52, thickness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04, clear: 0.3 },
   glass: { roughness: 0.03, metalness: 0, transmission: 0.9, ior: 1.52, thickness: 0.08, clearcoat: 1, clearcoatRoughness: 0.02, clear: 0.22 },
   glow: { roughness: 0.3, metalness: 0 },
   screen: { roughness: 0.25, metalness: 0 },
 };
+
+// One-click looks for the inspector's Factory Finish list (graphics-ultra.js). `color` replaces the part's own color;
+// without it the part keeps the color it has.
+const factory = (label, metalness, roughness, more = {}) => ({ label, metalness, roughness, transmission: 0, clearcoat: 0, emission: 0, detail: 'fine', grain: [10, 0.004, 0.03], ccRough: 0.05, ...more });
+export const FACTORY = {
+  f_gray: factory('Anodized Space Gray Aluminum', 0.92, 0.22, { color: '#85888e', grain: [22, 0.01, 0.06] }),
+  f_steel: factory('Brushed Stainless Steel', 0.95, 0.18, { color: '#cfd3d8', detail: 'brushed', grain: [14, 0.035, 0.2] }),
+  f_chrome: factory('Mirror Chrome', 1, 0.06, { color: '#f3f5f7', grain: [10, 0, 0] }),
+  f_gold: factory('ENIG Gold Contact', 0.96, 0.12, { color: '#efb64f' }),
+  f_fr4: factory('Clearcoat FR4 PCB', 0, 0.15, { clearcoat: 0.85 }),
+  f_abs: factory('Glossy ABS Studio Plastic', 0, 0.16, { clearcoat: 0.75 }),
+  f_piano: factory('Piano Black Acrylic', 0.05, 0.08, { clearcoat: 1, color: '#08090b', ccRough: 0.02, grain: [10, 0, 0] }),
+  f_glass: factory('Clear Optical Glass', 0, 0.04, { transmission: 0.92, ior: 1.52, thickness: 0.4, clearcoat: 1, ccRough: 0.02, grain: [10, 0, 0] }),
+};
+
+// The same look for one piece of a detailed model. base: the board picture it goes on top of, if there is one.
+export function factoryMaterial(pbr, base = null) {
+  const pre = FACTORY[pbr.preset], m = base ? base.clone() : new THREE.MeshPhysicalMaterial({ vertexColors: true });
+  const wear = pbr.wear ?? 0, wet = pbr.wet ?? 0, rough = Math.min(1, Math.max(0.03, pbr.roughness + wear * 0.35 * (1 - pbr.roughness) - wet * 0.75 * pbr.roughness));
+  const maps = base && pbr.metalness < 0.5;             // a board that is not turned to metal keeps its bare gold pads
+  if (base && !maps) m.metalnessMap = m.roughnessMap = null;
+  Object.assign(m, { metalness: maps ? 1 : pbr.metalness, roughness: maps ? Math.min(1, rough * 3.8) : rough, clearcoat: Math.max(pbr.clearcoat, wet), clearcoatRoughness: pre.ccRough, envMapIntensity: REFLECT, transparent: false, opacity: 1 });
+  m.name = `factory ${pre.label}`;
+  if (pbr.transmission > 0) { Object.assign(m, { ior: pre.ior ?? 1.5, thickness: pre.thickness ?? 0.4 }); m.userData.clearSpec = { clear: 0.3, transmission: pbr.transmission }; dressClear(m); }
+  return m;
+}
 
 const made = new Map();
 let rich = true;                         // true: real refraction. false: the cheaper see-through look
@@ -49,10 +80,10 @@ export function gloss(name, plain = false) {
   const key = `${name}|${plain}`;
   if (made.has(key)) return made.get(key);
   const { clear, transmission, ...spec } = FINISHES[name] ?? FINISHES.plastic;
-  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, envMapIntensity: 1.25, ...spec });
+  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, envMapIntensity: REFLECT, ...spec });
   m.name = `electronics ${name}`;
   m.userData.plain = plain;
-  if (clear) { m.userData.clearSpec = { clear, transmission }; dressClear(m); }
+  if (clear) { m.userData.clearSpec = { clear, transmission }; dressClear(m); } else Object.assign(m, { transparent: false, opacity: 1, transmission: 0 });
   made.set(key, m);
   return m;
 }
@@ -64,6 +95,16 @@ export function setRichGlass(on, extra = []) {
   for (const m of [...made.values(), ...extra]) dressClear(m);
 }
 export const isRichGlass = () => rich;
+
+// three.js only listens to a material's own reflection strength when the studio picture is set on it directly.
+// Library cards are drawn elsewhere with their own light, so their materials are left alone.
+export function reflectStudio(scene, extra = []) {
+  const env = scene.environment, strength = REFLECT * scene.environmentIntensity / 0.85;        // follows the lighting setup
+  const shine = (m) => { m.envMap = env; m.envMapIntensity = strength; };
+  for (const m of made.values()) if (!m.userData.plain) shine(m);
+  for (const [key, m] of boards) if (key.endsWith('|2048')) shine(m);
+  for (const m of extra) shine(m);
+}
 
 /* ------------------------------------------------------------ drawing helpers */
 
@@ -141,7 +182,7 @@ export function boardSkin(kind, color, spec, W = 2048) {
 
   const rough = finish(metal), skin = new THREE.MeshPhysicalMaterial({
     map: finish(shade, true), bumpMap: finish(relief), bumpScale: 1.6, roughnessMap: rough, metalnessMap: rough, roughness: 0.7, metalness: 1,
-    clearcoat: 0.65, clearcoatRoughness: 0.18, envMapIntensity: 1.25,
+    ...COAT, envMapIntensity: REFLECT,
   });
   skin.name = `electronics board ${kind}`;
   boards.set(key, skin);
@@ -176,7 +217,7 @@ export function label(text, { w = 1, h = 0.4, color = '#e8ecef', size = 0.62, we
   return keep(key, c);
 }
 function keep(key, canvas) {
-  const m = new THREE.MeshStandardMaterial({ map: finish(canvas, true), transparent: true, depthWrite: false, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const m = new THREE.MeshStandardMaterial({ map: finish(canvas, true), transparent: true, depthWrite: false, roughness: 0.32, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.name = 'electronics print';
   decals.set(key, m);
   return m;

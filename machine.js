@@ -1,7 +1,7 @@
 // Machine parts that are rebuilt from a few plain settings.
 
 import * as THREE from 'three';
-import { standardize, tidy, fuse, box } from './geometry.js';
+import { standardize, tidy, fuse, box, csg, SUBTRACTION } from './geometry.js';
 
 export const GEAR_MODULE = 0.15;      // every gear uses the same tooth size, so any two mesh
 
@@ -32,7 +32,8 @@ const disc = (r, segments = 64) => polygon(Array.from({ length: segments }, (_, 
 function slab(shape, thickness, bevel = true) {
   // A small bevel inside the outline, so edges catch the light; the total thickness stays the same.
   // Pieces that are fused at a corner skip it: two bevels meeting there make thousands of slivers.
-  const b = bevel ? Math.min(0.035, thickness * 0.12) : 0;
+  // bevel can also be the largest size that is safe for this outline, for a wider machined edge.
+  const b = bevel === true ? Math.min(0.035, thickness * 0.12) : bevel ? Math.min(bevel, thickness * 0.18) : 0;
   if (!b) return new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 16 }).rotateX(-Math.PI / 2).translate(0, -thickness / 2, 0);
   return new THREE.ExtrudeGeometry(shape, { depth: thickness - 2 * b, curveSegments: 16, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2 })
     .rotateX(-Math.PI / 2)
@@ -80,6 +81,10 @@ function cappedTube(curve, steps, radius, sides) {
   g.computeVertexNormals();
   return g;
 }
+
+// Half an outline, from the middle outward on the underside, mirrored to make the whole of it.
+const bothSides = (half) => [...half, ...half.map((at) => (s) => { const [r, y] = at(s); return [r, -y]; }).reverse()];
+const edgeOf = (thickness) => Math.min(0.045, thickness * 0.15);      // the turned edge on gears
 
 const plain = (geometry, color) => tidy(standardize(geometry, color));
 
@@ -210,9 +215,13 @@ function spurGear({ teeth, thickness, bore, hub = 0 }, color) {
   const t = thickness / 2, h = (thickness + (raised ? hub : 0)) / 2;
   const inner = (s) => (hole > 0.03 ? boreRadius(hole, s.a) : 0);
   const samples = gearOutline(teeth);
-  const profile = raised
-    ? [(s) => [inner(s), -h], () => [hubR, -h], () => [hubR, -t], (s) => [s.r, -t], (s) => [s.r, t], () => [hubR, t], () => [hubR, h], (s) => [inner(s), h]]
-    : [(s) => [inner(s), -t], (s) => [s.r, -t], (s) => [s.r, t], (s) => [inner(s), t]];
+  // turned edges on the teeth, the hub and the bore; the middle of every tooth keeps its exact size, so gears still mesh
+  const c = edgeOf(thickness), k = hole > 0.03 ? Math.min(c, hole * 0.12) : 0, e = Math.min(c, hole * 0.2, (h - t) * 0.4);
+  const profile = bothSides([
+    ...(k ? [(s) => [inner(s), k - h]] : []), (s) => [inner(s) + k, -h],
+    ...(raised ? [() => [hubR - e, -h], () => [hubR, e - h], () => [hubR, -t]] : []),
+    (s) => [s.r - c, -t], (s) => [s.r, c - t],
+  ]);
   return tidy(standardize(loft(samples, profile), color));
 }
 
@@ -244,11 +253,11 @@ function doubleGear({ teeth, small, thickness, bore }, color) {
   const first = samples[0].a;
   samples.forEach((s) => { s.a = ((s.a - first) % TAU + TAU) % TAU + first; });
   const inner = (s) => (hole > 0.03 ? boreRadius(hole, s.a) : 0);
-  const t = thickness;
+  const t = thickness, c = edgeOf(t), k = hole > 0.03 ? Math.min(c, hole * 0.12) : 0;
   void rootBig;
   return tidy(standardize(loft(samples, [
-    (s) => [inner(s), -t], (s) => [s.big, -t], (s) => [s.big, 0], (s) => [s.little, 0],
-    (s) => [s.little, t], (s) => [inner(s), t],
+    ...(k ? [(s) => [inner(s), k - t]] : []), (s) => [inner(s) + k, -t], (s) => [s.big - c, -t], (s) => [s.big, c - t], (s) => [s.big, -c], (s) => [s.big - c, 0], (s) => [s.little, 0],
+    (s) => [s.little, t - c], (s) => [s.little - c, t], (s) => [inner(s) + k, t], ...(k ? [(s) => [inner(s), t - k]] : []),
   ]), color));
 }
 
@@ -306,10 +315,10 @@ export const PARTS = {
     ],
     make({ teeth, thickness, rim }, color) {
       const outer = gearDims(teeth).pitch + 1.25 * GEAR_MODULE + rim;
-      const t = thickness / 2;
-      return tidy(standardize(loft(gearOutline(teeth, true), [
-        (s) => [s.r, -t], () => [outer, -t], () => [outer, t], (s) => [s.r, t],
-      ]), color));
+      const t = thickness / 2, c = edgeOf(thickness);
+      return tidy(standardize(loft(gearOutline(teeth, true), bothSides([
+        (s) => [s.r, c - t], (s) => [s.r + c, -t], () => [outer - c, -t], () => [outer, c - t],
+      ])), color));
     },
   },
   bolt: {
@@ -323,14 +332,15 @@ export const PARTS = {
       const deep = Math.min(0.08, r * 0.22);
       const pitch = Math.max(0.14, width * 0.28);
       const threads = Math.max(1, Math.floor(length * 0.75 / pitch));
-      const profile = [[0, 0], [r - deep, 0]];
+      const lead = Math.min(pitch * 0.3, (r - deep) * 0.35);          // the pointed end that finds the hole
+      const profile = [[0, 0], [r - deep - lead, 0], [r - deep, lead]];
       for (let i = 0; i < threads; i++) {
         profile.push([r, (i + 0.35) * pitch], [r, (i + 0.6) * pitch], [r - deep, (i + 0.95) * pitch]);
       }
       profile.push([r, threads * pitch + 0.02], [r, length + 0.05], [0, length + 0.05]);
       const shaft = new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 40);
       const headHeight = Math.max(0.2, width * 0.65);
-      const head = slab(disc(width * 0.9, 6), headHeight).translate(0, length + headHeight / 2, 0);
+      const head = slab(disc(width * 0.9, 6), headHeight, Math.min(0.09, width * 0.12)).translate(0, length + headHeight / 2, 0);
       return tidy(fuse([shaft, head], color));
     },
   },
@@ -344,7 +354,7 @@ export const PARTS = {
     make({ hole, thickness }, color) {
       const shape = disc(hole * 0.95, 6);
       shape.holes.push(circle(0, 0, hole / 2));
-      return plain(slab(shape, thickness), color);
+      return plain(slab(shape, thickness, Math.min(0.08, hole * 0.1)), color);
     },
   },
 
@@ -358,7 +368,7 @@ export const PARTS = {
     make({ outer, inner, thickness }, color) {
       const shape = disc(outer / 2);
       shape.holes.push(circle(0, 0, fit(inner, outer - 0.1) / 2, 48));
-      return plain(slab(shape, thickness), color);
+      return plain(slab(shape, thickness, Math.min(0.06, (outer - fit(inner, outer - 0.1)) * 0.15)), color);
     },
   },
 
@@ -372,7 +382,7 @@ export const PARTS = {
     make({ outer, inner, length }, color) {
       const shape = disc(outer / 2);
       shape.holes.push(circle(0, 0, fit(inner, outer - 0.1) / 2, 48));
-      return plain(slab(shape, length), color);
+      return plain(slab(shape, length, Math.min(0.06, (outer - fit(inner, outer - 0.1)) * 0.15)), color);
     },
   },
 
@@ -403,14 +413,15 @@ export const PARTS = {
       const gap = R - r;
       const band = gap * 0.26;
       const h = thickness / 2;
-      const ring = (a, b) => spun([[a, -h], [b, -h], [b, h], [a, h]]);
+      const c = Math.min(0.06, band * 0.25, h * 0.25);                // rounded lips on both races
+      const ring = (a, b) => spun([[a, c - h], [a + c, -h], [b - c, -h], [b, c - h], [b, h - c], [b - c, h], [a + c, h], [a, h - c]]);
       const web = spun([[r + band * 0.7, -h * 0.25], [R - band * 0.7, -h * 0.25], [R - band * 0.7, h * 0.25], [r + band * 0.7, h * 0.25]]);
       const middle = (R + r) / 2;
       const ball = Math.min(gap / 2 - band * 0.8, h * 0.95);
       const count = Math.max(5, Math.min(14, Math.floor(TAU * middle / (ball * 2.4))));
       const balls = Array.from({ length: count }, (_, i) => {
         const a = i / count * TAU;
-        return new THREE.SphereGeometry(ball, 16, 12).translate(Math.cos(a) * middle, 0, Math.sin(a) * middle);
+        return new THREE.SphereGeometry(ball, 20, 14).translate(Math.cos(a) * middle, 0, Math.sin(a) * middle);
       });
       return tidy(fuse([ring(r, r + band), ring(R - band, R), web, ...balls], color));
     },
@@ -427,7 +438,8 @@ export const PARTS = {
       const R = outer / 2, h = thickness / 2;
       const r = fit(bore, outer * 0.4) / 2;
       const groove = Math.min(thickness * 0.45, (R - r) * 0.4);
-      return plain(spun([[r, -h], [R, -h], [R, -h * 0.65], [R - groove, 0], [R, h * 0.65], [R, h], [r, h]]), color);
+      const c = Math.min(0.06, h * 0.12, (R - r) * 0.1);
+      return plain(spun([[r, c - h], [r + c, -h], [R - c, -h], [R, c - h], [R, -h * 0.65], [R - groove, 0], [R, h * 0.65], [R, h - c], [R - c, h], [r + c, h], [r, h - c]]), color);
     },
   },
 
@@ -480,7 +492,7 @@ export const PARTS = {
       }
       const neck = disc(Math.min(r + R * 0.2, ring - drill - 0.03));
       neck.holes.push(circle(0, 0, r, 48));
-      return tidy(fuse([slab(plate, thickness), slab(neck, thickness * 1.8).translate(0, thickness * 1.2, 0)], color));
+      return tidy(fuse([slab(plate, thickness, Math.min(0.06, R * 0.04)), slab(neck, thickness * 1.8).translate(0, thickness * 1.2, 0)], color));
     },
   },
 
@@ -503,7 +515,7 @@ export const PARTS = {
           shape.holes.push(circle(-width / 2 + cell[0] * (i + 0.5), -depth / 2 + cell[1] * (j + 0.5), radius, 24));
         }
       }
-      return plain(slab(shape, thickness), color);
+      return plain(slab(shape, thickness, Math.min(0.06, cell[0] * 0.1, cell[1] * 0.1)), color);
     },
   },
 
@@ -525,7 +537,7 @@ export const PARTS = {
       shape.lineTo(-half, r);
       shape.absarc(-half, 0, r, Math.PI / 2, Math.PI * 1.5, false);
       for (let i = 0; i < holes; i++) shape.holes.push(circle(-half + i * spacing, 0, width * 0.27, 24));
-      return plain(slab(shape, thickness), color);
+      return plain(slab(shape, thickness, Math.min(0.06, width * 0.08)), color);
     },
   },
 
@@ -539,14 +551,13 @@ export const PARTS = {
     ],
     make({ width, leg, thickness, hole }, color) {
       const radius = Math.min(hole / 2, width * 0.3, (leg - thickness) * 0.25);
-      const arm = () => {
-        const s = polygon([[0, -width / 2], [leg, -width / 2], [leg, width / 2], [0, width / 2]]);
-        s.holes.push(circle(thickness + (leg - thickness) / 2, 0, radius, 28));
-        return slab(s, thickness, false).translate(0, thickness / 2, 0);
-      };
-      const flat = arm();
-      const upright = arm().rotateZ(Math.PI / 2).translate(thickness, 0, 0);
-      return tidy(fuse([flat, upright], color));
+      // one bent piece with beveled sides, then a screw hole through each arm
+      const t = thickness, at = t + (leg - t) / 2;
+      const body = slab(polygon([[0, 0], [leg, 0], [leg, t], [t, t], [t, leg], [0, leg]]), width, Math.min(0.05, t * 0.2)).rotateX(Math.PI / 2);
+      const drill = () => new THREE.CylinderGeometry(radius, radius, t * 3, 28);
+      let solid = standardize(body, color);
+      for (const hole of [drill().translate(at, t / 2, 0), drill().rotateZ(Math.PI / 2).translate(t / 2, at, 0)]) solid = csg(solid, standardize(hole, color), SUBTRACTION);
+      return tidy(solid);
     },
   },
 

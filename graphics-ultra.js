@@ -13,6 +13,7 @@ const BokehPass = await import('three/addons/postprocessing/BokehPass.js').then(
 import { HorizontalBlurShader } from 'three/addons/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from 'three/addons/shaders/VerticalBlurShader.js';
 import { microTexture, finishName } from './look.js';
+import { FACTORY } from './gloss-materials.js';
 
 const STORE = 'techsparx.look';
 
@@ -292,7 +293,9 @@ export function initGraphicsUltra(app) {
   const white = new THREE.Color(1, 1, 1), dust = new THREE.Color(0.86, 0.82, 0.74);
   function dress(obj) {
     const p = obj.userData.pbr, m = obj.material, u = m.userData.wiggle;
-    const pre = PRESETS[p.preset] ?? {};
+    const pre = PRESETS[p.preset] ?? FACTORY[p.preset] ?? {};
+    // a finish with a color of its own covers the color painted on the shape
+    if (m.vertexColors !== !pre.color) { m.vertexColors = !pre.color; m.needsUpdate = true; }
     const rough = THREE.MathUtils.clamp(p.roughness + p.wear * 0.35 * (1 - p.roughness) - p.wet * 0.75 * p.roughness, 0.03, 1);
     m.metalness = p.metalness * (1 - p.wear * 0.3);
     m.roughness = rough;
@@ -306,7 +309,7 @@ export function initGraphicsUltra(app) {
     if (p.transmission > 0) m.attenuationColor.copy(app.colorOf(obj)).lerp(white, 0.4); else m.attenuationColor.set(0xffffff);
     m.attenuationDistance = p.transmission > 0 ? 2 : Infinity;
     // darker when wet, dustier when worn
-    m.color.copy(white).multiplyScalar(pre.tint ?? 1).lerp(dust, p.wear * 0.45).multiplyScalar(1 - p.wet * 0.35);
+    (pre.color ? m.color.set(pre.color) : m.color.copy(white)).multiplyScalar(pre.tint ?? 1).lerp(dust, p.wear * 0.45).multiplyScalar(1 - p.wet * 0.35);
     if (u?.uMicro) {
       u.uMicro.value = detailTexture(pre.detail);
       const g = pre.grain ?? [9, 0.045, 0.14];
@@ -338,7 +341,8 @@ export function initGraphicsUltra(app) {
       const p = o.userData.pbr;
       if (!p) { if (o.material?.userData?.pbrSig) undress(o); continue; }
       if (!canDress(o)) continue;
-      if (o.material.userData.pbrSig !== sigOf(o)) dress(o);
+      // (applyLook brings the painted color back, so a finish with its own color is checked for that too)
+      if (o.material.userData.pbrSig !== sigOf(o) || (FACTORY[p.preset]?.color && o.material.vertexColors)) dress(o);
       // glow is set every frame, because picking a shape tints its glow for a moment
       if (p.emission > 0.01) {
         o.material.emissive.copy(app.colorOf(o));
@@ -366,6 +370,11 @@ export function initGraphicsUltra(app) {
   box.id = 'matBox';
   box.hidden = true;
   box.innerHTML = `<h3>Material</h3>
+    <label class="picker">Factory Finish
+      <select id="factoryFinish" style="min-width:0;max-width:62%" data-tip="A ready-made studio finish. Electronics keep their contacts, labels and screens.">
+        <option value="">Original</option>
+        ${Object.entries(FACTORY).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('')}
+      </select></label>
     <div class="mat-presets">
       <button type="button" data-preset="" data-tip="The normal finish for this kind of thing.">Default</button>
       ${Object.entries(PRESETS).map(([k, p]) => `<button type="button" data-preset="${k}" class="mat-${k}">${p.label}</button>`).join('')}
@@ -383,6 +392,7 @@ export function initGraphicsUltra(app) {
     const p = list[0].userData.pbr;
     box.querySelectorAll('[data-preset]').forEach((b) => b.classList.toggle('active', (p?.preset ?? '') === b.dataset.preset));
     sliders.hidden = !p;
+    box.querySelector('#factoryFinish').value = FACTORY[p?.preset] ? p.preset : '';
     if (!p) return;
     for (const input of sliders.querySelectorAll('input')) {
       if (document.activeElement !== input) input.value = p[input.dataset.key];
@@ -391,19 +401,21 @@ export function initGraphicsUltra(app) {
   }
   app.refreshHooks.push(drawPanel);
 
-  box.querySelector('.mat-presets').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-preset]');
-    if (!b || !targets().length) return;
+  function wearPreset(name) {
+    if (!targets().length) return;
     app.pushUndo();
     for (const o of targets()) {
-      if (!b.dataset.preset) { delete o.userData.pbr; undress(o); continue; }
-      const pre = PRESETS[b.dataset.preset];
-      o.userData.pbr = { preset: b.dataset.preset, metalness: pre.metalness, roughness: pre.roughness, transmission: pre.transmission, clearcoat: pre.clearcoat, emission: pre.emission, wear: 0, wet: 0 };
+      if (!name) { delete o.userData.pbr; undress(o); continue; }
+      const pre = PRESETS[name] ?? FACTORY[name];
+      if (FACTORY[name] && o.userData.opacity < 0.99) { o.userData.opacity = 1; app.applyLook(o); }        // a factory finish is solid; the glass one bends light instead of fading
+      o.userData.pbr = { preset: name, metalness: pre.metalness, roughness: pre.roughness, transmission: pre.transmission, clearcoat: pre.clearcoat, emission: pre.emission, wear: 0, wet: 0 };
       dress(o);
     }
     app.refreshInspector();
-    if (b.dataset.preset === 'neon' && (app.graphics?.level ?? 3) < 2) app.toast('Glow needs the Studio graphics setting (Settings, then Graphics).');
-  });
+    if (name === 'neon' && (app.graphics?.level ?? 3) < 2) app.toast('Glow needs the Studio graphics setting (Settings, then Graphics).');
+  }
+  box.querySelector('.mat-presets').addEventListener('click', (e) => { const b = e.target.closest('[data-preset]'); if (b) wearPreset(b.dataset.preset); });
+  box.querySelector('#factoryFinish').addEventListener('change', (e) => wearPreset(e.target.value));
   let sliding = false;
   sliders.addEventListener('input', (e) => {
     const input = e.target.closest('input');

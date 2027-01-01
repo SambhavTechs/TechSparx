@@ -1,7 +1,8 @@
 // What you see of an electronic part: the detailed model, in real materials, with bits that move, glow and show things.
 // The object in your project stays one plain solid, so picking, saving, cutting and exporting work as for any shape.
 // While the detailed model is on show the solid is not drawn. The solid comes back for the wireframe and clay views, and
-// for anything given another material, made see-through or edited by hand.
+// for anything given another material, made see-through or edited by hand. A Factory Finish stays on the detailed model:
+// its case takes the finish, and contacts, labels, screens and lenses stay as they are.
 //
 //   dressUp(kind)        one model on its own, for the library pictures
 //   initElectronicsLive  keeps a model with every part in the project, and moves it with what the circuit does
@@ -9,11 +10,25 @@
 import * as THREE from 'three';
 import { PARTS, defaultsFor, makePart } from './machine.js';
 import { piecesOf, hasPieces, joinPieces, shapeKey, boardFace, glowsOf, isBoard, BOARDS, RIG, SCREENS } from './electronics.js';
-import { gloss, boardSkin, breadboardPrint, label, makeScreen, sevenSegment, setRichGlass } from './gloss-materials.js';
+import { gloss, boardSkin, breadboardPrint, label, makeScreen, sevenSegment, setRichGlass, reflectStudio, factoryMaterial, FACTORY } from './gloss-materials.js';
 
 const LAMPS = new Set(['lens', 'die', 'L', 'TX', 'RX', 'ON', 'seen', ...Array.from({ length: 8 }, (_, i) => `px${i}`)]);      // these get a material of their own, to light up
 const GLOSSY = { pcb: 0.5, gold: 0.6, steel: 0.55, chrome: 0.7, solder: 0.5, alu: 0.4, glass: 0.6, enamel: 0.25 };          // how much of the scene each one mirrors
+const CASES = [['plastic', 'soft', 'enamel', 'alu', 'ceramic', 'pcb'], ['black', 'steel', 'chrome', 'copper'], ['solder', 'clear']];      // what a Factory Finish goes on: the first row the part has any of
 const WARM = '#ffc766';
+const finishKey = (obj) => shapeKey(obj.userData.part) + (obj.userData.pbr ? JSON.stringify(obj.userData.pbr) : '');
+
+// A copy of some shapes with the part's own color swapped for the finish's color. all: whatever color they are.
+function recolored(geometry, from, to, every) {
+  const g = geometry.clone(), c = g.attributes.color, a = new THREE.Color(from), b = new THREE.Color(to);
+  for (let i = 0; i < c.count; i++) if (every || Math.abs(c.getX(i) - a.r) + Math.abs(c.getY(i) - a.g) + Math.abs(c.getZ(i) - a.b) < 0.01) c.setXYZ(i, b.r, b.g, b.b);
+  return g;
+}
+function hasColor(geometry, color) {
+  const c = geometry.attributes.color, a = new THREE.Color(color);
+  for (let i = 0; i < c.count; i++) if (Math.abs(c.getX(i) - a.r) + Math.abs(c.getY(i) - a.g) + Math.abs(c.getZ(i) - a.b) < 0.01) return true;
+  return false;
+}
 
 /* ------------------------------------------------------------- the models */
 
@@ -126,15 +141,23 @@ export function initElectronicsLive(app) {
   }
 
   function build(obj) {
-    const part = obj.userData.part, model = modelOf(part), group = new THREE.Group(), e = { group, model, key: shapeKey(part), bits: {}, own: [], mirrors: [], lamps: {}, spin: 0, at: {} };
+    const part = obj.userData.part, model = modelOf(part), group = new THREE.Group(), e = { group, model, key: finishKey(obj), bits: {}, own: [], cut: [], mirrors: [], lamps: {}, spin: 0, at: {} };
     model.users++; group.matrixAutoUpdate = false;
+    const pbr = FACTORY[obj.userData.pbr?.preset] ? obj.userData.pbr : null, kindOf = (s) => s.m.split(':')[0], free = (s) => !LAMPS.has(s.tag);
+    const row = pbr ? CASES.find((names) => model.sets.some((s) => free(s) && names.includes(kindOf(s)))) ?? [] : [];
+    const own = part.color ?? PARTS[part.kind].color, paint = pbr && FACTORY[pbr.preset].color, every = !!paint && !model.sets.some((s) => free(s) && row.includes(kindOf(s)) && kindOf(s) !== 'pcb' && hasColor(s.geometry, own));
     for (const s of model.sets) {
-      let m;
+      let m, shape = s.geometry;
       if (s.m === 'screen') { e.screen = makeScreen(...SCREENS[part.kind]); m = e.screen.material; } else {
         m = finishOf(s.m, false);
+        if (free(s) && row.includes(kindOf(s))) {
+          const board = kindOf(s) === 'pcb';
+          m = factoryMaterial(pbr, board ? m : null); e.own.push(m);
+          if (paint && !board) { shape = recolored(shape, own, paint, every); e.cut.push(shape); }
+        }
         if (LAMPS.has(s.tag)) { m = m.clone(); m.emissive.set(0); e.own.push(m); (e.lamps[s.tag] ??= []).push(m); }
       }
-      const mesh = new THREE.Mesh(s.geometry, m), see = m.userData.clearSpec || s.m.startsWith('label') || s.m.startsWith('bb');
+      const mesh = new THREE.Mesh(shape, m), see = m.userData.clearSpec || s.m.startsWith('label') || s.m.startsWith('bb');
       mesh.castShadow = !see; mesh.receiveShadow = true; mesh.raycast = () => {};
       const shine = GLOSSY[s.m.split(':')[0]]; if (shine) e.mirrors.push([mesh, shine]);
       if (!s.tag || s.tag === 'screen') { group.add(mesh); continue; }
@@ -145,11 +168,11 @@ export function initElectronicsLive(app) {
     return e;
   }
   function drop(obj, e) {
-    e.model.users--; crew.remove(e.group); e.own.forEach((m) => m.dispose()); e.screen?.dispose(); all.delete(obj);
+    e.model.users--; crew.remove(e.group); e.own.forEach((m) => m.dispose()); e.cut.forEach((g) => g.dispose()); e.screen?.dispose(); all.delete(obj);
     if (obj.material?.userData.dressed) { obj.material.visible = true; delete obj.material.userData.dressed; }
   }
   // Is the detailed model the one to show?
-  const dressed = (o) => { const u = o.userData; return hasPieces(u.part?.kind) && !u.hole && !u.pbr && !u.mods?.length && !(u.opacity < 0.99) && !u.jiggle && !app.blueprint?.on && !app.neonCircuit?.on && !['wire', 'clay'].includes(app.shading?.mode); };
+  const dressed = (o) => { const u = o.userData; return hasPieces(u.part?.kind) && !u.hole && (!u.pbr || !!FACTORY[u.pbr.preset]) && !u.mods?.length && !(u.opacity < 0.99) && !u.jiggle && !app.blueprint?.on && !app.neonCircuit?.on && !['wire', 'clay'].includes(app.shading?.mode); };
 
   /* ---------------------------------------------------------------- light */
 
@@ -215,7 +238,7 @@ export function initElectronicsLive(app) {
       here.add(obj);
       let e = all.get(obj);
       if (!still) { try { renew(obj); } catch (error) { console.warn('electronics-live.js', error); } }
-      if (e && e.key !== shapeKey(obj.userData.part)) { const at = e.at, spin = e.spin; drop(obj, e); e = build(obj); Object.assign(e, { at, spin }); }
+      if (e && e.key !== finishKey(obj)) { const at = e.at, spin = e.spin; drop(obj, e); e = build(obj); Object.assign(e, { at, spin }); }
       e ??= build(obj);
       const show = dressed(obj);
       e.group.visible = show && obj.visible;
@@ -225,6 +248,7 @@ export function initElectronicsLive(app) {
     }
     for (const [obj, e] of all) if (!here.has(obj)) drop(obj, e);
     if (app.neonCircuit?.on) beams = [];
+    reflectStudio(scene, [...all.values()].flatMap((e) => e.own));
     lightUp();
   }
 

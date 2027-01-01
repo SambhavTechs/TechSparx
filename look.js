@@ -8,12 +8,14 @@ import { neon } from './neon-circuit.js';
 // Surface finishes: how shiny and how metallic each kind of thing is.
 // `micro` is the fine surface grain: [tiles per unit, bump strength, roughness wobble].
 export const FINISH = {
-  plastic: { metalness: 0.06, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.12, sheen: 0, micro: [9, 0.045, 0.14] },
-  // Parts from the Part Workshop: satin, like a good print or a milled and painted piece.
-  satin: { metalness: 0.02, roughness: 0.58, clearcoat: 0.12, clearcoatRoughness: 0.45, sheen: 0, micro: [14, 0.02, 0.06] },
-  metal: { metalness: 0.9, roughness: 0.34, clearcoat: 0.1, clearcoatRoughness: 0.2, sheen: 0, micro: [16, 0.08, 0.2] },
+  plastic: { metalness: 0.02, roughness: 0.28, clearcoat: 0.65, clearcoatRoughness: 0.14, sheen: 0, micro: [9, 0.018, 0.06] },
+  // Trees, plants, rocks and ground: these would look wrong under a clear coat.
+  nature: { metalness: 0, roughness: 0.62, clearcoat: 0.1, clearcoatRoughness: 0.4, sheen: 0, micro: [9, 0.045, 0.14] },
+  // Parts from the Part Workshop: like a milled and painted piece.
+  satin: { metalness: 0.02, roughness: 0.32, clearcoat: 0.65, clearcoatRoughness: 0.14, sheen: 0, micro: [14, 0.01, 0.04] },
+  metal: { metalness: 0.92, roughness: 0.22, clearcoat: 0.1, clearcoatRoughness: 0.14, sheen: 0, micro: [16, 0.03, 0.12] },
   gloss: { metalness: 0.03, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0, micro: [7, 0.02, 0.06] },
-  paint: { metalness: 0.08, roughness: 0.4, clearcoat: 0.7, clearcoatRoughness: 0.18, sheen: 0, micro: [12, 0.05, 0.16] },
+  paint: { metalness: 0.08, roughness: 0.26, clearcoat: 0.65, clearcoatRoughness: 0.14, sheen: 0, micro: [12, 0.018, 0.06] },
   // People: skin, hair, clothes and shoes each get their own detail in the shader;
   // the eyes get a wet clear coat, so a little clear coat has to be switched on.
   person: { metalness: 0, roughness: 0.74, clearcoat: 0.04, clearcoatRoughness: 0.5, sheen: 0.5, sheenRoughness: 0.6, micro: [9, 0.015, 0.06] },
@@ -25,6 +27,8 @@ export const FINISH = {
 
 const SOFT = /couch|sofa|armchair|bed|pillow|cushion|rug|mattress|blanket|curtain|towel|ottoman|beanbag/i;
 const HARD = /table|chair|stool|desk|shelf|shelves|cabinet|bench|dresser|wardrobe|bookcase|drawer|cupboard|counter/i;
+const NATURE = /\b(trees?|pines?|palms?|oak|birch|bush|hedge|grass|flowers?|plants?|leaf|leaves|cactus|mushrooms?|rocks?|stones?|boulders?|cliff|mountain|log|stump|ground|dirt|sand|snow|terrain|hill)\b/i;
+const SHINY = new Set(['plastic', 'satin', 'metal', 'gloss', 'paint']);      // these mirror the studio more strongly
 const WOODEN = ['Table', 'Chair'];    // basic shapes that are wood all through
 
 // Tell the shader what kind of thing this is.
@@ -170,6 +174,7 @@ export function finishName(obj) {
   // Models from the library or the class, recognised by name (no basic shape matches these).
   if (SOFT.test(name)) return 'textile';
   if (HARD.test(name)) return 'woodwork';
+  if (NATURE.test(name)) return 'nature';
   return 'plastic';
 }
 
@@ -305,6 +310,18 @@ export function initLook(app) {
 
   $('#blueprintBtn').addEventListener('click', () => set(!on));
   app.closers.push(() => {});
+
+  // three.js only listens to a material's own reflection strength when the studio picture is set on it directly.
+  // Buildings and furniture (architecture-ultra.js, world-living-studio.js) look after their own.
+  app.frameHooks.push(() => {
+    const strength = 1.4 * scene.environmentIntensity / 0.85;             // follows the lighting setup
+    for (const obj of world.children) {
+      const m = obj.material, d = m?.userData;
+      if (!m?.isMeshPhysicalMaterial || d.arch || d.livingSig) continue;
+      if (SHINY.has(d.finish) && m.roughness <= 0.4 && m.visible) { m.envMap = scene.environment; m.envMapIntensity = strength; d.reflects = true; }
+      else if (d.reflects) { m.envMap = null; d.reflects = false; }
+    }
+  });
 
   let beat = 0;
   app.frameHooks.push(() => {
