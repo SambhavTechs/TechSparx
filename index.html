@@ -84,6 +84,23 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="retro.css">
   <link rel="stylesheet" href="studio-tools.css">
+  <script>
+    // Two engines share this page. "?engine=next" opens the new WebGPU one in src/engine; without it nothing changes.
+    // The first import map wins, so the new engine's goes in ahead of the regular one.
+    window.sparxNext = new URLSearchParams(location.search).get('engine') === 'next';
+    if (window.sparxNext) {
+      var map = document.createElement('script');
+      map.type = 'importmap';
+      map.textContent = JSON.stringify({ imports: {
+        'three': 'https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.webgpu.js',
+        'three/webgpu': 'https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.webgpu.js',
+        'three/tsl': 'https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.tsl.js',
+        'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/',
+        '@dimforge/rapier3d-compat': 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.19.3/rapier.mjs'
+      } });
+      document.head.appendChild(map);
+    }
+  </script>
   <script type="importmap">
   {
     "imports": {
@@ -992,14 +1009,15 @@
       }
     })();
   </script>
-  <script type="module" src="accel-bvh.js"></script>
-  <script type="module" src="shaders-aaa.js"></script>
-  <script type="module" src="engine-peak-glsl.js"></script>
-  <script type="module" src="architecture-ultra.js"></script>
-  <script type="module" src="aaa-models-upgrade.js"></script>
-  <script type="module" src="studio-depth.js"></script>
-  <script type="module" src="world-living-studio.js"></script>
-  <script type="module" src="humans-living.js"></script>
-  <script type="module" src="script.js"></script>
+  <script>
+    // In order, one after another, exactly as module tags written here would run.
+    (window.sparxNext ? ['src/engine/index.js'] : ['accel-bvh.js', 'shaders-aaa.js', 'engine-peak-glsl.js', 'architecture-ultra.js', 'aaa-models-upgrade.js', 'studio-depth.js', 'world-living-studio.js', 'humans-living.js', 'script.js']).forEach(function (src) {
+      var tag = document.createElement('script');
+      tag.type = 'module';
+      tag.src = src;
+      tag.async = false;
+      document.body.appendChild(tag);
+    });
+  </script>
 </body>
 </html>

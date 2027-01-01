@@ -1,0 +1,64 @@
+{
+  "asset": "cobblestone_floor_04",
+  "name": "Cobblestone Floor 04",
+  "source": "https://polyhaven.com/a/cobblestone_floor_04",
+  "provider": "Poly Haven",
+  "authors": {
+    "Rob Tuytel": "All"
+  },
+  "license": "CC0",
+  "kind": "surface",
+  "variant": "2k",
+  "provider_dimensions": [
+    1500,
+    1500
+  ],
+  "files": [
+    {
+      "role": "Diffuse",
+      "path": "Diffuse.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cobblestone_floor_04/cobblestone_floor_04_diff_2k.jpg",
+      "bytes": 2261344,
+      "sha256": "82be42e9e666d8da3da306cd47505e0940260389394ff68f74073261577252ac",
+      "pixels": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "role": "nor_gl",
+      "path": "nor_gl.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cobblestone_floor_04/cobblestone_floor_04_nor_gl_2k.jpg",
+      "bytes": 2937425,
+      "sha256": "6b0846bd7f9bb6f9092da7144ac12960118d1c7721ccceaca7a17c8f1e68f0ff",
+      "pixels": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "role": "arm",
+      "path": "arm.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cobblestone_floor_04/cobblestone_floor_04_arm_2k.jpg",
+      "bytes": 899913,
+      "sha256": "8b4d4fa4373e37e08d5e6bc624dbb2ac7290cea49289c83c3011c69c4bb8be2d",
+      "pixels": [
+        2048,
+        2048
+      ]
+    },
+    {
+      "role": "Displacement",
+      "path": "Displacement.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/cobblestone_floor_04/cobblestone_floor_04_disp_2k.png",
+      "bytes": 7329705,
+      "sha256": "c474694186b1c0bfb168f147e2caab1cfd9751350a795f75bd5af2cdad715448",
+      "pixels": [
+        2048,
+        2048
+      ]
+    }
+  ],
+  "download_bytes": 13428387,
+  "modifications": "Displacement.png rescaled to its full range and saved as Height.jpg, 1024 px, 8 bit"
+}

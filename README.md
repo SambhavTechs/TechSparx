@@ -146,3 +146,15 @@ Library models by [Kay Lousberg](https://www.kaylousberg.com) (CC0). Built with 
 - The twelve people: [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), MIT licence ([models/humans/LICENSE](models/humans/LICENSE)).
 - **Photo Head Scan** is downloaded when you open it: Lee Perry-Smith head by Infinite-Realities, CC BY 3.0, from the three.js examples.
 - People find their way with [Yuka](https://github.com/Mugen87/yuka), and things that break fall with [Jolt Physics](https://github.com/jrouwe/JoltPhysics.js). Both are MIT, come from a CDN, and have a built-in stand-in when they cannot load.
+
+## The new engine (preview)
+
+Add `?engine=next` to the address to open the new WebGPU engine with the same buttons and panels. Without it, nothing changes.
+
+It has four workspaces: the Workshop (Shapes and Parts tabs), the Electronics Lab (Circuit button), the Character World (People tab) and the City Builder (Scapes tab). Accounts, chat, projects, sculpting, scanning and the online model library are only in the regular version.
+
+- The code is in `src/engine`. Settings, then Picture quality, chooses how many effects run. The picture is never drawn below full sharpness.
+- `scripts/blender_bake_pipeline.py` bakes light and detail levels for a model with Blender.
+- `scripts/ue5_live_bridge.py` links to Unreal Engine 5 on the same computer, if it is installed.
+
+The sky and ground scans are from [Poly Haven](https://polyhaven.com) (CC0). The walking and grip code in `src/engine/vendor` is MIT licensed; the license files are next to it.

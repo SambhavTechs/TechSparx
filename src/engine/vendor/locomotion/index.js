@@ -1,0 +1,11 @@
+export { Locomotion, FOLLOW_THROUGH } from './locomotion.js';
+export { createMover } from './mover.js';
+export { createRig, describe, applyPose, PARENTS } from './rig.js';
+export { adopt, QUATERNIUS, MIXAMO } from './adopt.js';
+export { bakeStride } from './bake.js';
+export { inspector, jointAngles, legGap, failures, seam, TOLERANCE, TRANSITION } from './checks.js';
+export { gaitAt, walk, run, DIRECTIONS, REFERENCE_LEG } from './gaits.js';
+export { balanceInspector, centreOfMass, margin, SEGMENTS } from './balance.js';
+export { foothold, FOOTING, LEG_SHAPE } from './footing.js';
+export { LIMITS, limit } from './limits.js';
+export { BONES } from './pose.js';
