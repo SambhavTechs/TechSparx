@@ -49,7 +49,7 @@ Build 3D models, mechanics and scapes in your web browser. No coding and nothing
 | Dive In | Walk inside your room. **W A S D** to walk, drag to look |
 | Fluid | Pour water, honey, chrome or neon liquid that piles up, splashes and fills things. **Hold Still** pauses it and **Freeze & Convert to Solid Mesh** turns the splash into a shape you can export |
 | World | Raise and flatten hills, paint grass, sand and water, add a start pad, jump and boost pads, training targets, and a two-angle movie intro |
-| Circuit | Join batteries, lights, motors, screens, sensors and boards with wires, then press **Run**. No parts yet? **Add a sample circuit** or **Add a sample Arduino** gives you a working one. Pick a board to program it with simple lines, blocks or Arduino-style code. Everything electrical is simulated |
+| Circuit | Join batteries, lights, motors, screens, sensors and boards with wires, then press **Run**. No parts yet? **Add a sample circuit**, **Add a sample Arduino** or **Add a sample computer** gives you a working one. Pick a board to program it with simple lines, blocks or Arduino-style code. Everything electrical is simulated |
 
 While drawing, **right-drag** turns the view.
 
@@ -70,6 +70,7 @@ While drawing, **right-drag** turns the view.
 - **Make a hole:** set one shape to **Hole**, then group it with a solid shape.
 - **Make copies:** use **Repeat** for a row or a circle.
 - **Wiring:** with **Wire** on, drag from one pin to another. Green is a good place, amber would short-circuit. Drag a plug to move it, click a wire to bend or color it, and press **F** for a close-up of the picked board.
+- **Build a computer:** drag a CPU, memory, graphics card, SSD or cooler over the **Motherboard** and let go when the outline lights up. Wire the **Power Supply** and a **Monitor**, press **Run**, and watch speed, watts and temperature. Take the cooler off and it slows itself down. Short a supply and its breaker trips. All values are typical ones, simulated.
 - **Lathe Part:** in **Shape Generators**. Draw half an outline in the inspector and it is turned into a round part.
 - **Textures, Sounds and Showcase:** a fold in the inspector. Free and made in your browser. With your own Higgsfield key it can also ask Higgsfield for a texture or a film; the key stays in your browser, and credits are used only when you switch your account on and press a button. Higgsfield may refuse calls from a browser, and then the free version is made.
 - **Machines:** open **Parts** for gears, bolts, wheels and motors. Drag one gear near another and they lock together.

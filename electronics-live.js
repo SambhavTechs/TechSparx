@@ -10,7 +10,8 @@
 import * as THREE from 'three';
 import { PARTS, defaultsFor, makePart } from './machine.js';
 import { piecesOf, hasPieces, joinPieces, shapeKey, boardFace, glowsOf, isBoard, BOARDS, RIG, SCREENS } from './electronics.js';
-import { gloss, boardSkin, breadboardPrint, label, makeScreen, sevenSegment, setRichGlass, reflectStudio, factoryMaterial, FACTORY } from './gloss-materials.js';
+import { gloss, boardSkin, breadboardPrint, label, makeScreen, sevenSegment, setRichGlass, reflectStudio, factoryMaterial, FACTORY, wakeLayers } from './gloss-materials.js';
+import { paintMonitor } from './reality.js';
 
 const LAMPS = new Set(['lens', 'die', 'L', 'TX', 'RX', 'ON', 'seen', ...Array.from({ length: 8 }, (_, i) => `px${i}`)]);      // these get a material of their own, to light up
 const GLOSSY = { pcb: 0.5, gold: 0.6, steel: 0.55, chrome: 0.7, solder: 0.5, alu: 0.4, glass: 0.6, enamel: 0.25 };          // how much of the scene each one mirrors
@@ -32,6 +33,17 @@ function hasColor(geometry, color) {
 
 /* ------------------------------------------------------------- the models */
 
+// Surface textures need every face to be covered at the same size, so their places are worked out from the shape itself.
+// Parts with a printed picture (boards, labels, screens) keep the places they were drawn with.
+function laidOut(g, finish) {
+  if (/^(pcb|bb|label|screen)/.test(finish)) return g;
+  const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, K = 0.25;
+  for (let i = 0; i < p.count; i += 3) {
+    const x = Math.abs(n.getX(i) + n.getX(i + 1) + n.getX(i + 2)), y = Math.abs(n.getY(i) + n.getY(i + 1) + n.getY(i + 2)), z = Math.abs(n.getZ(i) + n.getZ(i + 1) + n.getZ(i + 2)), side = x > y && x > z, up = y >= x && y >= z;
+    for (let k = i; k < i + 3; k++) uv.setXY(k, (side ? p.getZ(k) : p.getX(k)) * K, (up ? p.getZ(k) : p.getY(k)) * K);
+  }
+  return g;
+}
 const models = new Map();                 // one set of shapes for all parts that look alike
 function modelOf(part) {
   const key = shapeKey(part);
@@ -39,7 +51,7 @@ function modelOf(part) {
   if (!m) {
     const heaps = new Map();
     for (const p of piecesOf(part.kind, part.values ?? {}, part.color ?? PARTS[part.kind].color)) { const k = `${p.tag}|${p.m}`; if (!heaps.has(k)) heaps.set(k, { tag: p.tag, m: p.m, list: [] }); heaps.get(k).list.push(p); }
-    m = { users: 0, sets: [...heaps.values()].map(({ tag, m: finish, list }) => ({ tag, m: finish, geometry: joinPieces(list) })) };
+    m = { users: 0, sets: [...heaps.values()].map(({ tag, m: finish, list }) => ({ tag, m: finish, geometry: laidOut(joinPieces(list), finish) })) };
     models.set(key, m);
     if (models.size > 70) for (const [k, old] of models) if (!old.users && k !== key) { old.sets.forEach((s) => s.geometry.dispose()); models.delete(k); }
   }
@@ -71,6 +83,7 @@ const DRAW = {
 const INKS = { drawPixel: 2, drawLine: 4, drawRect: 4, fillRect: 4, drawCircle: 3, fillCircle: 3, drawFastHLine: 3, drawFastVLine: 3, drawRoundRect: 5, fillRoundRect: 5, drawTriangle: 6, fillTriangle: 6 };      // where each command keeps its color
 const off = (q, w, h) => { q.fillStyle = '#020304'; q.fillRect(0, 0, w, h); };
 const PAINT = {
+  monitor: paintMonitor,
   oled(screen, s) {
     screen.show(s?.on ? JSON.stringify(s.ops) : 'off', (q, w, h) => {
       off(q, w, h); if (!s?.on) return;
@@ -142,6 +155,7 @@ export function initElectronicsLive(app) {
 
   function build(obj) {
     const part = obj.userData.part, model = modelOf(part), group = new THREE.Group(), e = { group, model, key: finishKey(obj), bits: {}, own: [], cut: [], mirrors: [], lamps: {}, spin: 0, at: {} };
+    wakeLayers((app.graphics?.level ?? 3) >= 2 ? 2048 : 1024);
     model.users++; group.matrixAutoUpdate = false;
     const pbr = FACTORY[obj.userData.pbr?.preset] ? obj.userData.pbr : null, kindOf = (s) => s.m.split(':')[0], free = (s) => !LAMPS.has(s.tag);
     const row = pbr ? CASES.find((names) => model.sets.some((s) => free(s) && names.includes(kindOf(s)))) ?? [] : [];
@@ -216,18 +230,19 @@ export function initElectronicsLive(app) {
     if (b.knob) b.knob.rotation.y = ease(e, 'knob', (0.5 - v.turn / 100) * 4.7, dt);
     if (b.armature) b.armature.rotation.z = ease(e, 'armature', r?.relays.get(obj)?.on ? -0.085 : 0, dt, 40);
     if (b.horn) b.horn.rotation.y = ((r?.servos.get(obj)?.angle ?? e.at.horn ?? 90) * Math.PI) / 180; if (b.horn && r?.servos.has(obj)) e.at.horn = r.servos.get(obj).angle;
-    if (b.shaft) { const V = r?.motors.get(obj)?.V ?? 0; if (Math.abs(V) > 0.3) e.spin += V * dt * (kind === 'gearmotor' ? 2.2 : 6); b.shaft.rotation[kind === 'gearmotor' ? 'z' : 'x'] = e.spin; }
+    if (b.shaft && kind !== 'stepper') { const V = r?.motors.get(obj)?.w ?? 0; if (Math.abs(V) > 0.3) e.spin += V * dt * (kind === 'gearmotor' ? 2.2 : 6); b.shaft.rotation[kind === 'gearmotor' ? 'z' : 'x'] = e.spin; }
     if (b.kv) { b.kv.rotation.z = ease(e, 'kv', (0.5 - v.volts / 30) * 4.7, dt); b.ka.rotation.z = ease(e, 'ka', (0.5 - v.amps / 5) * 4.7, dt); }
     if (b.dial) b.dial.rotation.y = ease(e, 'dial', [0.95, 0, -0.95][v.mode] ?? 0, dt);
     if (b.kt) { b.kt.rotation.z = ease(e, 'kt', (0.5 - v.time / 5) * 4.7, dt); b.kv.rotation.z = ease(e, 'kv', (0.5 - v.scale / 30) * 4.7, dt); }
     if (b.target) { b.target.visible = on || state.selected === obj; b.target.position.z = ease(e, 'target', Math.sqrt(v.dist) * 1.2 - 1.2, dt); }
     if (kind === 'ir') { const live = r?.sensors.get(obj); light(e, 'ON', '#ff4038', live ? 3 : 0); light(e, 'seen', '#38e070', live && v.near ? 4 : 0); }
+    c?.reality?.move(obj, e, r, dt, { light, ease, shine, v, b });
     if (e.screen) { e.wait = (e.wait ?? 0) - dt; if (e.wait <= 0) { e.wait = 0.05; PAINT[kind](e.screen, r?.screens.get(obj) ?? null, v); } }
   }
 
   /* ----------------------------------------------------------------- frames */
 
-  let level = null;
+  let level = null; const raise = new THREE.Matrix4();
   function sync(dt, still = false) {
     const wanted = (app.graphics?.level ?? 3) >= 2;
     if (wanted !== level && all.size) { level = wanted; setRichGlass(wanted, [...all.values()].flatMap((e) => e.own)); }
@@ -243,7 +258,7 @@ export function initElectronicsLive(app) {
       const show = dressed(obj);
       e.group.visible = show && obj.visible;
       if (obj.material && !Array.isArray(obj.material) && (!obj.material.visible) !== show) { obj.material.visible = !show; if (show) obj.material.userData.dressed = true; else delete obj.material.userData.dressed; }
-      obj.updateMatrixWorld(); e.group.matrix.copy(obj.matrixWorld); e.group.matrixWorldNeedsUpdate = true;
+      obj.updateMatrixWorld(); e.group.matrix.copy(obj.matrixWorld); const lift = app.circuit?.reality?.liftOf(obj); if (lift) e.group.matrix.multiply(raise.makeTranslation(0, lift, 0)); e.group.matrixWorldNeedsUpdate = true;
       move(obj, e, r, dt);
     }
     for (const [obj, e] of all) if (!here.has(obj)) drop(obj, e);

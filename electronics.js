@@ -609,5 +609,10 @@ export const glowsOf = (part) => GLOWS[part?.kind]?.() ?? null;
 // The settings that change the shape itself: two parts that agree on these can share one model.
 export const shapeKey = (part) => { const v = { ...defaultsOf(part.kind), ...part.values }; return `${part.kind}|${part.color ?? PARTS[part.kind].color}|${PARTS[part.kind].settings.filter((s) => !s.live).map((s) => v[s.key]).join()}`; };
 
-export const ELECTRONIC_KINDS = Object.keys(LIST);
+// More parts can be added from other files (pc-parts.js), made of the same pieces.
+export const kit = { bit, B, L, C, T, X, ball, rect, round, polygon, face, words, at, upright, tip, tact, sockets, pinsUp, chip, smd, lamp, usbA, usbC, ethernet, hdmi, jack, slab, BOARD_T, live, setting };
+export function addKinds({ list, builds, terminals, rig = {}, screens = {}, faces = {} }) {
+  Object.assign(build, builds); Object.assign(TERMINALS, terminals); Object.assign(RIG, rig); Object.assign(SCREENS, screens); Object.assign(MODULE_FACES, faces);
+  for (const [kind, [name, color, tip_, settings, tinted]] of Object.entries(list)) PARTS[kind] = { name, color, tip: tip_, settings, group: 'electronics', ...(tinted ? { tinted: true } : {}), make: solidOf(kind) };
+}
 export { PITCH };

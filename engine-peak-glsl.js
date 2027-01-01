@@ -24,8 +24,8 @@ const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 function skyStudio(renderer) {
   const scene = new THREE.Scene();
   const dome = new THREE.SphereGeometry(60, 48, 32), p = dome.attributes.position, colors = [];
-  const zenith = new THREE.Color(0x4f79b8).multiplyScalar(0.62), horizon = new THREE.Color(0xc9d6e4).multiplyScalar(0.74);
-  const near = new THREE.Color(0x8a7863).multiplyScalar(0.42), nadir = new THREE.Color(0x4d4238).multiplyScalar(0.35), c = new THREE.Color();
+  const zenith = new THREE.Color(0x4f79b8).multiplyScalar(0.36), horizon = new THREE.Color(0xc9d6e4).multiplyScalar(0.48);
+  const near = new THREE.Color(0x8a7863).multiplyScalar(0.24), nadir = new THREE.Color(0x4d4238).multiplyScalar(0.16), c = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
     const h = p.getY(i) / 60;
     if (h > 0) c.copy(horizon).lerp(zenith, Math.pow(h, 0.55)); else c.copy(near).lerp(nadir, Math.min(1, -h * 1.6));
@@ -40,9 +40,12 @@ function skyStudio(renderer) {
     scene.add(m);
   };
   lamp(5, 5, 0xffe9c8, 26, [22, 38, 18]);          // the sun
-  lamp(15, 10, 0xfff0e0, 3.6, [16, 16, 13]);       // warm key soft box
-  lamp(3, 22, 0xdbe7ff, 3.4, [-24, 9, -7]);        // cool strip, behind on the left
-  lamp(3, 20, 0xfff6ec, 1.8, [21, 8, -19]);        // warm strip, behind on the right
+  // dark surroundings with a few bright, sharp-edged panels: that contrast is what makes a surface look glossy
+  lamp(19, 8, 0xffffff, 4.4, [0, 26, 3]);          // long soft box straight above
+  lamp(15, 10, 0xfff0e0, 5, [16, 16, 13]);         // warm key soft box
+  lamp(3, 22, 0xcfe0ff, 6, [-24, 9, -7]);          // cool rim strip, behind on the left
+  lamp(3, 20, 0xffe6c8, 4, [21, 8, -19]);          // warm rim strip, behind on the right
+  lamp(22, 5, 0xf2f4f8, 1, [-4, 3, 27]);           // low white card in front, to lift the dark sides
   const pmrem = new THREE.PMREMGenerator(renderer);
   const texture = pmrem.fromScene(scene, 0.03).texture;
   pmrem.dispose();

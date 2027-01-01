@@ -10,12 +10,13 @@ import * as THREE from 'three';
 import { isBoard, isBreadboard, hasPieces, joinPieces, BOARDS } from './electronics.js';
 import { neonWire } from './neon-circuit.js';
 import { gloss, GOLD, TIN } from './gloss-materials.js';
+import { CABLES } from './pc-parts.js';
 
 export const WIRE_COLORS = ['#e63946', '#1d1d24', '#f4c20d', '#2ecc71', '#2563eb', '#ffffff'];
 const WIRE_NAMES = { '#e63946': 'Red, for power', '#1d1d24': 'Black, for ground', '#f4c20d': 'Yellow, signal', '#2ecc71': 'Green, signal', '#2563eb': 'Blue, signal', '#ffffff': 'White, signal' };
 const REACH = 24;                         // pixels: the least a socket pulls from
 const SOCKET = 0.11 * 2.5;                // and 2.5 times its real size when you are close
-const LOOKS = { ok: 0x35f0a0, bad: 0xffb020, same: 0x8a97a8, free: 0x3ee6ff };
+const LOOKS = { ok: 0x35f0a0, bad: 0xffb020, same: 0x8a97a8, free: 0x3ee6ff, odd: 0xffb020 };      // odd: a plug of another kind
 const UP = new THREE.Vector3(0, 1, 0);
 
 // bench: { scan, open, flat, localTerminals, last, running }
@@ -33,16 +34,22 @@ export function initWires(app, bench) {
   // Which way a wire leaves its socket: out of the top, out of the front of a bench tool, or outwards from a bare leg.
   function leaving(t) {
     const q = t.part.obj.getWorldQuaternion(new THREE.Quaternion());
+    if (t.dir) return new THREE.Vector3(...t.dir).applyQuaternion(q);
     if (t.s) return (t.out ? new THREE.Vector3(0, 0, 1) : UP.clone()).applyQuaternion(q);
     const [x, , z] = t.p, far = Math.hypot(x, z) || 1;
     return new THREE.Vector3(x / far, 0.75, z / far).normalize().applyQuaternion(q);
   }
   const isProbe = (t) => t.part.kind === 'oscilloscope' || t.part.kind === 'multimeter';
-  const plugLength = (t, far) => (isProbe(far) && !isProbe(t) ? 2.3 : t.s ? (t.male ? 0.35 : 1.15) : 0.42);
+  const plugLength = (t, far) => (t.plug ? 1.25 : isProbe(far) && !isProbe(t) ? 2.3 : t.s ? (t.male ? 0.35 : 1.15) : 0.42);
   function plugPieces(t, far, tint) {
     const d = leaving(t), pieces = [], k = t.part.obj.scale.x || 1;
     const add = (g, tone) => { g.applyMatrix4(new THREE.Matrix4().compose(t.w, turn.setFromUnitVectors(UP, d), new THREE.Vector3(k, k, k))); pieces.push({ g, color: tone }); };
-    if (isProbe(far) && !isProbe(t)) { add(new THREE.CylinderGeometry(0.05, 0.012, 0.5, 12).translate(0, 0.25, 0), TIN); add(new THREE.CylinderGeometry(0.17, 0.09, 1.5, 20).translate(0, 1.2, 0), tint); add(new THREE.CylinderGeometry(0.25, 0.25, 0.1, 20).translate(0, 0.62, 0), tint); add(new THREE.CylinderGeometry(0.1, 0.16, 0.36, 16).translate(0, 2.1, 0), '#15171a'); } else if (t.out || (isProbe(t) && t.s)) { add(new THREE.CylinderGeometry(0.24, 0.21, 0.95, 20).translate(0, 0.42, 0), tint); add(new THREE.CylinderGeometry(0.1, 0.1, 0.9, 12).translate(0, -0.35, 0), GOLD); add(new THREE.CylinderGeometry(0.1, 0.2, 0.3, 16).translate(0, 1, 0), '#15171a'); } else if (t.s) {
+    if (t.plug) {                       // a moulded plug with a clip, and the cable's sleeve
+      const [w, h] = CABLES[t.plug], [a, c] = t.turn ? [h, w] : [w, h];
+      add(new THREE.BoxGeometry(a * 0.94, 1, c * 0.94).translate(0, 0.35, 0), '#17191e'); add(new THREE.BoxGeometry(a * 0.99, 0.12, c * 0.99).translate(0, 0.5, 0), '#2a2e36');
+      if (t.plug !== 'HDMI') add(new THREE.BoxGeometry(t.turn ? 0.12 : 0.42, 0.8, t.turn ? 0.42 : 0.12).translate(t.turn ? a * 0.55 : 0, 0.25, t.turn ? 0 : c * 0.55), '#2a2e36');
+      add(new THREE.CylinderGeometry(0.24, Math.min(a, c) * 0.44, 0.5, 20).translate(0, 1.08, 0), '#22252c');
+    } else if (isProbe(far) && !isProbe(t)) { add(new THREE.CylinderGeometry(0.05, 0.012, 0.5, 12).translate(0, 0.25, 0), TIN); add(new THREE.CylinderGeometry(0.17, 0.09, 1.5, 20).translate(0, 1.2, 0), tint); add(new THREE.CylinderGeometry(0.25, 0.25, 0.1, 20).translate(0, 0.62, 0), tint); add(new THREE.CylinderGeometry(0.1, 0.16, 0.36, 16).translate(0, 2.1, 0), '#15171a'); } else if (t.out || (isProbe(t) && t.s)) { add(new THREE.CylinderGeometry(0.24, 0.21, 0.95, 20).translate(0, 0.42, 0), tint); add(new THREE.CylinderGeometry(0.1, 0.1, 0.9, 12).translate(0, -0.35, 0), GOLD); add(new THREE.CylinderGeometry(0.1, 0.2, 0.3, 16).translate(0, 1, 0), '#15171a'); } else if (t.s) {
       const low = t.male ? -1 : 0.02, long = 1.3;
       add(new THREE.BoxGeometry(0.42, long, 0.42).translate(0, low + long / 2, 0), '#15171b'); add(new THREE.BoxGeometry(0.44, 0.12, 0.3).translate(0, low + long * 0.55, 0), '#24272d');
       if (!t.male) add(new THREE.BoxGeometry(0.1, 0.5, 0.1).translate(0, -0.2, 0), GOLD);
@@ -89,7 +96,7 @@ export function initWires(app, bench) {
       }
       const da = leaving(a), db = leaving(b), A = a.w.clone().addScaledVector(da, plugLength(a, b) * (a.part.obj.scale.x || 1)), B = b.w.clone().addScaledVector(db, plugLength(b, a) * (b.part.obj.scale.x || 1)), curve = curveOf(A, B, da, db, w, order);
       entry.mesh.geometry.dispose(); entry.plugs.geometry.dispose();
-      entry.mesh.geometry = new THREE.TubeGeometry(curve, w.neat ? 72 : 36, 0.072, 9, false);
+      entry.mesh.geometry = new THREE.TubeGeometry(curve, w.neat ? 72 : 36, a.plug ? (a.plug === 'HDMI' ? 0.13 : 0.22) : 0.072, a.plug ? 14 : 9, false);
       entry.mesh.material.color.set(w.color);
       entry.plugs.geometry = joinPieces([...plugPieces(a, b, w.color), ...plugPieces(b, a, w.color)], false);
       Object.assign(entry, { points: curve.getSpacedPoints(32), length: A.distanceTo(B) + 1, key, a, b });
@@ -110,6 +117,8 @@ export function initWires(app, bench) {
   const dummy = new THREE.Object3D();
   function drawFlow(wires, dt) {
     let n = 0;
+    // far too much current makes a wire glow, and it takes a moment to cool again
+    for (const { w, I } of wires) { const e = meshes.get(w.w.uid); if (!e) continue; const hot = (e.hot ?? 0) + ((Math.abs(I) > (w.a.plug ? 90 : 4) ? 1 : 0) - (e.hot ?? 0)) * Math.min(1, dt * (Math.abs(I) > 4 ? 9 : 0.9)); if (hot > 0.01 || e.hot) { e.hot = hot > 0.01 ? hot : 0; e.mesh.material.emissive.setRGB(1, 0.24, 0.04); e.mesh.material.emissiveIntensity = e.hot * 5; } }
     if ($('#flowToggle').checked) for (const { w, I } of wires) {
       const entry = meshes.get(w.w.uid);
       if (!entry?.points || Math.abs(I) < 3e-4 || n > 660) continue;
@@ -151,7 +160,7 @@ export function initWires(app, bench) {
     const r = box(); let best = null, least = 1;
     side.setFromMatrixColumn(camera.matrixWorld, 0);
     for (const p of bench.scan().parts) for (const t of p.terms) {
-      if (t === except) continue;
+      if (t === except || t.hidden) continue;
       const q = pagePlace(p, t, r);
       if (!q) continue;
       const d = Math.hypot(q[0] - event.clientX, q[1] - event.clientY);
@@ -167,6 +176,7 @@ export function initWires(app, bench) {
   // Is this a good place for the other end?
   function verdict(from, to) {
     const nets = bench.scan();
+    if (from.t.plug !== to.t.plug) return 'odd';
     if (nets.group(from.t) === nets.group(to.t)) return 'same';
     if (nets.clash(from.t, to.t)) return 'bad';
     return 'ok';
@@ -182,7 +192,7 @@ export function initWires(app, bench) {
   }
   function describe(end, how) {
     const { p, t } = end, name = isBreadboard(p.kind) ? `Hole ${t.name}` : isBoard(p.kind) ? `${t.name}${t.f ? ` (${t.f})` : t.a !== undefined ? ' (analog)' : ''}${t.bus ? ` ${t.bus}` : ''}` : `${p.obj.userData.name}: ${t.name}`;
-    return [name, volts(end), how === 'bad' ? 'Short circuit!' : how === 'same' ? 'Joined already' : drag ? 'Let go to plug' : linking ? 'Click to plug' : 'Click or drag to start a wire'].filter(Boolean).join(' • ');
+    return [name, volts(end), how === 'bad' ? 'Short circuit!' : how === 'odd' ? 'This plug does not fit here' : how === 'same' ? 'Joined already' : drag ? 'Let go to plug' : linking ? 'Click to plug' : 'Click or drag to start a wire'].filter(Boolean).join(' • ');
   }
   function point(end, how, event) {
     ring.visible = glow.visible = !!end;
@@ -212,7 +222,7 @@ export function initWires(app, bench) {
     let n = 0;
     for (const p of nets.parts) for (const t of p.terms) {
       const board = isBreadboard(p.kind);
-      if (n >= 2400 || (board && !from)) continue;
+      if (n >= 2400 || t.hidden || (board && !from)) continue;
       const how = from ? (from.t === t || (from.p.id === p.id && from.t.i === t.i) ? 'free' : verdict(from, { p, t })) : 'free';
       dummy.position.copy(t.w); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(board ? 0.55 : 1.1); dummy.updateMatrix();
       markers.setMatrixAt(n, dummy.matrix); markers.setColorAt(n++, tint.setHex(LOOKS[how]));
@@ -256,7 +266,9 @@ export function initWires(app, bench) {
   /* ------------------------------------------------------------- changes */
 
   function keepUndo(job) { const before = app.snapshot(); job(); app.pushUndo(before); lit = ''; }
+  const fits = (from, to) => { if (from?.t.plug === to.t.plug) return true; app.toast('That plug does not fit there. Look for the same name at both ends.'); return false; };
   function addWire(from, to) {
+    if (!fits(from, to)) return;
     keepUndo(() => { const o = from.p.obj; o.userData.wires = [...(o.userData.wires ?? []), { uid: `w${Math.random().toString(36).slice(2, 9)}`, a: from.t.i, to: { id: to.p.id, i: to.t.i }, color }]; });
     app.partSound?.('plug');
     if (verdict(from, to) === 'bad') app.toast('Careful: that joins power straight to ground.');
@@ -326,7 +338,7 @@ export function initWires(app, bench) {
     hover = nearest(event, from?.t);
     const how = hover && from ? verdict(from, hover) : 'free';
     point(hover, how, event);
-    if (from) stretch(from, hover, event, how === 'bad' ? '#ffb020' : drag?.color ?? color); else preview.visible = false;
+    if (from) stretch(from, hover, event, how === 'bad' || how === 'odd' ? '#ffb020' : drag?.color ?? color); else preview.visible = false;
   });
 
   function letGo(event, cancelled = false) {
@@ -336,7 +348,7 @@ export function initWires(app, bench) {
     if (d) {
       const to = cancelled ? null : nearest(event, live(d.fixed)?.t), m = d.uid && meshes.get(d.uid)?.mesh;
       if (m) m.visible = true;
-      if (d.kind === 'link') { if (to && !sameEnd(to, d.fixed)) addWire(live(d.fixed), to); linking = null; } else if (to && !sameEnd(to, d.fixed)) replug(d.uid, d.end, to); else if (!cancelled) app.toast('Put back. Drop a plug on a pin or hole to move it.');
+      if (d.kind === 'link') { if (to && !sameEnd(to, d.fixed)) addWire(live(d.fixed), to); linking = null; } else if (to && !sameEnd(to, d.fixed)) { if (fits(live(d.fixed), to)) replug(d.uid, d.end, to); } else if (!cancelled) app.toast('Put back. Drop a plug on a pin or hole to move it.');
       preview.visible = false; point(null); lit = '';
       return;
     }
@@ -440,6 +452,7 @@ export function initWires(app, bench) {
     const plan = flat(), showing = (wireMode || !!drag?.fixed) && !busy() && !plan;
     wireGroup.visible = !plan; flow.visible = !plan;
     markers.visible = showing;
+    if (!app.circuit?.running) for (const e of meshes.values()) if (e.hot) { e.hot = 0; e.mesh.material.emissiveIntensity = 0; }
     if (showing) light();
     for (const m of [ring, glow, preview]) m.material.visible = !plan;
     if (glow.visible) glow.material.opacity = 0.2 + 0.16 * Math.sin(pulse * 7);

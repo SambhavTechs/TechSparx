@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { PARTS } from './machine.js';
 import { neon } from './neon-circuit.js';
+import { REFLECT } from './gloss-materials.js';
 
 // Surface finishes: how shiny and how metallic each kind of thing is.
 // `micro` is the fine surface grain: [tiles per unit, bump strength, roughness wobble].
@@ -314,7 +315,7 @@ export function initLook(app) {
   // three.js only listens to a material's own reflection strength when the studio picture is set on it directly.
   // Buildings and furniture (architecture-ultra.js, world-living-studio.js) look after their own.
   app.frameHooks.push(() => {
-    const strength = 1.4 * scene.environmentIntensity / 0.85;             // follows the lighting setup
+    const strength = REFLECT * scene.environmentIntensity / 0.85;             // follows the lighting setup
     for (const obj of world.children) {
       const m = obj.material, d = m?.userData;
       if (!m?.isMeshPhysicalMaterial || d.arch || d.livingSig) continue;

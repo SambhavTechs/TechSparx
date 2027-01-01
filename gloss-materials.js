@@ -10,7 +10,7 @@ export const GOLD = '#e0ab45', STEEL = '#c9ced5', BRASS = '#c99a4b', COPPER = '#
 
 // The factory clear coat every solid moulded, printed or painted surface gets.
 const COAT = { clearcoat: 0.65, clearcoatRoughness: 0.14 };
-export const REFLECT = 1.4;               // how strongly solid parts mirror the studio
+export const REFLECT = 1.8;               // how strongly solid parts mirror the studio
 
 // Only the finishes with a `clear` value are see-through; gloss() makes every other one solid.
 // See-through finishes have a cheaper twin (plain: true) for library pictures and slower graphics
@@ -32,6 +32,7 @@ const FINISHES = {
   epoxy: { roughness: 0.08, metalness: 0, transmission: 0.88, ior: 1.52, thickness: 0.5, clearcoat: 1, clearcoatRoughness: 0.05, clear: 0.62 },
   clear: { roughness: 0.06, metalness: 0, transmission: 0.88, ior: 1.52, thickness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04, clear: 0.3 },
   glass: { roughness: 0.03, metalness: 0, transmission: 0.9, ior: 1.52, thickness: 0.08, clearcoat: 1, clearcoatRoughness: 0.02, clear: 0.22 },
+  coolant: { roughness: 0.08, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04 },       // solid, so it shows through the clear tube round it
   glow: { roughness: 0.3, metalness: 0 },
   screen: { roughness: 0.25, metalness: 0 },
 };
@@ -44,7 +45,7 @@ export const FACTORY = {
   f_steel: factory('Brushed Stainless Steel', 0.95, 0.18, { color: '#cfd3d8', detail: 'brushed', grain: [14, 0.035, 0.2] }),
   f_chrome: factory('Mirror Chrome', 1, 0.06, { color: '#f3f5f7', grain: [10, 0, 0] }),
   f_gold: factory('ENIG Gold Contact', 0.96, 0.12, { color: '#efb64f' }),
-  f_fr4: factory('Clearcoat FR4 PCB', 0, 0.15, { clearcoat: 0.85 }),
+  f_fr4: factory('Clearcoat FR4 PCB', 0, 0.15, { clearcoat: 0.92 }),
   f_abs: factory('Glossy ABS Studio Plastic', 0, 0.16, { clearcoat: 0.75 }),
   f_piano: factory('Piano Black Acrylic', 0.05, 0.08, { clearcoat: 1, color: '#08090b', ccRough: 0.02, grain: [10, 0, 0] }),
   f_glass: factory('Clear Optical Glass', 0, 0.04, { transmission: 0.92, ior: 1.52, thickness: 0.4, clearcoat: 1, ccRough: 0.02, grain: [10, 0, 0] }),
@@ -58,8 +59,68 @@ export function factoryMaterial(pbr, base = null) {
   if (base && !maps) m.metalnessMap = m.roughnessMap = null;
   Object.assign(m, { metalness: maps ? 1 : pbr.metalness, roughness: maps ? Math.min(1, rough * 3.8) : rough, clearcoat: Math.max(pbr.clearcoat, wet), clearcoatRoughness: pre.ccRough, envMapIntensity: REFLECT, transparent: false, opacity: 1 });
   m.name = `factory ${pre.label}`;
+  if (!base && PRESSED[pbr.preset]) dressLayers(m, PRESSED[pbr.preset]);
   if (pbr.transmission > 0) { Object.assign(m, { ior: pre.ior ?? 1.5, thickness: pre.thickness ?? 0.4 }); m.userData.clearSpec = { clear: 0.3, transmission: pbr.transmission }; dressClear(m); }
   return m;
+}
+
+/* ---------------------------------------------------------- surface layers */
+
+// A real surface is never one flat value. On top of its color, each solid finish gets a fine relief, patches that are a
+// little duller or glossier, and darker hollows. Four surfaces are enough: brushed, blasted, moulded and polished.
+// They start as plain one-pixel pictures, and are worked out in spare moments once the first electronic part is on show.
+const SURFACE = { steel: 'brushed', copper: 'brushed', alu: 'blasted', ferrite: 'blasted', chrome: 'polished', gold: 'polished', solder: 'polished', ceramic: 'polished', black: 'moulded', plastic: 'moulded', soft: 'moulded', enamel: 'moulded', mask: 'moulded' };
+const PRESSED = { f_steel: 'brushed', f_gray: 'blasted', f_chrome: 'polished', f_gold: 'polished', f_piano: 'polished', f_abs: 'moulded', f_fr4: 'moulded' };
+// each: two layers of bumps [across, down, weight] (below 1: a share of the picture's own size), and how deep they are
+const BUMPS = { brushed: [[6, 0.42, 0.6], [14, 0.8, 0.4], 0.34], blasted: [[0.25, 0.25, 0.6], [0.5, 0.5, 0.4], 0.3], moulded: [[60, 60, 0.8], [0.2, 0.2, 0.2], 0.9], polished: [[5, 5, 0.8], [20, 0.2, 0.2], 0.5] };
+function dataPicture(data, size) {
+  const t = new THREE.DataTexture(data, size, size); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
+}
+const layers = new Map();
+function dressLayers(m, kind) {
+  if (!layers.has(kind)) layers.set(kind, { relief: dataPicture(new Uint8Array([128, 128, 255, 255]), 1), packed: dataPicture(new Uint8Array([255, 220, 255, 255]), 1) });
+  const { relief, packed } = layers.get(kind); Object.assign(m, { normalMap: relief, aoMap: packed, roughnessMap: packed, metalnessMap: packed });       // packed: red hollows, green roughness, blue metal
+}
+const tilt = (out, i, dx, dy) => { const k = 127.5 / Math.sqrt(dx * dx + dy * dy + 1); out[i] = 127.5 - dx * k; out[i + 1] = 127.5 - dy * k; out[i + 2] = 127.5 + k; out[i + 3] = 255; };
+function* drawLayers(kind, size) {
+  const rnd = random(kind.length * 7919 + 5), noise = Float32Array.from({ length: 65536 }, rnd), h = new Float32Array(size * size), half = size / 2, relief = new Uint8Array(size * size * 4), packed = new Uint8Array(half * half * 4), [one, two, deep] = BUMPS[kind];
+  // smooth bumps that meet at the edges: nx by ny of them
+  const bump = (u, v, nx, ny, o) => {
+    const x = u * nx, y = v * ny, x0 = Math.floor(x), y0 = Math.floor(y); let a = x - x0, b = y - y0; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b);
+    const c = (x0 + o) & 255, d = ((x0 + 1) % nx + o) & 255, e = ((y0 + o) & 255) << 8, f = (((y0 + 1) % ny + o) & 255) << 8, top = noise[e + c] + (noise[e + d] - noise[e + c]) * a, low = noise[f + c] + (noise[f + d] - noise[f + c]) * a;
+    return top + (low - top) * b;
+  }, many = (n) => (n < 1 ? Math.round(n * size) : n), [ax, ay, aw] = one.map((n, i) => (i < 2 ? many(n) : n)), [bx, by, bw] = two.map((n, i) => (i < 2 ? many(n) : n));
+  for (let y = 0; y < size; y++) { for (let x = 0; x < size; x++) h[y * size + x] = bump(x / size, y / size, ax, ay, 0) * aw + bump(x / size, y / size, bx, by, 91) * bw; if (y % 24 === 23) yield; }
+  for (let y = 0; y < size; y++) {
+    const up = ((y + 1) % size) * size, down = ((y + size - 1) % size) * size, row = y * size;
+    for (let x = 0; x < size; x++) tilt(relief, (row + x) * 4, (h[row + (x + 1) % size] - h[row + (x + size - 1) % size]) * deep, (h[up + x] - h[down + x]) * deep);
+    if (y % 2 === 0) for (let x = 0; x < half; x++) { const i = ((y / 2) * half + x) * 4, tall = h[row + x * 2]; packed[i] = 255 * (1 - 0.3 * (1 - tall) ** 2); packed[i + 1] = 255 * Math.min(1, 0.7 + 0.18 * bump(x / half, y / size, 9, 9, 33) + 0.12 * tall); packed[i + 2] = packed[i + 3] = 255; }
+    if (y % 48 === 47) yield;
+  }
+  const { relief: a, packed: b } = layers.get(kind);
+  for (const [t, data, wide] of [[a, relief, size], [b, packed, half]]) { t.dispose(); t.image = { data, width: wide, height: wide }; t.needsUpdate = true; yield; }
+}
+let awake = false;
+export function wakeLayers(size = 2048) {
+  if (awake) return; awake = true;
+  const todo = Object.keys(BUMPS), idle = (run) => (window.requestIdleCallback ? window.requestIdleCallback(run, { timeout: 500 }) : setTimeout(() => run({ timeRemaining: () => 0 }), 30)); let job = null;
+  const go = (left) => {
+    try { do { job ??= (() => { const kind = todo.shift(); if (!layers.has(kind)) dressLayers({}, kind); return drawLayers(kind, size); })(); if (job.next().done) job = null; } while ((job || todo.length) && left.timeRemaining() > 4); } catch (error) { console.warn('gloss-materials.js: surfaces stay plain', error); return; }
+    if (job || todo.length) idle(go);
+  };
+  idle(go);
+}
+// The same layers worked out from any picture: bright is high, dark is a hollow. For texture layers (higgsfield-bridge.js).
+export function layersFrom(source, size = 1024, deep = 2) {
+  const c = sheet(size, size), q = c.getContext('2d', { willReadFrequently: true }); q.drawImage(source, 0, 0, size, size);
+  const px = q.getImageData(0, 0, size, size).data, h = new Float32Array(size * size), relief = new Uint8Array(size * size * 4), packed = new Uint8Array(size * size * 4), w = (n) => (n + size) % size;
+  for (let i = 0; i < h.length; i++) h[i] = (px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11) / 255;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = ((size - 1 - y) * size + x) * 4, tall = h[y * size + x], round = (h[y * size + w(x + 5)] + h[y * size + w(x - 5)] + h[w(y + 5) * size + x] + h[w(y - 5) * size + x]) / 4;      // these pictures count rows from the bottom
+    tilt(relief, i, (h[y * size + w(x + 1)] - h[y * size + w(x - 1)]) * deep, (h[w(y - 1) * size + x] - h[w(y + 1) * size + x]) * deep);
+    packed[i] = 255 * (1 - Math.min(0.55, Math.max(0, round - tall) * 1.8)); packed[i + 1] = 255 * (1 - 0.35 * tall); packed[i + 2] = packed[i + 3] = 255;
+  }
+  return { relief: dataPicture(relief, size), packed: dataPicture(packed, size) };
 }
 
 const made = new Map();
@@ -83,6 +144,7 @@ export function gloss(name, plain = false) {
   const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, envMapIntensity: REFLECT, ...spec });
   m.name = `electronics ${name}`;
   m.userData.plain = plain;
+  if (!plain && SURFACE[name]) dressLayers(m, SURFACE[name]);
   if (clear) { m.userData.clearSpec = { clear, transmission }; dressClear(m); } else Object.assign(m, { transparent: false, opacity: 1, transmission: 0 });
   made.set(key, m);
   return m;
@@ -131,7 +193,7 @@ export function boardSkin(kind, color, spec, W = 2048) {
   const c = shade.getContext('2d'), r = relief.getContext('2d'), m = metal.getContext('2d'), rnd = random(kind.length * 7919 + 77);
   const X = (x) => (x + spec.w / 2) * k, Y = (z) => (z + spec.d / 2) * k;
   const track = mixed(color, '#ffffff', 0.17), pour = mixed(color, '#ffffff', 0.05);
-  const MASKED = 'rgb(0,66,0)', BARE = 'rgb(0,31,245)', INK = 'rgb(0,150,0)';          // green: roughness, blue: metal
+  const MASKED = 'rgb(255,66,0)', BARE = 'rgb(255,31,245)', INK = 'rgb(255,150,0)';          // red: how open it is, green: roughness, blue: metal
   c.fillStyle = color; c.fillRect(0, 0, W, H);
   r.fillStyle = '#606060'; r.fillRect(0, 0, W, H);
   m.fillStyle = MASKED; m.fillRect(0, 0, W, H);
@@ -141,14 +203,14 @@ export function boardSkin(kind, color, spec, W = 2048) {
   for (const q of [c, r]) { q.beginPath(); q.roundRect(k * 0.16, k * 0.16, W - k * 0.32, H - k * 0.32, k * 0.3); q.fill(); }
 
   const line = (points, wide) => {
-    for (const [q, gap, style] of [[c, 0.11, mixed(color, '#000000', 0.3)], [r, 0.11, '#4c4c4c'], [c, 0, track], [r, 0, '#a8a8a8']]) {
+    for (const [q, gap, style] of [[c, 0.11, mixed(color, '#000000', 0.3)], [r, 0.11, '#4c4c4c'], [m, 0.11, 'rgb(170,74,0)'], [c, 0, track], [r, 0, '#a8a8a8'], [m, 0, 'rgb(255,56,0)']]) {
       q.strokeStyle = style; q.lineWidth = (wide + gap) * k; q.lineJoin = q.lineCap = 'round';
       q.beginPath(); points.forEach(([x, z], i) => (i ? q.lineTo(X(x), Y(z)) : q.moveTo(X(x), Y(z)))); q.stroke();
     }
   };
   const dot = (x, z, size, bare = true, hole = 0) => {
     for (const [q, style] of [[c, bare ? GOLD : track], [r, '#b4b4b4'], [m, bare ? BARE : MASKED]]) { q.fillStyle = style; q.beginPath(); q.arc(X(x), Y(z), size * k, 0, 7); q.fill(); }
-    if (hole) for (const [q, style] of [[c, '#08090a'], [r, '#000000'], [m, 'rgb(0,200,0)']]) { q.fillStyle = style; q.beginPath(); q.arc(X(x), Y(z), hole * k, 0, 7); q.fill(); }
+    if (hole) for (const [q, style] of [[c, '#08090a'], [r, '#000000'], [m, 'rgb(40,200,0)']]) { q.fillStyle = style; q.beginPath(); q.arc(X(x), Y(z), hole * k, 0, 7); q.fill(); }
   };
   // every pin has a track to the nearest chip: straight, a 45 degree bend, straight again
   const chips = spec.chips?.length ? spec.chips : [{ x: 0, z: 0, w: 1, d: 1 }], turnFor = new Map();
@@ -181,8 +243,8 @@ export function boardSkin(kind, color, spec, W = 2048) {
   for (const q of [c, r, m]) { q.strokeStyle = q === c ? '#f3f6f4' : q === r ? '#9a9a9a' : INK; q.lineWidth = k * 0.035; for (const b of chips) q.strokeRect(X(b.x - b.w / 2 - 0.12), Y(b.z - b.d / 2 - 0.12), (b.w + 0.24) * k, (b.d + 0.24) * k); }
 
   const rough = finish(metal), skin = new THREE.MeshPhysicalMaterial({
-    map: finish(shade, true), bumpMap: finish(relief), bumpScale: 1.6, roughnessMap: rough, metalnessMap: rough, roughness: 0.7, metalness: 1,
-    ...COAT, envMapIntensity: REFLECT,
+    map: finish(shade, true), bumpMap: finish(relief), bumpScale: 1.6, roughnessMap: rough, metalnessMap: rough, aoMap: rough, roughness: 0.7, metalness: 1,
+    clearcoat: 0.92, clearcoatRoughness: 0.08, envMapIntensity: REFLECT,
   });
   skin.name = `electronics board ${kind}`;
   boards.set(key, skin);

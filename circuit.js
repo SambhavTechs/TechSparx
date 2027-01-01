@@ -7,6 +7,7 @@
 //   electronics-live.js   the detailed models, moving and glowing
 //   circuit-wires.js      plugging, bending and coloring wires
 //   circuit-boards.js     what runs on an Arduino, and its editor
+//   reality.js            computers, heat, cooling, logic chips, breakers, and gears on motor shafts
 //   neon-circuit.js       the same circuit, drawn flat
 
 import * as THREE from 'three';
@@ -15,6 +16,7 @@ import { terminalsOf, prettyOhms, shapeKey, isBoard, isBreadboard, BOARDS } from
 import { initElectronicsLive } from './electronics-live.js';
 import { initWires } from './circuit-wires.js';
 import { makeBoards, initBoardEditor } from './circuit-boards.js';
+import { initReality } from './reality.js';
 
 const CONTACT = 0.16;                   // legs closer than this are touching
 const WIRE_G = 20;                      // a wire is a tiny 0.05 ohm resistor
@@ -27,9 +29,11 @@ const RAILS = ['GND', '5V', '3V3', 'RESET'];
 // Parts you can drag while the circuit runs: which setting changes, and which way to drag.
 const DRAGGABLE = {
   pot: () => ['turn', true], ldr: () => ['light', false], ntc: () => ['temp', false], tmp36: () => ['temp', false], ultrasonic: () => ['dist', true],
+  cpu: () => ['load', true], gpu: () => ['load', true],
   bench_psu: (p) => [p.x < -1 ? 'volts' : 'amps', true], oscilloscope: (p) => [p.x > 3.9 || p.x < -1.7 ? 'scale' : 'time', true],
 };
 const CLICKABLE = ['switch', 'button', 'ir', 'multimeter'];
+const WORKING = ['rocker', 'dip_switch', 'atx_psu', 'motherboard'];      // these decide for themselves which spot does what (reality.js)
 
 const valuesOf = (part) => ({ ...defaultsFor(part.kind), ...part.values });
 
@@ -78,7 +82,7 @@ function joiner(n) {
 export function initCircuit(app) {
   const { $, state, world, camera } = app;
   const cache = new WeakMap();
-  const mem = { diode: new Map(), cap: new Map(), coil: new Map(), q: new Map(), relay: new Map(), limit: new Map(), servo: new Map(), load: new Map(), scope: new Map() };      // what parts remember between steps
+  const mem = { diode: new Map(), cap: new Map(), coil: new Map(), q: new Map(), relay: new Map(), limit: new Map(), servo: new Map(), load: new Map(), scope: new Map(), spin: new Map() };      // what parts remember between steps
   const burnt = new Set(), stress = new Map(), held = new Set();
   let running = false, time = 0, model = null, result = null, startedMotion = false, report = '', resetting = null;
   const flat = () => !!app.neonCircuit?.on;      // the 2D view draws its own circuit (neon-circuit.js)
@@ -110,7 +114,7 @@ export function initCircuit(app) {
 
   let stamp = 0;
   function buildNets(parts) {
-    const nets = { parts, all: [], wires: [], key: ++stamp, byId: new Map(parts.map((p) => [p.id, p])) }, { all } = nets;
+    const nets = { parts, all: [], wires: [], lanes: [], key: ++stamp, byId: new Map(parts.map((p) => [p.id, p])) }, { all } = nets;
     for (const p of parts) for (const t of p.terms) { t.n = all.length; t.part = p; t.nets = nets; all.push(t); }
     const touch = joiner(all.length), labels = new Map();
     for (const p of parts) for (const t of p.terms) {
@@ -129,7 +133,9 @@ export function initCircuit(app) {
     }
     const whole = joiner(all.length);                        // the same, with wires counted as joints
     for (const t of all) whole.join(t.n, touch.find(t.n));
-    for (const p of parts) for (const w of p.obj.userData.wires ?? []) { const a = p.terms[w.a], b = nets.byId.get(w.to?.id)?.terms[w.to.i]; if (a && b) { nets.wires.push({ w, a, b, owner: p.obj }); whole.join(a.n, b.n); } }
+    for (const p of parts) for (const w of p.obj.userData.wires ?? []) { const a = p.terms[w.a], b = nets.byId.get(w.to?.id)?.terms[w.to.i]; if (!a || !b) continue; nets.wires.push({ w, a, b, owner: p.obj }); whole.join(a.n, b.n);
+      // a moulded cable carries several wires at once: each one goes to its partner
+      if (a.plug && a.plug === b.plug) for (const x of a.part.terms) { const y = x.hidden && x.plug === a.plug && b.part.terms.find((t) => t.hidden && t.plug === b.plug && t.lane === x.lane); if (y) { nets.lanes.push([x, y]); whole.join(x.n, y.n); } } }
     // a place is in use when a leg of one part meets another part, or a wire ends there
     const met = new Map(), wired = new Set(nets.wires.flatMap(({ a, b }) => [touch.find(a.n), touch.find(b.n)]));
     for (const t of all) { if (isBreadboard(t.part.kind)) continue; const g = touch.find(t.n), first = met.get(g); if (first === undefined) met.set(g, t.part.id); else if (first !== t.part.id) wired.add(g); }
@@ -143,6 +149,7 @@ export function initCircuit(app) {
     const at = (p, name) => { const t = p.terms.find((q) => q.name === name); return t ? group(t) : -1; }, sources = [];
     for (const p of parts) {
       if (p.kind === 'battery' || p.kind === 'bench_psu') sources.push([at(p, '+'), at(p, '−'), p.v.volts]);
+      if (p.kind === 'atx_psu') { const g = at(p, 'GND'); sources.push([at(p, '+12V'), g, 12], [at(p, '+5V'), g, 5]); }
       if (isBoard(p.kind)) { const g = at(p, 'GND'); sources.push([at(p, '3V3'), g, 3.3], [at(p, '5V'), g, 5]); }
     }
     nets.clash = (ta, tb) => {
@@ -186,17 +193,22 @@ export function initCircuit(app) {
     const node = (t) => { const r = net.find(t.n); if (!nodeOf.has(r)) nodeOf.set(r, nodeOf.size); return nodeOf.get(r); };
     const G = [], S = [], D = [], Q = [], P = [], grounds = [], jobs = [];        // jobs: read the answers once the voltages are known
     const g = (a, b, value) => G.push({ a, b, g: value }), src = (a, b, I) => S.push({ a, b, I }), step = Math.max(dt, 0.001);
-    const out = { leds: new Map(), lamps: new Map(), motors: new Map(), caps: new Map(), relays: new Map(), transistors: new Map(), servos: new Map(), strips: new Map(), screens: new Map(), sensors: new Map(), boards: new Map(), readings: new Map(), batteries: [], wires: [], warnings: [], nets: net, buzz: 0, pitch: 2300 };
+    const out = { leds: new Map(), lamps: new Map(), motors: new Map(), caps: new Map(), relays: new Map(), transistors: new Map(), servos: new Map(), strips: new Map(), screens: new Map(), sensors: new Map(), boards: new Map(), readings: new Map(), pc: new Map(), inside: new Map(), heat: new Map(), glow: new Map(), lanes: new Map(), batteries: [], wires: [], warnings: [], nets: net, buzz: 0, pitch: 2300 };
     const warn = (text) => { if (out.warnings.length < 3 && !out.warnings.includes(text)) out.warnings.push(text); };
     let V = null;
     const drop = (a, b) => V[a] - V[b];
+    // something that takes a set number of watts from a supply, whatever its voltage is
+    const sink = (plus, minus, watts, volts) => { if (volts > 2) src(minus, plus, watts / volts); };
+    const io = { node, g, src, sink, jobs, across, net, out, dt, grounds, warn, drop };
 
     for (const p of net.parts) {
       const T = p.terms, v = p.v, pair = () => [node(T[0]), node(T[1])];
       if (isBoard(p.kind)) { boardStep(p); continue; }
       switch (p.kind) {
         case 'battery': {
-          const [a, b] = pair(); g(a, b, 1 / 0.3); src(a, b, v.volts / 0.3); grounds.push({ n: b, rank: 2 });
+          const [a, b] = pair();
+          if (reality.isTripped(p.id)) { g(a, b, 1e-6); grounds.push({ n: b, rank: 2 }); break; }
+          g(a, b, 1 / 0.3); src(a, b, v.volts / 0.3); grounds.push({ n: b, rank: 2 });
           jobs.push(() => { const I = (v.volts - drop(a, b)) / 0.3; out.batteries.push({ obj: p.obj, I }); out.readings.set(p.obj, { I, V: drop(a, b) }); });
           break;
         }
@@ -242,7 +254,10 @@ export function initCircuit(app) {
           jobs.push(() => { const U = Math.abs(drop(a, b)); if (U <= 1.5) return; out.buzz = Math.max(out.buzz, Math.min(1, U / 4)); for (const q of net.parts) if (isBoard(q.kind)) for (const [n, s] of boards.get(q.id)?.pins ?? []) { const t = s.tone && q.terms.find((x) => x.pin === n); if (t && (net.linked(t, T[0]) || net.linked(t, T[1]))) out.pitch = s.tone.f; } });
           break;
         }
-        case 'motor': case 'gearmotor': { const [a, b] = pair(), R = p.kind === 'motor' ? 12 : 24; g(a, b, 1 / R); jobs.push(() => { const U = drop(a, b); out.motors.set(p.obj, { V: U, I: U / R, geared: p.kind === 'gearmotor', wired: net.used(T[0]) || net.used(T[1]) }); }); break; }
+        case 'motor': case 'gearmotor': {
+          // a turning motor makes a voltage of its own that holds the current back: starting takes the most, and a load slows it down
+          const [a, b] = pair(), R = p.kind === 'motor' ? 12 : 24, w = mem.spin.get(p.id) ?? 0; g(a, b, 1 / R); src(a, b, w / R);
+          jobs.push(() => { const U = drop(a, b), most = Math.abs(U), turns = p.kind === 'motor' ? app.motion?.load ?? 0 : reality.loadOn(p.obj), lost = turns > 60 ? most : Math.min(most, 0.2 + most * 0.08 + Math.min(most * 0.5, turns * 0.28)), to = Math.sign(U) * (most - lost); mem.spin.set(p.id, w + (to - w) * Math.min(1, dt / 0.22)); out.motors.set(p.obj, { V: U, w, I: (U - w) / R, geared: p.kind === 'gearmotor', wired: net.used(T[0]) || net.used(T[1]) }); }); break; }
         case 'tmp36': case 'ir': {
           const a = node(named(p, 'VCC')), m = node(named(p, 'GND')), o = node(named(p, 'OUT')), live = fed(p, 2.7); g(a, m, p.kind === 'ir' ? 1 / 250 : 1e-4);
           if (live) { const R = p.kind === 'ir' ? 400 : 100, U = p.kind === 'ir' ? (v.near ? 0 : across(named(p, 'VCC'), named(p, 'GND'))) : 0.5 + v.temp * 0.01; g(o, m, 1 / R); src(o, m, U / R); }
@@ -260,6 +275,7 @@ export function initCircuit(app) {
         }
         case 'oled': case 'lcd': {
           const a = node(named(p, 'VCC')), m = node(named(p, 'GND')), live = fed(p, p.kind === 'lcd' ? 4.3 : 2.8); g(a, m, p.kind === 'lcd' ? 1 / 200 : 1 / 220);
+          const pcText = live && p.kind === 'oled' ? reality.oled(p, net, out) : null; if (pcText) { out.screens.set(p.obj, { on: true, ops: pcText }); break; }
           const host = live && net.parts.find((q) => isBoard(q.kind) && ['SDA', 'SCL'].every((bus) => q.terms.some((t) => t.bus === bus && net.linked(t, named(p, bus))))), mine = host && boards.get(host.id);
           out.screens.set(p.obj, p.kind === 'lcd' ? { on: live, rows: mine?.rows ?? ['', ''], light: mine?.rows ? mine.light : true } : { on: live && !!mine?.ops, ops: mine?.ops ?? [] });
           if (live && !host) warn(`The ${p.kind === 'lcd' ? 'LCD' : 'OLED'} screen has power but no data: join its SDA and SCL to SDA and SCL on the board.`);
@@ -289,7 +305,7 @@ export function initCircuit(app) {
           });
           break;
         }
-        default: break;
+        default: reality.solve(p, io); break;
       }
     }
 
@@ -325,7 +341,8 @@ export function initCircuit(app) {
     }
 
     const wires = net.wires.map((w) => ({ w, a: node(w.a), b: node(w.b) }));
-    for (const w of wires) g(w.a, w.b, WIRE_G);
+    for (const w of wires) g(w.a, w.b, w.w.a.plug ? 200 : WIRE_G);
+    for (const [a, b] of net.lanes) g(node(a), node(b), 200);
 
     // each connected group needs one reference node (0 volts)
     const count = nodeOf.size, islands = joiner(count);
@@ -388,12 +405,12 @@ export function initCircuit(app) {
     Q.forEach((q, i) => {
       mem.q.set(q.id, qs[i]);
       const I = q.kind === 'npn' ? (qs[i] === 1 ? GAIN_G * (drop(q.b, q.e) - 0.7) : qs[i] === 2 ? drop(q.c, q.e) / 4 : 0) : (qs[i] ? drop(q.d, q.s) : 0);
-      out.transistors.set(q.p.obj, { state: qs[i], I });
+      out.transistors.set(q.p.obj, { state: qs[i], I, P: Math.abs(I * (q.kind === 'npn' ? drop(q.c, q.e) : drop(q.d, q.s))) });
     });
     // a voltage can be asked for by any socket, also one from a later look at the same project
     out.volt = (t) => { const own = t.nets === net ? t : net.byId.get(t.part?.id)?.terms[t.i], k = own && nodeOf.get(net.find(own.n)); return k === undefined ? 0 : voltages[k]; };
     for (const job of jobs) job();
-    out.wires = wires.map((w) => ({ ...w, I: drop(w.a, w.b) * WIRE_G }));
+    out.wires = wires.map((w) => ({ ...w, I: drop(w.a, w.b) * (w.w.a.plug ? 200 : WIRE_G) }));
 
     // too much current ruins an LED
     for (const [obj, r] of out.leds) {
@@ -401,11 +418,13 @@ export function initCircuit(app) {
       if (r.I > 0.04) stress.set(id, (stress.get(id) ?? 0) + dt * 6 * (r.I / 0.04));
       if ((stress.get(id) ?? 0) > 1 && !burnt.has(id)) { burnt.add(id); app.partSound?.('pop'); app.toast('Pop! An LED burned out. Put a resistor in line with it.'); }
     }
+    reality.after(out, dt);
     return out;
   }
 
   /* ------------------------------------------------ models, wires and editor */
 
+  const reality = initReality(app, { setLive: (o, v) => setLive(o, v), boards, running: () => running });
   const live = initElectronicsLive(app), editor = initBoardEditor(app, boards);
   const wires = initWires(app, { scan, open, flat, localTerminals, last: () => result, running: () => running, touches: (event) => !!handled(event) });
 
@@ -424,6 +443,7 @@ export function initCircuit(app) {
     if (!running || wires.wireMode || !onCanvas(event) || event.button > 0 || app.walking || app.possessed) return null;
     const hit = app.pick(event), obj = hit?.object, kind = obj?.userData.part?.kind;
     if (!kind) return null;
+    if (WORKING.includes(kind)) { const at = obj.worldToLocal(hit.point.clone()), act = reality.touch(obj, kind, at); return act ? { obj, kind, at, act } : null; }
     if (CLICKABLE.includes(kind) || DRAGGABLE[kind]) return { obj, kind, at: obj.worldToLocal(hit.point.clone()) };
     if (isBoard(kind) && BOARDS[kind].reset) { const at = obj.worldToLocal(hit.point.clone()), [x, z] = BOARDS[kind].reset; if (Math.hypot(at.x - x, at.z - z) < 0.75) return { obj, kind, at }; }
     return null;
@@ -435,6 +455,7 @@ export function initCircuit(app) {
     if (!touch) return;
     event.stopPropagation(); event.preventDefault();
     const { obj, kind, at } = touch, v = valuesOf(obj.userData.part);
+    if (touch.act) { touch.act(); return; }
     if (isBoard(kind)) { resetting = obj.userData.id; boards.reset(resetting); app.partSound?.('click'); return; }
     if (kind === 'switch') { setLive(obj, { on: v.on ? 0 : 1 }); app.partSound?.('switch'); return; }
     if (kind === 'ir') { setLive(obj, { near: v.near ? 0 : 1 }); return; }
@@ -461,7 +482,7 @@ export function initCircuit(app) {
     $('#circuitBtn').classList.toggle('active', open());
   }
 
-  function forget() { burnt.clear(); stress.clear(); for (const m of Object.values(mem)) m.clear(); boards.clear(); time = 0; result = null; }
+  function forget() { burnt.clear(); stress.clear(); for (const m of Object.values(mem)) m.clear(); boards.clear(); reality.clear(); time = 0; result = null; }
   function run() {
     if (running) return stop();
     forget();
@@ -474,7 +495,7 @@ export function initCircuit(app) {
   }
   function stop() {
     running = false;
-    release(); sound(0); wires.flow.count = 0;
+    release(); sound(0); wires.flow.count = 0; reality.clear();
     if (startedMotion) app.motion?.end();
     startedMotion = false;
     result = null;
@@ -550,20 +571,28 @@ export function initCircuit(app) {
     app.toast('Press Run, then drag the knob sideways. Pick the board to see its code.');
   }
 
+  // A whole computer, seated and wired. Everything in it can be taken out again.
+  function samplePC() {
+    const before = app.snapshot(), cx = beside() + 16;
+    reality.samplePC(putter(cx)); app.pushUndo(before); look(cx, 62);
+    app.toast('Press Run to start the computer. Drag the graphics card or memory out and back to see how they seat.');
+  }
+
   $('#circuitBtn').addEventListener('click', () => toggle());
   $('#circuitClose').addEventListener('click', () => toggle(false));
   $('#circuitRun').addEventListener('click', run);
   $('#circuitSample').addEventListener('click', sample);
   $('#boardSample')?.addEventListener('click', sampleBoard);
+  $('#pcSample')?.addEventListener('click', samplePC);
   app.closers.push(() => toggle(false));
-  app.commands?.push({ name: 'Run or stop the circuit', run: () => { if (!open()) toggle(true); run(); } }, { name: 'Add a sample Arduino circuit', run: () => { toggle(true); sampleBoard(); } });
+  app.commands?.push({ name: 'Run or stop the circuit', run: () => { if (!open()) toggle(true); run(); } }, { name: 'Add a sample Arduino circuit', run: () => { toggle(true); sampleBoard(); } }, { name: 'Add a sample computer', run: () => { toggle(true); samplePC(); } });
 
   /* -------------------------------------------------------- readouts */
 
   const many = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
   function describe() {
     const empty = !world.children.some((o) => PARTS[o.userData.part?.kind]?.group === 'electronics');
-    $('#circuitSample').hidden = running || !empty; if ($('#boardSample')) $('#boardSample').hidden = running || !empty;
+    $('#circuitSample').hidden = running || !empty; if ($('#boardSample')) $('#boardSample').hidden = running || !empty; if ($('#pcSample')) $('#pcSample').hidden = running || !empty;
     if (!running) {
       const parts = scan().parts.filter((p) => !isBreadboard(p.kind));
       return parts.length ? `${many(parts.length, 'electronic part')}, ${many(scan().wires.length, 'wire')}. Press Run to power it up.` : 'Start with a sample, or add a Battery, a Resistor and an LED from the Parts tab, join them with Wire, then press Run.';
@@ -571,6 +600,7 @@ export function initCircuit(app) {
     if (!result) return '';
     const lines = [], obj = state.selected, motors = [...result.motors.values()].filter((m) => m.wired), lit = [...result.leds].filter(([o, e]) => !burnt.has(o.userData.id) && e.I > 3e-4).length;
     if (drag?.note) lines.push(`${drag.note}.`);
+    lines.push(...reality.describe(result, obj));
     if (result.batteries.some((b) => b.I > 5)) lines.push('Short circuit! Battery + and − are joined with almost nothing in between.');
     if (result.warnings.length) lines.push(`Careful: ${result.warnings[0]}`);
     if (result.lamps.size) lines.push(`${[...result.lamps.values()].filter((l) => l.P > 0.02).length} of ${many(result.lamps.size, 'bulb')} lit.`);
@@ -597,16 +627,19 @@ export function initCircuit(app) {
   function frame(dt) {
     const now = Math.min(dt, 0.05);
     if (running) { time += now; boards.tick(now); result = simulate(now); sound(result.buzz, result.pitch); }
-    const some = running || open() || wires.size || wires.wireMode || app.blueprint?.on || world.children.some((o) => o.userData.wires?.length);
+    const hosts = reality.hasHosts(); if (hosts) reality.carry();
+    const some = hosts || running || open() || wires.size || wires.wireMode || app.blueprint?.on || world.children.some((o) => o.userData.wires?.length);
     if (some) { model = running ? result.nets : scan(); wires.drawWires(model); }
     if (running) wires.drawFlow(result.wires, dt);
+    if (hosts) { reality.seats(model); reality.remember(); }
+    reality.frame(now);
     wires.frame(dt);
     live.sync(now);
     if (open() && (tick += dt) > 0.25) {
       tick = 0; editor.follow();
       const text = describe();
       if (text !== report) { report = text; $('#circuitInfo').textContent = text; }
-      $('#circuitInfo').classList.toggle('bad', /Short circuit|burned out|Careful/.test(text));
+      $('#circuitInfo').classList.toggle('bad', /Short circuit|burned out|Careful|Breaker/.test(text));
     }
   }
 
@@ -615,12 +648,13 @@ export function initCircuit(app) {
     if (!running || !result) return null;
     const wired = [...result.motors.values()].filter((m) => m.wired && !m.geared);
     if (!wired.length) return null;
-    const strongest = wired.reduce((best, m) => (Math.abs(m.V) > Math.abs(best) ? m.V : best), 0);
+    const strongest = wired.reduce((best, m) => (Math.abs(m.w) > Math.abs(best) ? m.w : best), 0);
     return Math.max(-2, Math.min(2, strongest / 6));
   }
 
   app.circuit = {
     get running() { return running; }, get wiring() { return wires.wireMode; }, get last() { return result; },
+    reality,
     get model() { return model; },             // parts, wires and nets as they are now
     get linking() { return wires.linking; }, get hover() { return wires.hover; }, get held() { return held; }, get burnt() { return burnt; }, get resetting() { return resetting; },
     step(seconds) { for (let i = 0; i < Math.round(seconds / 0.02); i++) { time += 0.02; boards.tick(0.02); result = simulate(0.02); } return result; },

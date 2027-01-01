@@ -518,5 +518,7 @@ export function initMotion(app) {
     }
   }, { passive: false, capture: true });
 
-  Object.assign(app, { motion: { analyse, play, end, toggle } });
+  // For the circuit (reality.js): everything that turns with this part, or null when the gears are jammed
+  const linked = (obj) => { const g = analyse(obj); return g.jam ? null : g.spins; };
+  Object.assign(app, { motion: { analyse, play, end, toggle, linked, get load() { return active && graph ? graph.spins.size : 0; } } });
 }

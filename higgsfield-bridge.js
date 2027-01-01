@@ -11,6 +11,7 @@
 
 import * as THREE from 'three';
 import { hasPieces } from './electronics.js';
+import { layersFrom } from './gloss-materials.js';
 
 const HOME = 'https://api.higgsfield.ai', KEY = 'techsparxHiggsfieldKey', HELPER = 'techsparxHiggsfieldHelper', VOICE = 'techsparxPartVoice', LARGEST = 700000;
 const store = { get(k) { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } }, set(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* private browsing */ } } };
@@ -85,12 +86,15 @@ export function initHiggsfield(app) {
   }
   function coat(obj) {
     const c = obj.userData.coat, size = obj.geometry.boundingBox ?? (obj.geometry.computeBoundingBox(), obj.geometry.boundingBox), tile = Math.max(0.4, size.getSize(new THREE.Vector3()).length() / 2.4), [roughness, metalness] = SHEEN[c.picture ? 'picture' : c.style];
-    const map = c.picture ? new THREE.TextureLoader().load(c.picture) : new THREE.CanvasTexture(drawTexture(c.style, Number(c.seed) || 1));
+    const drawn = c.picture ? null : drawTexture(c.style, Number(c.seed) || 1, 1024), own = [], map = drawn ? new THREE.CanvasTexture(drawn) : new THREE.TextureLoader().load(c.picture, (t) => { if (coats.get(obj)?.map === t) layer(t.image); });
     map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 8;
-    const m = new THREE.MeshPhysicalMaterial({ map, bumpMap: map, bumpScale: 0.8, roughness, metalness, clearcoat: 0.5, clearcoatRoughness: 0.2, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), mesh = new THREE.Mesh(unwrap(obj.geometry, tile), m);
-    mesh.raycast = () => {}; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; group.add(mesh); coats.set(obj, { mesh, from: obj.geometry, recipe: c, map });
+    const m = new THREE.MeshPhysicalMaterial({ map, roughness: Math.min(0.6, roughness * 1.25), metalness, clearcoat: 0.5, clearcoatRoughness: 0.2, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), mesh = new THREE.Mesh(unwrap(obj.geometry, tile), m);
+    // relief, roughness and hollows are all worked out from the picture itself
+    const layer = (picture) => { try { const { relief, packed } = layersFrom(picture); own.push(relief, packed); Object.assign(m, { normalMap: relief, aoMap: packed, roughnessMap: packed, metalnessMap: packed, needsUpdate: true }); } catch (error) { console.warn('higgsfield-bridge.js: the texture stays flat', error); } };
+    if (drawn) layer(drawn);
+    mesh.raycast = () => {}; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; group.add(mesh); coats.set(obj, { mesh, from: obj.geometry, recipe: c, map, own });
   }
-  const peel = (obj) => { const e = coats.get(obj); e.mesh.geometry.dispose(); e.mesh.material.dispose(); e.map.dispose(); group.remove(e.mesh); coats.delete(obj); };
+  const peel = (obj) => { const e = coats.get(obj); e.mesh.geometry.dispose(); e.mesh.material.dispose(); e.map.dispose(); e.own.forEach((t) => t.dispose()); group.remove(e.mesh); coats.delete(obj); };
   app.frameHooks.push(() => {
     for (const obj of world.children) if (obj.userData.coat && !coats.has(obj) && good(obj.userData.coat) && !obj.userData.person && !hasPieces(obj.userData.part?.kind)) coat(obj);
     for (const [obj, e] of coats) {
@@ -108,6 +112,9 @@ export function initHiggsfield(app) {
     plug: [['noise', 2600, 0.018, 0.5, 0], ['tone', 420, 0.05, 0.25, 0.012], ['noise', 4200, 0.012, 0.4, 0.05]], unplug: [['noise', 1900, 0.02, 0.35, 0], ['tone', 640, 0.04, 0.16, 0.01]],
     click: [['noise', 3600, 0.01, 0.4, 0], ['tone', 900, 0.02, 0.16, 0.002]], switch: [['noise', 2100, 0.018, 0.55, 0], ['tone', 240, 0.05, 0.25, 0.006], ['noise', 3800, 0.01, 0.3, 0.03]],
     relay: [['noise', 1500, 0.012, 0.6, 0], ['tone', 180, 0.05, 0.35, 0.002], ['noise', 5200, 0.008, 0.3, 0.014]], pop: [['noise', 900, 0.09, 0.9, 0], ['tone', 90, 0.12, 0.5, 0]],
+    lever: [['noise', 1300, 0.05, 0.3, 0], ['tone', 310, 0.06, 0.2, 0.03], ['noise', 2300, 0.02, 0.7, 0.12], ['tone', 170, 0.07, 0.4, 0.124]], latch: [['noise', 3100, 0.012, 0.7, 0], ['tone', 520, 0.03, 0.3, 0.003], ['noise', 2500, 0.014, 0.7, 0.055], ['tone', 380, 0.04, 0.3, 0.058]],
+    dip: [['noise', 4600, 0.007, 0.5, 0], ['tone', 1300, 0.014, 0.2, 0.002]], spark: [['noise', 6200, 0.05, 1, 0], ['noise', 3400, 0.03, 0.9, 0.035], ['noise', 7800, 0.07, 0.8, 0.07], ['tone', 120, 0.16, 0.5, 0]],
+    trip: [['noise', 1100, 0.03, 1, 0], ['tone', 110, 0.11, 0.8, 0.002], ['noise', 2600, 0.014, 0.6, 0.045]],
   };
   let hiss = null;
   function partSound(name, late = 0) {
@@ -124,6 +131,25 @@ export function initHiggsfield(app) {
     } catch (error) { console.warn('higgsfield-bridge.js: no sound', error); }
   }
   app.partSound = partSound;
+
+  // Fans: moving air and a low motor note that rise with the speed, 0 to 1. Called all the time while a circuit runs.
+  let wind = null, lastHum = 0;
+  app.partHum = (level) => {
+    const k = $('#soundToggle')?.checked ? Math.max(0, Math.min(1, level)) : 0;
+    if (Math.abs(k - lastHum) < 0.012 && (k > 0 || lastHum === 0)) return;
+    lastHum = k;
+    try {
+      if (!wind) {
+        const Context = window.AudioContext || window.webkitAudioContext; if (!k || !Context) return;
+        audio ??= new Context(); if (audio.state === 'suspended') audio.resume();
+        const long = audio.createBuffer(1, audio.sampleRate * 3, audio.sampleRate), d = long.getChannelData(0), n = d.length, edge = audio.sampleRate * 0.25; let v = 0; for (let i = 0; i < n; i++) { v = v * 0.96 + (Math.random() * 2 - 1) * 0.12; d[i] = v; } for (let i = 0; i < edge; i++) { const q = i / edge; d[n - 1 - i] = d[n - 1 - i] * q + d[i] * (1 - q); }
+        const air = audio.createBufferSource(), band = audio.createBiquadFilter(), note = audio.createOscillator(), low = audio.createGain(), out = audio.createGain(); air.buffer = long; air.loop = true; band.type = 'lowpass'; note.type = 'triangle'; low.gain.value = 0.05; out.gain.value = 0;
+        air.connect(band).connect(out); note.connect(low).connect(out); out.connect(audio.destination); air.start(); note.start(); wind = { air, band, note, out };
+      }
+      const t = audio.currentTime; wind.band.frequency.setTargetAtTime(300 + 1300 * k, t, 0.15); wind.note.frequency.setTargetAtTime(60 + 120 * k, t, 0.15); wind.out.gain.setTargetAtTime(0.16 * k, t, 0.12);
+      if (!k) { const w = wind; wind = null; w.air.stop(t + 0.8); w.note.stop(t + 0.8); w.air.onended = () => w.out.disconnect(); }
+    } catch (error) { console.warn('higgsfield-bridge.js: no sound', error); }
+  };
 
   /* ---- the panel: one closed fold in the inspector */
 
@@ -157,7 +183,7 @@ export function initHiggsfield(app) {
   function sounds() {
     const any = (a, b) => +(a + Math.random() * (b - a)).toFixed(2); voice = { pitch: any(0.7, 1.5), length: any(0.7, 1.7), bright: any(0.6, 1.6) }; store.set(VOICE, JSON.stringify(voice));
     if (!$('#soundToggle').checked) { tell('Sound is off. Switch it on in the Circuit panel.'); return; }
-    ['plug', 'click', 'switch', 'relay', 'unplug'].forEach((n, i) => partSound(n, i * 0.24)); tell('New sounds for plugs, buttons, switches and relays, made in your browser. Higgsfield makes pictures and films only. Press again for others.');
+    ['plug', 'click', 'switch', 'relay', 'lever', 'latch', 'dip', 'trip'].forEach((n, i) => partSound(n, i * 0.24)); tell('New sounds for plugs, buttons, switches and relays, made in your browser. Higgsfield makes pictures and films only. Press again for others.');
   }
   // a slow circle round what you picked, recorded from the real view
   async function film() {
