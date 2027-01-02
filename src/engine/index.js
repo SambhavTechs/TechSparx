@@ -65,11 +65,11 @@ async function start() {
 
   /* ------------------------------------------------------------ library */
   /* Pictures of the things themselves, drawn one at a time the first time a card is looked at. `shape()` gives a geometry, or { object, done }. */
-  const pictures = new Map(), waiting = []; let drawing = false;
-  const seen = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { seen.unobserve(e.target); waiting.push(e.target); } if (!drawing && waiting.length) { drawing = true; setTimeout(drawNext, 0); } }, { rootMargin: '200px' });
-  function drawNext() {
-    const i = waiting.shift(); if (!i) { drawing = false; return; }
-    if (i.isConnected) { const { key, shape } = i.item; try { if (!pictures.has(key)) { const made = shape(), plain = made.isBufferGeometry ? new THREE.MeshBasicMaterial({ vertexColors: true }) : null; try { pictures.set(key, core.app.thumbnail(plain ? new THREE.Mesh(made, plain) : made.object)); } finally { plain?.dispose(); if (plain) made.dispose(); else made.done?.(); } } i.src = pictures.get(key); } catch (e) { console.warn(`No picture for ${key}:`, e); i.remove(); } }
+  const pictures = new Map(), waiting = []; let drawing = 0;
+  const seen = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { seen.unobserve(e.target); waiting.push(e.target); } while (drawing < 3 && waiting.length > drawing) { drawing++; setTimeout(drawNext, 0); } }, { rootMargin: '200px' });
+  async function drawNext() {
+    const i = waiting.shift(); if (!i) { drawing--; return; }
+    if (i.isConnected) { const { key, shape } = i.item; try { if (!pictures.has(key)) { const made = await shape(), plain = made.isBufferGeometry ? new THREE.MeshBasicMaterial({ vertexColors: true }) : null; try { pictures.set(key, core.app.thumbnail(plain ? new THREE.Mesh(made, plain) : made.object)); } finally { plain?.dispose(); if (plain) made.dispose(); else made.done?.(); } } i.src = pictures.get(key); } catch (e) { console.warn(`No picture for ${key}:`, e); i.remove(); } }
     setTimeout(drawNext, 8);
   }
   function card({ name, tip, image, add, shape, section }) { const b = make('button', { className: 'item', type: 'button', title: tip ?? '' }), key = `${section}/${name}`; if (!image && shape) { const i = make('img', { alt: '' }); i.onload = () => i.classList.add('ready'); b.append(i); image = pictures.get(key); if (image) i.src = image; else { i.item = { key, shape }; seen.observe(i); } } else if (image) { const i = make('img', { src: image, alt: '', loading: 'lazy' }); i.onload = () => i.classList.add('ready'); b.append(i); } b.append(make('span', { className: 'name', textContent: name })); if (!image && !shape && tip) b.append(make('small', { textContent: tip })); b.onclick = async () => { try { await add(); refresh(); } catch (e) { console.error(e); say('That could not be added. Please try again.'); } }; return b; }
@@ -81,7 +81,23 @@ async function start() {
     for (const [title, list] of groups) { const some = list.filter((i) => !find || `${i.name} ${i.tip ?? ''}`.toLowerCase().includes(find)); if (!some.length) continue; const grid = make('div', { className: 'grid' }); grid.append(...some.map(card)); box.append(make('section', {}, make('h3', { textContent: title }), grid)); }
     const mine = shop() ? shelves[tab] : null; if (mine) { for (const b of mine.querySelectorAll('.item')) b.hidden = !!find && !(b.dataset.search ?? b.textContent.toLowerCase()).includes(find); const worlds = mine.querySelector('#worldsSection'); if (worlds) worlds.hidden = false; box.append(mine); }
     if (mine && !find && (tab === 'people' || tab === 'scapes')) { place(tab === 'people' ? 'character' : 'city'); const [title, [i]] = [...groups].at(-1); box.append(make('section', {}, make('h3', { textContent: title }), make('div', { className: 'grid' }, card(i)))); }
+    if (tab === 'models' || (find && shop())) readyMade(box, find);
     searchOnline(box, find); if (!box.children.length) box.append(make('p', { className: 'note', textContent: 'Nothing here matches that.' }));
+  }
+  /* Ready-made models: a pack at a time, or everything that matches the search. */
+  const ready = { pack: 0, shown: 24, find: '' };
+  function readyMade(box, find) {
+    const { models } = kit, part = make('section', { id: 'librarySection' }); box.append(part); if (ready.find !== find) Object.assign(ready, { find, shown: 24 });
+    if (!models.models.length) { part.append(make('h3', { textContent: 'Model Library' }), make('p', { className: 'note', textContent: 'Loading models' })); models.load().then(() => { if (part.isConnected) library(); }, (e) => { console.error(e); part.lastChild.textContent = 'The model list could not load. Check your connection.'; part.append(make('button', { className: 'btn wide', type: 'button', textContent: 'Try Again', onclick: () => library() })); }); return; }
+    const list = find ? models.find(find) : models.models.filter((m) => m.pack === ready.pack); if (!list.length) { part.remove(); return; }
+    part.append(make('h3', { textContent: find ? `Model Library (${list.length} found)` : `Model Library (${models.models.length})` }));
+    if (!find) part.append(make('div', { id: 'chips' }, ...models.packs.map((label, i) => make('button', { className: `chip${i === ready.pack ? ' active' : ''}`, type: 'button', textContent: label, onclick: () => { Object.assign(ready, { pack: i, shown: 24 }); library(); } }))));
+    const grid = make('div', { className: 'grid' }), more = make('button', { id: 'moreBtn', className: 'btn wide', type: 'button', textContent: 'Show More' }), fill = () => { for (const m of list.slice(grid.children.length, ready.shown)) grid.append(card({ ...m, tip: `Adds ${m.name}.`, add: () => addReady(m) })); more.hidden = list.length <= ready.shown; };
+    more.onclick = () => { ready.shown += 24; fill(); }; fill(); part.append(grid, more);
+  }
+  async function addReady(m) {
+    if (!shop()) { if (!await open('cad', false)) return; tab = 'models'; library(); }
+    busy(`Adding ${m.name}`); try { await m.add(); } finally { busy(''); }
   }
   /* Poly Pizza, an outside library of free models, searched with the student's own key (Settings). */
   let asking = null, askTimer = 0;

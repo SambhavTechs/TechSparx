@@ -135,7 +135,20 @@ export class CadStudio extends Workspace {
     const build = MACHINES[d.next?.kind], sig = build && !d.hole && !d.pbr && !d.jiggle ? JSON.stringify([d.next.kind, d.next.values]) : ''; if ((o.live?.userData.sig ?? '') !== sig) { this.strip(o); if (sig) { const turns = build.build(d.next.values, this.materials()), at = new THREE.Group(); at.userData = { isArchDressing: true, sig, turn: turns.userData.turn }; at.position.set(...(d.next.mid ?? [0, 0, 0]).map((v) => -v)); at.add(turns); at.traverse((m) => { if (m.isMesh) { m.userData.full = m.material; m.castShadow = m.receiveShadow = true; } }); at.userData.turn(this.angle); o.add(at); o.live = at; } }
     if (o.live && !o.live.userData.figure) { const looks = this.app.looks; o.live.traverse((m) => { if (m.isMesh) m.material = looks === 'clay' ? (this.core.clay ??= P({ color: 0xb9a89a, roughness: 0.85 })) : looks === 'wire' ? (this.core.lines ??= new THREE.MeshBasicMaterial({ color: 0x6fe3ff, wireframe: true })) : m.userData.full; }); }
     const who = d.person; if (o.live?.userData.figure && (o.live.userData.of !== o.geometry || d.hole || !who || this.app.sit)) this.strip(o); if (this.ready && who && !this.app.sit && !who.avatar && !d.hole && !o.live && o.asked !== o.geometry && (who.pose ?? 'stand') === 'stand') { o.asked = o.geometry; this.embody(o, who).catch((e) => console.warn('Kept the saved copy of this person:', e)); }
-    o.material.visible = !o.live;
+    this.dressScan(o); o.material.visible = !o.live;
+  }
+  /** A scanned model is shown with its own photographs until somebody paints, cuts or sculpts it. */
+  dressScan(o) {
+    const d = o.userData, g = o.geometry, paint = g.attributes.color?.version ?? 0;
+    if (d.scan && o.scanned !== g) { o.scanned = g; o.painted = paint; const now = print(g); d.scan.print ??= now; if (d.scan.print !== now) d.scan = null; } else if (d.scan && o.painted !== paint) d.scan = null;
+    const on = this.ready && d.scan && !d.hole && !d.pbr && this.app.scanGroup; if (o.live?.userData.scan && (!on || o.live.userData.of !== g)) this.strip(o);
+    if (on && !o.live && o.askedScan !== g) { o.askedScan = g; this.showScan(o, g).catch((e) => console.warn('Kept the plain copy of this model:', e)).finally(() => { o.askedScan = null; }); }
+  }
+  async showScan(o, g) {
+    const { object, done } = await this.app.scanGroup(o.userData.scan.id); if (!this.ready || o.parent !== this.core.world || o.live || o.geometry !== g || !o.userData.scan) return done();
+    g.computeBoundingBox(); const a = g.boundingBox, b = new THREE.Box3().setFromObject(object), k = (a.max.y - a.min.y) / (b.max.y - b.min.y); if (!(k > 0 && Number.isFinite(k))) return done();
+    const at = new THREE.Group(); at.userData = { isArchDressing: true, scan: true, of: g, free: done, sig: '' }; at.scale.setScalar(k); a.getCenter(at.position).sub(b.getCenter(new THREE.Vector3()).multiplyScalar(k)); object.traverse((m) => { if (m.isMesh) { m.userData.full = m.material; m.castShadow = m.receiveShadow = true; } });
+    at.add(object); o.add(at); o.live = at; this.app.applyLook(o);
   }
   strip(o) { const l = o.live; if (!l) return; o.live = null; l.removeFromParent(); if (l.userData.free) l.userData.free(); else l.traverse((m) => m.isMesh && m.geometry.dispose()); o.material.visible = true; }
   /** Swaps a saved person for the scanned one, standing in the same place at the same height. */

@@ -47,7 +47,7 @@ import { initOutdoors } from './outdoors.js';
 import { initViewSwitch } from '../../../real-scapes.js';
 import { initPictureTools } from './picture-tools.js';
 import { LiquidSkin } from './liquid.js';
-import { buildCar } from './spline-city.js';
+import { ModelLibrary } from './model-library.js';
 import { PARAMETRIC, centerGeometry } from '../../../geometry.js';
 import { PARTS, defaultsFor, makePart } from '../../../machine.js';
 import { PROFILES } from '../../../lathe-tools.js';
@@ -56,12 +56,6 @@ import { useKinds } from '../../../accounts.js';
 import { gate } from './workshop-core.js';
 
 useKinds({ param: (k) => !!PARAMETRIC[k], part: (k) => !!PARTS[k], person: isKind });
-
-/** The cars made in code, standing on their wheels. The paint goes by the name asked for. */
-function parkedCar(url) {
-  const paints = [0x8c1a16, 0x20324a, 0xd8d8d4, 0x15171a, 0xb98a2f], n = [...url].reduce((t, c) => t + c.charCodeAt(0), 0), car = buildCar(null, paints[n % paints.length], { high: true });
-  car.wheels.forEach((w, i) => w.position.set(i % 2 ? 0.8 : -0.8, 0, i < 2 ? 1.35 : -1.35)); return car.group;
-}
 
 /** Starts the tools. `shelves` are the library sections they fill: the Part Workshop, people and worlds. Returns what the page needs from them. */
 export function startTools(core, { active, shelves, engine, busy }) {
@@ -86,14 +80,15 @@ export function startTools(core, { active, shelves, engine, busy }) {
   for (const [name, fn] of Object.entries(games)) start(name, fn);
   for (const s of shelves) s.remove(); core.rememberToolDefaults();
 
+  const models = new ModelLibrary(engine, app);
   /** Opens a .glb from a file or the online library as an editable shape, 2 squares tall. */
   app.addModelFromUrl = async (url, name, credit = '') => {
     busy('Loading model');
-    try { const file = url.startsWith('proc:') ? { scene: parkedCar(url) } : await engine.loaders.gltf.loadAsync(url), g = await bake(file.scene, { height: 2, span: 6 }); centerGeometry(g); return app.spawn(g, name, { credit }); }
+    try { if (url.startsWith('proc:')) return await models.add(url, name); const file = await engine.loaders.gltf.loadAsync(url), g = await bake(file.scene, { height: 2, span: 6 }); centerGeometry(g); return app.spawn(g, name, { credit }); }
     catch (error) { console.error(error); app.toast(`Sorry, "${name}" could not be loaded.`); return null; } finally { busy(''); }
   };
   const kit = {
-    failed, wired,
+    failed, wired, models,
     /** Set while somebody asks for the bench tools with no circuit here yet. */
     bench: false,
     /** The Export window and its backups need the whole project, so they start with accounts. */
