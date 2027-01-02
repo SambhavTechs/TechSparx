@@ -4,12 +4,14 @@
 // salted PBKDF2 fingerprint of them.
 
 import * as THREE from 'three';
-import { PARAMETRIC } from './geometry.js';
-import { PARTS } from './machine.js';
-import { isKind } from './people.js';
 import { CLOUD_URL } from './config.js';
 import { initAppearance, picker, previewFonts } from './appearance.js';
 import { initTour } from './tour.js';
+
+// What this engine can build. The regular editor fills this in (script.js); the new engine keeps
+// every setting as it is, so a project loses nothing by being opened there.
+const kinds = { param: null, part: null, person: null };
+export const useKinds = (known) => Object.assign(kinds, known);
 
 const ROUNDS = 210000;
 const SESSION = 'techsparxUser';
@@ -263,14 +265,15 @@ const unpackParts = (parts) => parts?.map((p) => ({
 
 function cleanData(data) {
   const clean = { ...data };
-  if (clean.param && !PARAMETRIC[clean.param.kind]) clean.param = null;
-  if (clean.part && !PARTS[clean.part.kind]) clean.part = null;
-  if (clean.person && !isKind(clean.person.kind)) clean.person = null;
+  if (clean.param && kinds.param && !kinds.param(clean.param.kind)) clean.param = null;
+  if (clean.part && kinds.part && !kinds.part(clean.part.kind)) clean.part = null;
+  if (clean.person && kinds.person && !kinds.person(clean.person.kind)) clean.person = null;
   if (clean.fixture && !['door', 'window'].includes(clean.fixture.type)) clean.fixture = clean.mount = null;
   return clean;
 }
 
 export function packWorld(app) {
+  app.beforePack?.();
   return app.world.children.map((o) => ({
     geometry: packGeometry(o.geometry),
     position: o.position.toArray(), quaternion: o.quaternion.toArray(), scale: o.scale.toArray(),
@@ -298,6 +301,7 @@ export function unpackWorld(app, items) {
   }
   app.state.nextId = 1 + Math.max(0, ...ready.map((i) => i.userData.id || 0));
   app.state.gapCount = Math.max(0, ...ready.flatMap((i) => (i.userData.gaps ?? []).map((g) => g.order || 0)));
+  app.afterOpen?.();
 }
 
 // Project files are plain text; number lists are stored as base64.

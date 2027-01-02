@@ -109,7 +109,7 @@ export function initTour(app) {
   // The steps whose part of the screen is showing (a small window may hide the side panels).
   const phone = () => matchMedia('(max-width: 820px)').matches;
   const aim = (s) => (phone() && s.phone !== undefined ? s.phone : s.target);
-  const visible = () => STEPS.filter((s) => aim(s) && $(aim(s))?.getBoundingClientRect().width > 0);
+  const visible = () => (app.tourSteps ?? STEPS).filter((s) => aim(s) && $(aim(s))?.getBoundingClientRect().width > 0);
 
   function show(n) {
     const steps = visible();

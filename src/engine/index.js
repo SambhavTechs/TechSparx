@@ -9,6 +9,7 @@ import { CharacterWorld } from './workspaces/character-world.js';
 import { ElectronicsLab } from './workspaces/electronics-lab.js';
 import { CadStudio } from './workspaces/cad-studio.js';
 import { SplineCity } from './workspaces/spline-city.js';
+import { startOnline } from './core/online.js';
 import { ICONS } from './icons.js';
 
 const $ = (q) => document.querySelector(q), $$ = (q) => [...document.querySelectorAll(q)];
@@ -32,16 +33,18 @@ async function start() {
   const engine = await createRenderer(viewport, { quality: choice, forceWebGL: new URLSearchParams(location.search).get('gl') === '1' });
   const foley = new Foley(), manager = new SceneManager(engine, { onNotice: say, auto: choice === 'auto', onFrame });
   const rooms = { character: (e) => new CharacterWorld(e, { foley, person: store.get('techsparx-next-person') ?? 'ada' }), electronics: (e) => new ElectronicsLab(e, { foley }), cad: (e) => new CadStudio(e, { foley }), city: (e) => new SplineCity(e, { foley }) };
-  const wire = (w) => { w.say = say; w.changed = (quick) => { if (w === manager.current || !manager.current) refresh(quick); }; return w; };
+  const wire = (w) => { w.say = say; w.title = ROOMS[w.name][0]; online?.wire(w); w.changed = (quick) => { if (w === manager.current || !manager.current) refresh(quick); }; return w; };
   for (const [name, build] of Object.entries(rooms)) manager.register(name, (e) => wire(build(e)));
   const now = () => manager.current;
+  let online = null;
   let tab = 'shapes', spinning = false, lastInfo = 0;
 
   /* ------------------------------------------------- opening a workspace */
   async function open(name, note = true) {
     if (manager.name !== name || !now()) {
       busy(`Opening ${ROOMS[name][0]}`); $('#picked').hidden = true;
-      try { const w = await manager.show(name); if (!w) return null; const saved = store.get(`techsparx-next-${name}`); if (saved) try { w.apply(JSON.parse(saved)); w.past = []; } catch (e) { console.warn('The saved work could not be read:', e); } }
+      if (now()) online?.leave();
+      try { const w = await manager.show(name); if (!w) return null; const saved = online?.enter(w) ? null : store.get(`techsparx-next-${name}`); if (saved) try { w.apply(JSON.parse(saved)); w.past = []; } catch (e) { console.warn('The saved work could not be read:', e); } }
       catch (error) { console.error(error); busy(''); say(`${ROOMS[name][0]} could not open. Check your internet connection and try again.`); return null; }
       busy('');
     }
@@ -79,7 +82,7 @@ async function start() {
     const label = `${f.label}`; if (f.type === 'select') { const s = make('select', {}, ...Object.entries(f.options).map(([v, t]) => make('option', { value: v, textContent: t, selected: String(f.value) === v }))); s.onchange = () => f.set(s.value); return make('label', { className: 'picker' }, `${label} `, s); }
     if (f.type === 'check') { const c = make('input', { type: 'checkbox', checked: !!f.value }); c.onchange = () => f.set(c.checked); return make('label', { className: 'check' }, c, ` ${label}`); }
     const show = (v) => String(Math.round(v * 100) / 100), out = make('output', { textContent: show(f.value) }), r = make('input', { type: 'range', min: f.min, max: f.max, step: f.step, value: f.value }); r.setAttribute('aria-label', label); let good = f.value, marked = false;
-    r.oninput = () => { const v = Number(r.value), w = now(); if (!marked && w.name !== 'character') { w.mark(); marked = true; } if (f.set && f.set(v) === false) { r.value = good; return; } good = v; out.textContent = show(v); }; r.onchange = () => { marked = false; f.commit?.(Number(r.value)); if (w_measured()) refresh(true); }; return make('div', { className: 'field' }, `${label} `, out, r);
+    r.oninput = () => { const v = Number(r.value), w = now(); if (!marked) { if (w.name === 'character') online?.touch(); else w.mark(); marked = true; } if (f.set && f.set(v) === false) { r.value = good; return; } good = v; out.textContent = show(v); }; r.onchange = () => { marked = false; f.commit?.(Number(r.value)); if (w_measured()) refresh(true); }; return make('div', { className: 'field' }, `${label} `, out, r);
   }
   const w_measured = () => !!now()?.measure;
   const set = (what, v) => { now()?.set?.(what, v); refresh(true); }; let editing = false; const begin = () => { if (!editing) { now()?.mark(); editing = true; } }, end = () => { editing = false; refresh(true); };
@@ -103,18 +106,19 @@ async function start() {
   for (const id of ['#circuitSample', '#boardSample']) on(id, 'click', () => { const w = lab(); if (!w) return; w.mark(); w.sample(); circuit(); refresh(); }); $('#wireColors')?.replaceChildren(...[0xd01818, 0x101010, 0xe0a010, 0x1f8a3a, 0x1f55c8, 0xe8e8e8, 0xe06a10, 0x7a35b0].map((c, i) => { const b = make('button', { className: `swatch${i ? '' : ' on'}`, type: 'button' }); b.style.background = `#${c.toString(16).padStart(6, '0')}`; b.setAttribute('aria-label', 'Wire color'); b.onclick = () => { $$('#wireColors .swatch').forEach((x) => x.classList.toggle('on', x === b)); const w = lab(); if (!w) return; w.colour = c; if (w.selected?.rope) { w.mark(); w.selected.colour = c; w.selected.skin.color.setHex(c); } }; return b; }));
 
   /* -------------------------------------------------------------- files */
-  const save = () => { const w = now(); if (w) say(store.set(`techsparx-next-${w.name}`, JSON.stringify(w.state())) ? 'Saved in this browser.' : 'This browser would not let it be saved.'); };
+  // A copy for this browser; accounts.js saves the project itself from the same button.
+  const save = () => { const w = now(); if (w) store.set(`techsparx-next-${w.name}`, JSON.stringify(w.state())); if (!online) say('Saved in this browser.'); };
   on('#saveBtn', 'click', save); on('#clearBtn', 'click', () => { const w = now(); if (!w?.clearAll) return say('There is nothing to clear here.'); if (confirm('Clear everything in this workspace?')) { w.mark(); w.clearAll(); refresh(); } });
   const file = (ext) => async () => { const w = now(); if (!w?.glb) return say('Open the Workshop to save a 3D file. Use the Shapes tab.'); if (!w.things.length) return say('Add something first.'); busy('Making the file'); try { download(ext === 'glb' ? await w.glb() : w.stl(), `techsparx.${ext}`); } catch (e) { console.error(e); say('The file could not be made.'); } busy(''); }; on('#glbBtn', 'click', file('glb')); on('#exportBtn', 'click', file('stl'));
   const snap = () => new Promise((done) => { const w = now(); manager.pipeline.render({ sun: w.world?.direction ?? null, sunPower: w.world?.sunPower ?? 0, focus: w.view.focus }); engine.canvas.toBlob(done, 'image/png'); }); on('#pictureBtn', 'click', async () => { if (!now()) return; const b = await snap(); b ? download(b, 'techsparx.png') : say('The picture could not be saved.'); });
   on('#presentBtn', 'click', () => { spinning = true; stage.requestFullscreen?.().catch(() => {}); say('Press Esc to stop.'); }); document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) spinning = false; });
   on('#shareBtn', 'click', (e) => { e.stopPropagation(); const m = $('#shareMenu'); m.hidden = !m.hidden; $('#shareBtn').setAttribute('aria-expanded', String(!m.hidden)); }); document.addEventListener('click', () => { if ($('#shareMenu')) $('#shareMenu').hidden = true; });
   on('#settingsBtn', 'click', () => { $('#settings').hidden = false; $('#qualitySelect').value = store.get('techsparx-next-quality') ?? 'high'; }); on('#settingsCancel', 'click', () => { $('#settings').hidden = true; }); on('#settingsForm', 'submit', async (e) => { e.preventDefault(); $('#settings').hidden = true; const q = $('#qualitySelect').value; if (q === (store.get('techsparx-next-quality') ?? 'high')) return; store.set('techsparx-next-quality', q); busy('Changing the picture quality'); try { await manager.quality(pickTier(q, { webgpu: engine.gpu }).name, q === 'auto'); } catch (err) { console.error(err); say('That could not be changed. Refresh the page.'); } busy(''); refresh(); library(); });
-  on('#helpBtn', 'click', () => { $('#welcome').hidden = false; }); on('#welcomeClose', 'click', () => { $('#welcome').hidden = true; }); on('#welcomeTour', 'click', () => { $('#welcome').hidden = true; say(now()?.hint ?? ''); });
+  on('#helpBtn', 'click', () => { $('#welcome').hidden = false; }); on('#welcomeClose', 'click', () => { $('#welcome').hidden = true; }); on('#welcomeTour', 'click', () => { $('#welcome').hidden = true; if (!online) say(now()?.hint ?? ''); });
 
   /* Anything else on the page belongs to features that only the regular version has. */
   const regular = () => say('This is in the regular version of TechSparx. Open the page without ?engine=next to use it.');
-  for (const id of ['projectsBtn', 'accountBtn', 'chatBtn', 'pcSample', 'topBtn', 'fitBtn', 'collabBtn', 'scanBtn', 'voiceBtn']) on(`#${id}`, 'click', regular);
+  for (const id of ['pcSample', 'topBtn', 'fitBtn', 'scanBtn', 'voiceBtn']) on(`#${id}`, 'click', regular);
 
   /* ------------------------------------------------------------ pointer */
   const rayFor = (e) => { const r = engine.canvas.getBoundingClientRect(), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), now().view.camera); return ray; }; let down = null, grab = null;
@@ -122,7 +126,7 @@ async function start() {
   on(engine.canvas, 'pointermove', (e) => { const w = now(); if (!w) return; if (grab) grab.move(rayFor(e)); else if (!e.buttons && w.hover) { const text = w.hover(rayFor(e)), h = $('#hint'); if (h && h.textContent !== text) h.textContent = text; } });
   const up = (e) => { const w = now(); if (!w) return; if (grab) { grab.end(); grab = null; w.view.enabled = true; refresh(); } if (down && e.type === 'pointerup' && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5) { w.click?.(rayFor(e)); refresh(); circuit(); } down = null; }; on(engine.canvas, 'pointerup', up); on(engine.canvas, 'pointercancel', up);
   const typing = (e) => e.target?.closest?.('input, select, textarea, [contenteditable]');
-  addEventListener('keydown', (e) => { const w = now(); if (!w || typing(e)) return; const c = e.ctrlKey || e.metaKey; if (c && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? w.redo() : w.undo(); } else if (c && e.code === 'KeyY') { e.preventDefault(); w.redo(); } else if (c && e.code === 'KeyS') { e.preventDefault(); save(); } else if (c || e.altKey) return; else if (e.code === 'Delete' || e.code === 'Backspace') { w.remove?.(); refresh(); } else if (e.code === 'Escape') { if (lab()) { lab().wiring = false; lab().from = null; circuit(); } w.select(null); } else if (w.key?.(e.code, true)) e.preventDefault(); });
+  addEventListener('keydown', (e) => { if (e.code === 'Escape') { for (const id of ['#welcome', '#settings']) if ($(id)) $(id).hidden = true; online?.app.closers.forEach((close) => close()); } const w = now(); if (!w || typing(e) || $$('.overlay').some((o) => !o.hidden)) return; const c = e.ctrlKey || e.metaKey; if (c && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? w.redo() : w.undo(); } else if (c && e.code === 'KeyY') { e.preventDefault(); w.redo(); } else if (c && e.code === 'KeyS') { e.preventDefault(); save(); } else if (c || e.altKey) return; else if (e.code === 'Delete' || e.code === 'Backspace') { w.remove?.(); refresh(); } else if (e.code === 'Escape') { if (lab()) { lab().wiring = false; lab().from = null; circuit(); } w.select(null); } else if (w.key?.(e.code, true)) e.preventDefault(); });
   addEventListener('keyup', (e) => now()?.key?.(e.code, false)); addEventListener('blur', () => now()?.keys?.clear());
 
   /* ------------------------------------------------------ Unreal Engine */
@@ -132,6 +136,11 @@ async function start() {
     if (lastInfo > 0.25) { lastInfo = 0; if (w.name === 'electronics') $('#circuitInfo').textContent = w.info(); }
     if (stream.live && sent > 0.1) { sent = 0; const c = w.view.camera; stream.push({ workspace: w.name, camera: { position: c.position.toArray().map(round), rotation: c.quaternion.toArray().map(round), fov: round(c.fov) }, ...w.state() }); }
   }
+
+  /* ------------------------------ accounts, chat, friends and projects */
+  const picture = () => { const w = now(); if (!w) return ''; manager.pipeline.render({ sun: w.world?.direction ?? null, sunPower: w.world?.sunPower ?? 0, focus: w.view.focus }); const k = 360 / Math.max(engine.canvas.width, engine.canvas.height, 1), c = make('canvas', { width: Math.max(1, Math.round(engine.canvas.width * k)), height: Math.max(1, Math.round(engine.canvas.height * k)) }); c.getContext('2d').drawImage(engine.canvas, 0, 0, c.width, c.height); return c.toDataURL('image/webp', 0.8); };
+  try { online = startOnline({ $, $$, say, refresh: () => refresh(), open, manager, busy: () => editing || !!grab || now()?.view.enabled === false, picture, download }); addEventListener('beforeunload', (e) => { if (online.app.isDirty()) e.preventDefault(); }); setInterval(() => $('#saveBtn').classList.toggle('unsaved', online.app.isDirty()), 1500); }
+  catch (error) { console.error(error); say('Accounts and chat could not start. Refresh the page to try again.'); }
 
   const room = store.get('techsparx-next-room'); tab = Object.keys(TABS).find((t) => TABS[t][0] === room) ?? (room === 'electronics' ? 'models' : 'shapes');
   if (!await open(Object.hasOwn(ROOMS, room ?? '') ? room : 'cad') && !now()) { tab = 'shapes'; await open('cad'); }

@@ -10,6 +10,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Workspace } from '../core/scene-manager.js';
 import { studio } from '../core/aaaa-pipeline.js';
 import { RageCamera } from '../rage/rage-camera.js';
+import { PersonMotion } from '../rage/procedural-ik.js';
+import { PEOPLE, loadPerson } from './character-world.js';
 
 /* ------------------------------------------------- mechanisms, as numbers */
 
@@ -68,7 +70,7 @@ const MACHINES = {
 
 export class CadStudio extends Workspace {
   constructor(engine, { foley } = {}) {
-    super(engine); this.name = 'cad'; this.foley = foley; this.things = []; this.serial = 0; this.looks = 'full'; this.playing = true; this.rate = 30; this.direction = 1; this.angle = 0; this.view = new RageCamera(engine.canvas, { distance: 15, yaw: 0.65, pitch: 0.42, target: [0, 1.8, 0], min: 1, max: 90, near: 0.05, far: 400, fov: 40 }); this.look = { bloom: 0.12, exposure: 1.05 };
+    super(engine); this.name = 'cad'; this.foley = foley; this.things = []; this.serial = 0; this.raws = new Map(); this.nextId = () => Math.max(0, ...this.things.map((t) => t.id)) + 1; this.looks = 'full'; this.playing = true; this.rate = 30; this.direction = 1; this.angle = 0; this.view = new RageCamera(engine.canvas, { distance: 15, yaw: 0.65, pitch: 0.42, target: [0, 1.8, 0], min: 1, max: 90, near: 0.05, far: 400, fov: 40 }); this.look = { bloom: 0.12, exposure: 1.05 };
     const list = (from, section) => Object.entries(from).map(([kind, s]) => ({ section: typeof section === 'function' ? section(s) : section, name: s.name, tip: s.tip, add: () => { this.mark(); this.select(this.add(kind)); } })); this.sheet = { name: 'Look' };
     this.items = [...list(SHAPES, (s) => (s.metal ? 'Machine Parts' : 'Shapes')), ...list(MACHINES, 'Moving Machines'), { section: 'Moving Machines', name: 'Look', tip: 'Full materials, clay or wireframe.', add: () => this.select(this.sheet) }]; this.hint = 'Add a shape, then use Move, Resize or Rotate. Motion plays the machines.';
   }
@@ -77,16 +79,27 @@ export class CadStudio extends Workspace {
     this.clay = P({ color: 0xb9a89a, roughness: 0.82 }); this.lines = new THREE.MeshBasicMaterial({ color: 0x6fe3ff, wireframe: true }); const grid = new THREE.GridHelper(40, 40, 0x56606e, 0x343a44); grid.position.y = 0.004; grid.material.transparent = true; grid.material.opacity = 0.4; this.grid = grid; this.scene.add(grid);
     const c = (this.gizmo = new TransformControls(this.view.camera, this.engine.canvas)); c.setSize(0.8); c.addEventListener('dragging-changed', (e) => { this.view.enabled = !e.value; this.view.pointers.clear(); if (e.value) this.mark(); else { this.settle(); this.changed(); } }); c.addEventListener('objectChange', () => this.changed(true)); this.scene.add(c.getHelper()); this.add('piston', {}, [-3, 0, 0]); this.add('gears', {}, [4.2, 0, -0.5]); this.select(null); this.past = [];
   }
-  add(kind, values = {}, at = null) {
-    const spec = SHAPES[kind] ?? MACHINES[kind]; if (!spec) return null; const v = Object.fromEntries(Object.entries(spec.values).map(([k, f]) => [k, Number.isFinite(values[k]) ? Math.min(f.max, Math.max(f.min, values[k])) : f.value])), t = { id: ++this.serial, kind, name: spec.name, values: v, spec, holder: new THREE.Group(), colour: spec.metal ? 0x9aa0a8 : [0x2f6fd8, 0xe0562c, 0x28a06a, 0xe0a526, 0x8a55d0][this.serial % 5], clear: 0 }; t.holder.userData.thing = t; this.shape(t); this.scene.add(t.holder); this.things.push(t);
+  knows(kind) { return Object.hasOwn(SHAPES, kind ?? '') || Object.hasOwn(MACHINES, kind ?? ''); }
+  add(kind, values = {}, at = null, { id, raw } = {}) {
+    // 'mesh' is plain triangles: a shape from the regular version, or one a friend reshaped there.
+    const model = kind === 'mesh' ? this.raws.get(raw) : null, spec = model ? { name: String(model.userData.name ?? 'Shape'), values: {}, make: () => model.geometry } : this.knows(kind) ? SHAPES[kind] ?? MACHINES[kind] : null; if (!spec) return null; id ??= this.nextId(); this.serial++; const v = Object.fromEntries(Object.entries(spec.values).map(([k, f]) => [k, Number.isFinite(values[k]) ? Math.min(f.max, Math.max(f.min, values[k])) : f.value])), t = { id, raw, model, tint: false, kind, name: spec.name, values: v, spec, holder: new THREE.Group(), colour: spec.metal ? 0x9aa0a8 : [0x2f6fd8, 0xe0562c, 0x28a06a, 0xe0a526, 0x8a55d0][this.serial % 5], clear: 0 }; if (model) { const c = model.geometry.attributes.color; t.colour = new THREE.Color(c.getX(0), c.getY(0), c.getZ(0)).getHex(); }  t.holder.userData.thing = t; this.shape(t); this.scene.add(t.holder); this.things.push(t);
     if (at) t.holder.position.fromArray(at); else { const x = ((this.things.length * 2.7) % 11) - 5; t.holder.position.set(x, 0, 3.5); this.stand(t); } return t;
   }
   shape(t) {
-    t.holder.traverse((o) => o.isMesh && o.geometry.dispose()); t.holder.clear(); if (SHAPES[t.kind]) { t.material ??= new THREE.MeshPhysicalMaterial({ roughness: t.spec.metal ? 0.3 : 0.36, metalness: t.spec.metal ? 1 : 0, clearcoat: t.spec.metal ? 0 : 0.7, clearcoatRoughness: 0.12 }); t.holder.add(new THREE.Mesh(t.spec.make(t.values), t.material)); this.paint(t); } else { const g = t.spec.build(t.values, this.m); t.holder.add(g); g.userData.turn(this.angle); }
+    t.holder.traverse((o) => o.isMesh && o.geometry.dispose()); t.holder.clear(); if (t.spec.make) { t.material ??= new THREE.MeshPhysicalMaterial({ roughness: t.spec.metal ? 0.3 : 0.36, metalness: t.spec.metal ? 1 : 0, clearcoat: t.spec.metal ? 0 : 0.7, clearcoatRoughness: 0.12 }); t.holder.add(new THREE.Mesh(t.spec.make(t.values), t.material)); this.paint(t); } else { const g = t.spec.build(t.values, this.m); t.holder.add(g); g.userData.turn(this.angle); }
     t.holder.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.userData.full = o.material; } }); this.dress();
+    const who = t.model?.userData.person; if (who && !t.figure && (who.pose ?? 'stand') === 'stand') this.embody(t, who).catch((e) => console.warn('Kept the saved copy of this person:', e));
   }
-  paint(t) { if (!t.material) return; t.material.color.setHex(t.colour); t.material.transparent = t.clear > 0; t.material.opacity = 1 - t.clear / 100; t.material.needsUpdate = true; }
-  dress() { for (const t of this.things) t.holder.traverse((o) => { if (o.isMesh) o.material = this.looks === 'clay' ? this.clay : this.looks === 'wire' ? this.lines : o.userData.full; }); }
+  /** Swaps a saved person for the scanned one, standing in the same place at the same height. */
+  async embody(t, who) {
+    const p = await loadPerson(this.engine, castOf(who)), free = () => { p.group.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); p.group.userData.textures.forEach((x) => x.dispose()); p.skeleton.dispose(); }; if (!this.things.includes(t)) return free();
+    new PersonMotion(p.skeleton, { scale: p.size }).update(1 / 60); const box = (o) => { o.updateMatrixWorld(true); return new THREE.Box3().setFromObject(o); }, still = t.holder.children[0], a = (still.geometry.computeBoundingBox(), still.geometry.boundingBox), b = box(p.group), k = (a.max.y - a.min.y) / (b.max.y - b.min.y); if (!(k > 0 && Number.isFinite(k))) return free();
+    const at = new THREE.Group(), mid = a.getCenter(new THREE.Vector3()); at.userData.figure = true; at.scale.setScalar(k); at.position.set(mid.x, a.min.y - b.min.y * k, mid.z); at.add(p.group); t.figure = { at, free }; t.holder.add(at); still.visible = false;
+  }
+  paint(t) {
+    if (!t.material) return; const ghost = !!t.model?.userData.hole, mixed = !!t.model && !t.tint && !ghost; if (t.material.vertexColors !== mixed) { t.material.vertexColors = mixed; t.material.needsUpdate = true; } if (ghost) { t.material.color.setHex(0xaab6cc); t.material.transparent = true; t.material.opacity = 0.45; return; } t.material.color.setHex(mixed ? 0xffffff : t.colour); t.material.transparent = t.clear > 0; t.material.opacity = 1 - t.clear / 100; t.material.needsUpdate = true;
+  }
+  dress() { for (const t of this.things) t.holder.traverse((o) => { if (o.isMesh && o.userData.full) o.material = this.looks === 'clay' ? this.clay : this.looks === 'wire' ? this.lines : o.userData.full; }); }
   stand(t) { const b = new THREE.Box3().setFromObject(t.holder); t.holder.position.y -= b.min.y; }
   settle() { const t = this.selected; if (t?.holder) { t.holder.scale.set(...t.holder.scale.toArray().map((s) => Math.max(0.05, Math.abs(s)))); } }
   select(t) { super.select(t); if (!this.gizmo) return; if (t?.holder) this.gizmo.attach(t.holder); else this.gizmo.detach(); }
@@ -94,15 +107,15 @@ export class CadStudio extends Workspace {
   click(ray) { if (this.gizmo.axis) return; const hit = ray.intersectObjects(this.things.map((t) => t.holder), true)[0]; let o = hit?.object; while (o && !o.userData.thing) o = o.parent; this.select(o?.userData.thing ?? null); }
   grab() { return this.gizmo.axis ? { move() {}, end() {} } : false; }
   remove() { const t = this.selected; if (!t?.holder) return; this.mark(); this.select(null); this.free(t); this.things = this.things.filter((x) => x !== t); }
-  free(t) { t.holder.traverse((o) => o.isMesh && o.geometry.dispose()); t.material?.dispose(); this.scene.remove(t.holder); }
-  copy() { const t = this.selected; if (!t?.holder) return; this.mark(); const c = this.add(t.kind, t.values, t.holder.position.clone().add(new THREE.Vector3(1.5, 0, 1.5)).toArray()); c.holder.quaternion.copy(t.holder.quaternion); c.holder.scale.copy(t.holder.scale); c.colour = t.colour; c.clear = t.clear; this.paint(c); this.select(c); }
+  free(t) { if (t.figure) { t.figure.at.removeFromParent(); t.figure.free(); t.figure = null; } t.holder.traverse((o) => o.isMesh && o.geometry.dispose()); t.material?.dispose(); this.scene.remove(t.holder); }
+  copy() { const t = this.selected; if (!t?.holder) return; this.mark(); const c = this.add(t.kind, t.values, t.holder.position.clone().add(new THREE.Vector3(1.5, 0, 1.5)).toArray(), { raw: t.raw }); c.tint = t.tint; c.holder.quaternion.copy(t.holder.quaternion); c.holder.scale.copy(t.holder.scale); c.colour = t.colour; c.clear = t.clear; this.paint(c); this.select(c); }
   clearAll() { this.select(null); for (const t of this.things) this.free(t); this.things = []; }
   /** For the Size, Rotation and Color controls. Sizes are in centimetres. */
   get box() { const t = this.selected; if (!t?.holder) return null; const h = t.holder, q = h.quaternion.clone(), p = h.position.clone(), s = h.scale.clone(); h.quaternion.identity(); h.position.set(0, 0, 0); h.scale.set(1, 1, 1); const size = new THREE.Box3().setFromObject(h).getSize(new THREE.Vector3()); h.quaternion.copy(q); h.position.copy(p); h.scale.copy(s); h.updateMatrixWorld(true); return { size, scale: s }; }
   get measure() { const b = this.box; if (!b) return null; const t = this.selected, e = new THREE.Euler().setFromQuaternion(t.holder.quaternion, 'YXZ'), deg = (v) => Math.round((v * 180) / Math.PI); return { width: b.size.x * b.scale.x, height: b.size.y * b.scale.y, depth: b.size.z * b.scale.z, x: t.holder.position.x, y: t.holder.position.y, z: t.holder.position.z, spin: deg(e.y), tilt: deg(e.x), roll: deg(e.z), colour: t.colour, clear: t.clear, paint: !!t.material }; }
   set(what, value) {
     const t = this.selected; if (!t?.holder || !Number.isFinite(value)) return; const h = t.holder, axis = { width: 'x', height: 'y', depth: 'z' }[what];
-    if (axis) h.scale[axis] = Math.max(0.02, value / Math.max(1e-4, this.box.size[axis])); else if (['x', 'y', 'z'].includes(what)) h.position[what] = value; else if (['spin', 'tilt', 'roll'].includes(what)) { const e = new THREE.Euler().setFromQuaternion(h.quaternion, 'YXZ'); e[{ spin: 'y', tilt: 'x', roll: 'z' }[what]] = (value * Math.PI) / 180; h.quaternion.setFromEuler(e); } else if (what === 'colour') { t.colour = value & 0xffffff; this.paint(t); } else if (what === 'clear') { t.clear = value; this.paint(t); } else if (what === 'reset') { h.scale.set(1, 1, 1); h.quaternion.identity(); }
+    if (axis) h.scale[axis] = Math.max(0.02, value / Math.max(1e-4, this.box.size[axis])); else if (['x', 'y', 'z'].includes(what)) h.position[what] = value; else if (['spin', 'tilt', 'roll'].includes(what)) { const e = new THREE.Euler().setFromQuaternion(h.quaternion, 'YXZ'); e[{ spin: 'y', tilt: 'x', roll: 'z' }[what]] = (value * Math.PI) / 180; h.quaternion.setFromEuler(e); } else if (what === 'colour') { t.colour = value & 0xffffff; t.tint = !!t.model; this.paint(t); } else if (what === 'clear') { t.clear = value; this.paint(t); } else if (what === 'reset') { h.scale.set(1, 1, 1); h.quaternion.identity(); }
   }
   step(dt) { if (this.playing) this.angle += ((this.rate * Math.PI * 2) / 60) * dt * this.direction; }
   update() { for (const t of this.things) t.holder.children[0]?.userData.turn?.(this.angle); }
@@ -111,14 +124,45 @@ export class CadStudio extends Workspace {
     return Object.entries(t.spec.values).map(([k, f]) => ({ ...f, type: 'range', value: t.values[k], set: (v) => { const was = t.values[k]; t.values[k] = v; const bad = t.spec.check?.(t.values); if (bad) { t.values[k] = was; this.say(bad); return false; } this.shape(t); return true; } }));
   }
   /* ------------------------------------------------------------ files out */
-  exportScene() { const root = new THREE.Group(), made = []; for (const t of this.things) { t.holder.updateMatrixWorld(true); t.holder.traverse((o) => { if (!o.isMesh) return; const f = o.userData.full, m = new THREE.MeshStandardMaterial({ color: f.color, metalness: f.metalness, roughness: f.roughness, transparent: f.transparent, opacity: f.opacity, side: f.side }); made.push(m); const c = new THREE.Mesh(o.geometry, m); c.name = t.name; c.applyMatrix4(o.matrixWorld); root.add(c); }); } return { root, done: () => made.forEach((m) => m.dispose()) }; }
+  exportScene() { const root = new THREE.Group(), made = []; for (const t of this.things) { t.holder.updateMatrixWorld(true); t.holder.traverse((o) => { if (!o.isMesh || !o.userData.full) return; const f = o.userData.full, m = new THREE.MeshStandardMaterial({ color: f.color, vertexColors: f.vertexColors, metalness: f.metalness, roughness: f.roughness, transparent: f.transparent, opacity: f.opacity, side: f.side }); made.push(m); const c = new THREE.Mesh(o.geometry, m); c.name = t.name; c.applyMatrix4(o.matrixWorld); root.add(c); }); } return { root, done: () => made.forEach((m) => m.dispose()) }; }
   async glb() { const { root, done } = this.exportScene(); root.scale.setScalar(0.01); root.updateMatrixWorld(true); try { return new Blob([await new GLTFExporter().parseAsync(root, { binary: true })], { type: 'model/gltf-binary' }); } finally { done(); } }
   /** Millimetres and Z up, as slicers expect. */
   stl() { const { root, done } = this.exportScene(); root.scale.setScalar(10); root.rotation.x = Math.PI / 2; root.updateMatrixWorld(true); try { return new Blob([new STLExporter().parse(root, { binary: true })], { type: 'model/stl' }); } finally { done(); } }
-  state() { const r = (a) => a.map((v) => Math.round(v * 1e4) / 1e4); return { cad: { playing: this.playing, rate: this.rate, things: this.things.map((t) => ({ kind: t.kind, values: { ...t.values }, position: r(t.holder.position.toArray()), turn: r(t.holder.quaternion.toArray()), scale: r(t.holder.scale.toArray()), colour: t.colour, clear: t.clear })) } }; }
+  state() { const r = (a) => a.map((v) => Math.round(v * 1e4) / 1e4); return { cad: { playing: this.playing, rate: this.rate, things: this.things.map((t) => ({ id: t.id, kind: t.kind, ...(t.raw ? { raw: t.raw, tint: t.tint } : {}), values: { ...t.values }, position: r(t.holder.position.toArray()), turn: r(t.holder.quaternion.toArray()), scale: r(t.holder.scale.toArray()), colour: t.colour, clear: t.clear })) } }; }
   apply({ cad: c } = {}) {
-    if (!c) return; this.clearAll(); const nums = (a, n) => Array.isArray(a) && a.length === n && a.every((v) => Number.isFinite(v) && Math.abs(v) < 1e4);
-    for (const s of (Array.isArray(c.things) ? c.things : []).slice(0, 300)) { if (!Object.hasOwn(SHAPES, s?.kind) && !Object.hasOwn(MACHINES, s?.kind)) continue; const t = this.add(s.kind, s.values ?? {}, nums(s.position, 3) ? s.position : [0, 0, 0]); if (nums(s.turn, 4) && Math.hypot(...s.turn) > 0.1) t.holder.quaternion.fromArray(s.turn).normalize(); if (nums(s.scale, 3)) t.holder.scale.fromArray(s.scale.map((v) => Math.max(0.02, Math.abs(v)))); if (Number.isInteger(s.colour)) t.colour = s.colour & 0xffffff; if (s.clear >= 0 && s.clear <= 90) t.clear = s.clear; this.paint(t); } if (c.rate >= 0 && c.rate <= 600) this.rate = c.rate; this.playing = !!c.playing; this.changed();
+    if (!c) return; this.clearAll(); for (const s of (Array.isArray(c.things) ? c.things : []).slice(0, 2000)) this.put(s); if (c.rate >= 0 && c.rate <= 600) this.rate = c.rate; this.playing = !!c.playing; this.changed();
   }
-  dispose() { this.gizmo?.detach(); this.gizmo?.dispose(); for (const t of this.things) { t.holder.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); t.material?.dispose(); } Object.values(this.m ?? {}).forEach((m) => m.dispose()); this.clay?.dispose(); this.lines?.dispose(); this.room?.dispose(); }
+  /** Makes one thing from its saved state, or brings the one with that id up to date. */
+  put(s) {
+    if (!s || (s.kind === 'mesh' ? !this.raws.has(s.raw) : !this.knows(s.kind))) return null;
+    const id = Number.isSafeInteger(s.id) && s.id > 0 ? s.id : undefined; let t = id ? this.things.find((x) => x.id === id) : null; const picked = !!t && this.selected === t;
+    if (t && (t.kind !== s.kind || (t.raw ?? null) !== (s.raw ?? null) || Object.keys(t.values).some((k) => t.values[k] !== s.values?.[k]))) { if (picked) this.select(null); this.free(t); this.things = this.things.filter((x) => x !== t); t = null; }
+    const fresh = !t; t ??= this.add(s.kind, s.values ?? {}, [0, 0, 0], { id, raw: s.raw }); const h = t.holder; if (nums(s.position, 3)) h.position.fromArray(s.position); if (nums(s.turn, 4) && Math.hypot(...s.turn) > 0.1) h.quaternion.fromArray(s.turn); if (nums(s.scale, 3) && s.scale.every((v) => Math.abs(v) > 1e-5)) h.scale.fromArray(s.scale);
+    if (Number.isInteger(s.colour) && (!t.model || s.tint)) t.colour = s.colour & 0xffffff; t.tint = !!t.model && !!s.tint; if (s.clear >= 0 && s.clear <= 100) t.clear = s.clear; this.paint(t); if (fresh && picked) this.select(t); return t;
+  }
+  drop(id) { const t = this.things.find((x) => x.id === id); if (!t) return; if (this.selected === t) this.select(null); this.free(t); this.things = this.things.filter((x) => x !== t); }
+  /** Changes when a thing's triangles or colours do. */
+  keyOf(t) { return JSON.stringify([t.kind, t.raw ?? 0, t.values, t.model ? (t.tint ? t.colour : 0) : t.colour]); }
+  /** A thing as plain coloured triangles, for saving and sharing. */
+  bake(t) {
+    if (t.model && !t.tint) return t.model.geometry; const turn = t.holder.children[0]?.userData.turn; turn?.(0); t.holder.updateMatrixWorld(true);
+    const back = t.holder.matrixWorld.clone().invert(), m = new THREE.Matrix4(), list = []; let size = 0; t.holder.traverse((o) => { if (o.isMesh && o.userData.full) { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(m.multiplyMatrices(back, o.matrixWorld)); list.push([g, o.userData.full.color]); size += g.attributes.position.count * 3; } });
+    const p = new Float32Array(size), q = new Float32Array(size), c = new Float32Array(size); let at = 0; for (const [g, k] of list) { p.set(g.attributes.position.array, at); q.set(g.attributes.normal.array, at); const col = t.model ? new THREE.Color(t.colour) : k; for (let i = 0; i < g.attributes.position.count; i++) col.toArray(c, at + i * 3); at += g.attributes.position.count * 3; g.dispose(); } turn?.(this.angle); return triangles(p, q, c);
+  }
+  /** Looks at everything there is. */
+  fit() { if (!this.things.length) return; const b = new THREE.Box3(); for (const t of this.things) b.expandByObject(t.holder); const r = b.getSize(new THREE.Vector3()).length() / 2; if (!(r > 0)) return; b.getCenter(this.view.goal.target); this.view.max = Math.max(90, r * 6); this.view.goal.distance = Math.min(this.view.max, Math.max(4, r * 2.6)); }
+  dispose() { this.gizmo?.detach(); this.gizmo?.dispose(); for (const t of this.things) { t.figure?.free(); t.figure?.at.removeFromParent(); t.holder.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); t.material?.dispose(); } Object.values(this.m ?? {}).forEach((m) => m.dispose()); this.clay?.dispose(); this.lines?.dispose(); this.room?.dispose(); }
+}
+const nums = (a, n) => Array.isArray(a) && a.length === n && a.every((v) => Number.isFinite(v) && Math.abs(v) < 1e4);
+/** Which scanned person stands in for one saved before the scans: the same choice as human-cast.js. */
+export function castOf(p) {
+  if (PEOPLE.includes(p?.kind)) return p.kind; const long = ['long', 'bun', 'ponytail', 'bob'].includes(p?.hair), dark = ['#3b2219', '#5f3424', '#8a5533'].includes(p?.skin), light = p?.skin === '#f0c8aa', hoodie = p?.outfit === 'hoodie';
+  if (p?.kind === 'worker') return 'sam'; if (p?.kind === 'scientist' || p?.outfit === 'labcoat') return 'joy'; if (p?.kind === 'child') return long ? 'ella' : 'kit'; if (p?.kind === 'dress') return 'nina'; if (p?.outfit === 'suit') return 'theo';
+  if (long) return light ? 'ada' : dark ? 'nina' : 'layla'; return hoodie ? 'tariq' : dark ? 'leo' : light ? 'ben' : 'max';
+}
+/** Plain triangles with position, normal and colour: the form both engines save. */
+export function triangles(position, normal, color) {
+  // Dropping the last few bits cannot be seen, and makes the file several times smaller.
+  for (const a of [position, normal, color]) { const n = new Uint32Array(a.buffer, a.byteOffset, a.length); for (let i = 0; i < n.length; i++) n[i] &= 0xfffff800; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(position, 3)); g.setAttribute('normal', new THREE.BufferAttribute(normal, 3)); g.setAttribute('color', new THREE.BufferAttribute(color, 3)); return g;
 }

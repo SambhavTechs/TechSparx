@@ -52,9 +52,10 @@ export function initCollab(app) {
   const settingsOf = (o) => ({ p: o.position.toArray(), q: o.quaternion.toArray(), k: o.scale.toArray(), u: o.userData });
   const signature = (o) => JSON.stringify(settingsOf(o));
   const inviteLink = (id) => {
-    const url = new URL(location.href);
+    const url = new URL(location.href), engine = url.searchParams.get('engine');
     url.search = '';
     url.hash = '';
+    if (engine) url.searchParams.set('engine', engine);
     url.searchParams.set('join', id);
     return url.toString();
   };

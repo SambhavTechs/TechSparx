@@ -42,10 +42,10 @@ import { initWalk } from './walk.js';
 import { initCircuit } from './circuit.js';
 import { initNeonCircuit } from './neon-circuit.js';
 import { initLook, giveFinish, microTexture } from './look.js';
-import { PEOPLE, makePerson, photoOf, initPeople } from './people.js';
+import { PEOPLE, makePerson, photoOf, initPeople, isKind } from './people.js';
 import * as people from './human-cast.js';
 import { initSit } from './sit.js';
-import { initAccounts } from './accounts.js';
+import { initAccounts, useKinds } from './accounts.js';
 import { initCollab } from './collab.js';
 import { initFriends } from './friends.js';
 import { initProfile } from './profile.js';
@@ -3449,6 +3449,7 @@ try {
   initNeonCircuit(app);       // the same circuit as a neon schematic in the flat 2D view
 } catch (error) { console.error('The circuit tools did not start', error); }
 initVision(app);
+useKinds({ param: (k) => !!PARAMETRIC[k], part: (k) => !!PARTS[k], person: isKind });
 initAccounts(app);
 initCollab(app);
 initFriends(app);

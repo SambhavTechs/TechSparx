@@ -151,7 +151,7 @@ Library models by [Kay Lousberg](https://www.kaylousberg.com) (CC0). Built with 
 
 Add `?engine=next` to the address to open the new WebGPU engine with the same buttons and panels. Without it, nothing changes.
 
-It has four workspaces: the Workshop (Shapes and Parts tabs), the Electronics Lab (Circuit button), the Character World (People tab) and the City Builder (Scapes tab). Accounts, chat, projects, sculpting, scanning and the online model library are only in the regular version.
+It has four workspaces: the Workshop (Shapes and Parts tabs), the Electronics Lab (Circuit button), the Character World (People tab) and the City Builder (Scapes tab). Accounts, chat, calls, friends, projects and building together work in both, with the same sign-in and the same saved projects: `src/engine/core/online.js` connects them. A project saved in one opens in the other. Sculpting, scanning and the online model library are only in the regular version.
 
 - The code is in `src/engine`. Settings, then Picture quality, chooses how many effects run. The picture is never drawn below full sharpness.
 - `scripts/blender_bake_pipeline.py` bakes light and detail levels for a model with Blender.
