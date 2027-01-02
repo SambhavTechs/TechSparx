@@ -109,14 +109,14 @@ function onBoxes(m, across, up, key) {
 /* ------------------------------------------------------------------- the town */
 
 export async function buildTown(kit, own) {
-  const { app, group, level: L, shared, updates, solid, unsolid, pause, focus, leafy } = kit, mood = kit.mood, night = mood.night;
+  const { app, group, level: L, shared, updates, solid, unsolid, pause, focus, leafy } = kit, mood = kit.mood, night = mood.night, C = kit.city ?? null;      // C: the new engine's own materials, buildings and lamps (src/engine/workspaces/outdoors.js)
   const plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }), metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.65 });
-  const goods = stock(), M = { shop: shopFront(night), sign: signs(night), road: asphalt(shared), pave: wet(paving(), shared, 0.5) };
-  for (const k of Object.keys(STYLE)) { M[k] = onBoxes(rooms(facade(k, night), shared, { kind: k === 'glass' ? 'office' : 'home', size: [STYLE[k].bay, FLOOR, k === 'glass' ? 8 : 4.6] }), STYLE[k].bay, FLOOR, k === 'glass' ? 'office' : 'home'); await pause(); }
-  rooms(M.shop, shared, { kind: 'shop', size: [4.4, 4.25, 6.5], goods }); onBoxes(M.shop, 4.4, 0, 'shop');
-  kit.mirrors.push(M.glass);
+  const goods = C ? null : stock(), M = C ? C.materials : { shop: shopFront(night), sign: signs(night), road: asphalt(shared), pave: wet(paving(), shared, 0.5) };
+  if (!C) for (const k of Object.keys(STYLE)) { M[k] = onBoxes(rooms(facade(k, night), shared, { kind: k === 'glass' ? 'office' : 'home', size: [STYLE[k].bay, FLOOR, k === 'glass' ? 8 : 4.6] }), STYLE[k].bay, FLOOR, k === 'glass' ? 'office' : 'home'); await pause(); }
+  if (!C) { rooms(M.shop, shared, { kind: 'shop', size: [4.4, 4.25, 6.5], goods }); onBoxes(M.shop, 4.4, 0, 'shop');
+  kit.mirrors.push(M.glass); }
   const neon = new THREE.MeshBasicMaterial({ toneMapped: true }), glowOf = () => new THREE.MeshStandardMaterial({ color: 0xfff1d6, emissive: 0xffd9a0, emissiveIntensity: 0 }), bulbs = glowOf();
-  M.sign.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aCell;').replace('#include <uv_vertex>', THREE.ShaderChunk.uv_vertex.replace(/vec3\(\s*\w+_UV,\s*1\s*\)/g, 'vec3( uv * vec2( 0.5, 0.125 ) + aCell, 1 )')); }; M.sign.customProgramCacheKey = () => 'signs-inst';
+  if (!C) { M.sign.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aCell;').replace('#include <uv_vertex>', THREE.ShaderChunk.uv_vertex.replace(/vec3\(\s*\w+_UV,\s*1\s*\)/g, 'vec3( uv * vec2( 0.5, 0.125 ) + aCell, 1 )')); }; M.sign.customProgramCacheKey = () => 'signs-inst'; }
 
   const cube = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0); cube.setAttribute('color', new THREE.BufferAttribute(new Float32Array(72).fill(1), 3));
   const box = (w, h, d, x, y, z, color) => tinted(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color), cyl = (a, b, h, n, x, y, z, color) => tinted(new THREE.CylinderGeometry(a, b, h, n).translate(x, y, z), color), iron = '#2e3336';
@@ -179,12 +179,12 @@ export async function buildTown(kit, own) {
   function place(r) {
     lots = []; lotMap = new Map();
     const dense = own.plan.density; if (dense < 0.03) return;
-    const most = Math.round(({ balanced: 130, high: 240, ultra: 380, max: 520 }[L.id] ?? 240) * (0.35 + 0.65 * dense)), heart = road.long * (0.35 + 0.3 * r());
+    const most = Math.round((C ? C.most : {  balanced: 130, high: 240, ultra: 380, max: 520 }[L.id] ?? 240) * (0.35 + 0.65 * dense)), heart = road.long * (0.35 + 0.3 * r());
     for (let row = 0; row < 3 && lots.length < most; row++) for (const side of [-1, 1]) {
       if (row > dense * 3.2) continue;
       let s = 14 + r() * 10;
       while (s < road.long - 14 && lots.length < most) {
-        const core = Math.exp(-(((s - heart) / (road.long * 0.22 + 60)) ** 2)), wide = 13 + r() * 13, deep = 13 + r() * 9, q = road.at(s, side * (WALK + 2.4 + deep / 2 + row * 27 + r() * 1.5)), yaw = Math.atan2(-q.dz, q.dx);
+        const core = Math.exp(-(((s - heart) / (road.long * 0.22 + 60)) ** 2)), [wide, deep] = C ? C.lot(r) : [13 + r() * 13, 13 + r() * 9], q = road.at(s, side * (WALK + 2.4 + deep / 2 + row * 27 + r() * 1.5)), yaw = Math.atan2(-q.dz, q.dx);
         s += wide + (r() < 0.75 ? 1.2 : 7 + r() * 16) + (1 - dense) * 26 * r();
         const l = { x: q.x, z: q.z, hx: wide / 2, hz: deep / 2, c: Math.cos(yaw), s: Math.sin(yaw), yaw, r: Math.hypot(wide, deep) / 2, base: q.y };
         if (Math.hypot(l.x, l.z) < 26 + l.r || Math.abs(l.x) > 500 || Math.abs(l.z) > 500) continue;        // the middle is for what you build yourself
@@ -192,7 +192,7 @@ export async function buildTown(kit, own) {
         const ground = kit.terrainAt(l.x, l.z); if (Math.abs(ground - q.y) > 5) continue;                    // no houses under a bridge or in a cliff
         if ([...lotsBy(l.x, l.z)].some((o) => !apart(l, o))) continue;
         l.base = Math.min(ground, ...corners(l).map(([x, z]) => kit.terrainAt(x, z)));
-        const tall = 2 + core * core * 26 * (0.4 + 0.75 * r()) * (0.45 + 0.75 * dense) + r() * 4 * dense; l.floors = Math.max(2, Math.round(tall));
+        const tall = 2 + core * core * 26 * (0.4 + 0.75 * r()) * (0.45 + 0.75 * dense) + r() * 4 * dense; l.floors = C ? C.floors(Math.round(tall)) : Math.max(2, Math.round(tall));
         l.name = l.floors > 11 ? (r() < 0.62 ? 'glass' : r() < 0.5 ? 'stone' : 'concrete') : ['brick', 'brick', 'stone', 'concrete', 'stucco'][Math.floor(r() * 5)];
         l.wall = WALLS[l.name][Math.floor(r() * WALLS[l.name].length)]; l.y0 = Math.max(ground, l.base) + 0.02; l.front = row === 0 ? -side : 0; l.top = l.y0 + SHOP + l.floors * FLOOR + 0.55;
         const n = Math.ceil(l.r / LOT); lots.push(l); for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) { const k = lotKey(l.x + i * LOT, l.z + j * LOT); if (!lotMap.has(k)) lotMap.set(k, []); if (!lotMap.get(k).includes(l)) lotMap.get(k).push(l); }
@@ -200,6 +200,7 @@ export async function buildTown(kit, own) {
     }
   }
   function raise(r) {
+    if (C) { tubes = C.raise({ lots, land, solid, r }); if (tubes) tubes.visible = !!mood.neon; homes = lots.length; return; }
     const by = Object.fromEntries(Object.keys(STYLE).map((k) => [k, []])), shops = [], trims = [], boards = [], glows = [];
     const put = (l, x, y, z, w, h, d) => [l.x + x * l.c + z * l.s, y, l.z - x * l.s + z * l.c, l.yaw, w, h, d];
     for (const l of lots) {
@@ -238,8 +239,8 @@ export async function buildTown(kit, own) {
   /* ---- lamps, trees and wild plants */
   function grove(fine, light, spots) {
     if (!spots.length) return;
-    const near = Math.min(spots.length, { balanced: 14, high: 30, ultra: 70, max: 120 }[L.id] ?? 30), A = new THREE.InstancedMesh(fine, leafy, near), B = new THREE.InstancedMesh(light, leafy, spots.length); A.frustumCulled = B.frustumCulled = false;
-    spots.forEach((_, i) => B.setColorAt(i, tone.setHSL(0.1, 0.2, 0.9))); for (let i = 0; i < near; i++) A.setColorAt(i, tone.setHSL(0.1, 0.2, 0.9));
+    const real_ = kit.tree && fine === treeFine, near = Math.min(spots.length, real_ ? kit.nearTrees : { balanced: 14, high: 30, ultra: 70, max: 120 }[L.id] ?? 30), A = real_ ? kit.tree(near) : new THREE.InstancedMesh(fine, leafy, near), B = new THREE.InstancedMesh(light, leafy, spots.length); A.frustumCulled = B.frustumCulled = false;
+    spots.forEach((_, i) => B.setColorAt(i, tone.setHSL(0.1, 0.2, 0.9))); if (!real_) for (let i = 0; i < near; i++) A.setColorAt(i, tone.setHSL(0.1, 0.2, 0.9));
     add(A, { cast: true }); add(B, { cast: true }); groves.push({ A, B, near, spots, x: 1e9, z: 1e9 });
   }
   function sortGroves(force) {
@@ -248,7 +249,7 @@ export async function buildTown(kit, own) {
       if (!force && Math.hypot(e.x - g.x, e.z - g.z) < 5) continue;
       g.x = e.x; g.z = e.z; const reach = (kit.level.near + 14) * (app.graphics?.detail ?? 1), far = { balanced: 330, high: 520, ultra: 800, max: 1200 }[L.id] ?? 520;
       let a = 0, b = 0; for (const s of g.spots) { const d = Math.hypot(s[0] - e.x, s[2] - e.z); if (d > far) continue; m4.compose(p4.set(s[0], s[1], s[2]), q4.setFromAxisAngle(UP, s[4]), s4.setScalar(s[3])); if (d < reach && a < g.near) g.A.setMatrixAt(a++, m4); else g.B.setMatrixAt(b++, m4); }
-      g.A.count = a; g.B.count = b; g.A.visible = a > 0; g.B.visible = b > 0; g.A.instanceMatrix.needsUpdate = g.B.instanceMatrix.needsUpdate = true;
+      g.A.count = a; g.B.count = b; g.A.visible = a > 0; g.B.visible = b > 0; for (const o of g.A.userData.rest ?? []) { o.count = a; o.visible = a > 0; } g.A.instanceMatrix.needsUpdate = g.B.instanceMatrix.needsUpdate = true;
     }
   }
   function furnish(r) {
@@ -266,18 +267,19 @@ export async function buildTown(kit, own) {
     }
     for (const [x, z, k, kind] of own.plan.plants) if (!road || (road.near(x, z)?.d ?? 99) > HALF + 1) wild(x, z, k, kind);
     grove(treeFine, treeFar, [...street, ...wood]); grove(pineFine, pineFar, pines); sortGroves(true);
-    many(lampShape, metal, lamps, (m, [x, y, z, t], i) => m.setMatrixAt(i, m4.compose(p4.set(x, y, z), q4.setFromAxisAngle(UP, t), s4.set(1, 1, 1))), { cast: true });
-    many(bulbShape, bulbs, lamps, (m, [x, y, z, t], i) => m.setMatrixAt(i, m4.compose(p4.set(x + Math.sin(t) * 2, y + 7.5, z + Math.cos(t) * 2), q4.setFromAxisAngle(UP, t), s4.set(1, 1, 1))));
-    pools_(); lampAt.length = 0; lampAt.push(...lamps.map(([x, y, z, t]) => [x + Math.sin(t) * 2, y + 7.2, z + Math.cos(t) * 2]));
+    if (C) C.lamps(lamps, land); else many(lampShape, metal, lamps, (m, [x, y, z, t], i) => m.setMatrixAt(i, m4.compose(p4.set(x, y, z), q4.setFromAxisAngle(UP, t), s4.set(1, 1, 1))), { cast: true });
+    if (!C) many(bulbShape, bulbs, lamps, (m, [x, y, z, t], i) => m.setMatrixAt(i, m4.compose(p4.set(x + Math.sin(t) * 2, y + 7.5, z + Math.cos(t) * 2), q4.setFromAxisAngle(UP, t), s4.set(1, 1, 1))));
+    pools_(); lampAt.length = 0; lampAt.push(...lamps.map(([x, y, z, t]) => [x + Math.sin(t) * arm, y + (C ? C.high : 7.2), z + Math.cos(t) * arm]));
   }
   // light on the ground under every lamp, and four real lights that follow whoever is looking
   const soft = (() => { const [cc, c] = paper(128), g = c.createRadialGradient(64, 64, 2, 64, 64, 64); g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, '#7a7a7a'); g.addColorStop(1, '#000'); c.fillStyle = g; c.fillRect(0, 0, 128, 128); return picture(cc); })();
-  const poolMat = new THREE.MeshBasicMaterial({ map: soft, color: 0xffb866, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), lampAt = [];
+  const poolMat = new THREE.MeshBasicMaterial({ map: soft, color: 0xffb866, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), lampAt = [], arm = C ? C.arm : 2;
   let pools = null;
-  function pools_() { pools = many(new THREE.PlaneGeometry(15, 15).rotateX(-PI / 2), poolMat, lamps, (m, [x, y, z, t], i) => m.setMatrixAt(i, m4.makeTranslation(x + Math.sin(t) * 2.4, y - KERB + 0.04, z + Math.cos(t) * 2.4)), { receive: false, veil: true }); }
+  function pools_() { pools = many(new THREE.PlaneGeometry(15, 15).rotateX(-PI / 2), poolMat, C ? [] : lamps, (m, [x, y, z, t], i) => m.setMatrixAt(i, m4.makeTranslation(x + Math.sin(t) * 2.4, y - KERB + 0.04, z + Math.cos(t) * 2.4)), { receive: false, veil: true }); }
   const real = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffc987, 0, 24, 1.7); group.add(l); return l; });
   function lightUp() {
-    const k = shared.uNight.value; for (const s of Object.keys(STYLE)) M[s].emissiveIntensity = k * 1.3; M.shop.emissiveIntensity = 0.12 + k; bulbs.emissiveIntensity = k > 0.3 ? 7 * k : 0; poolMat.color.set(mood.neon ? 0xc9a0ff : 0xffb866).multiplyScalar(k > 0.3 ? 0.2 * k : 0); if (pools) pools.visible = k > 0.3; for (const l of real) { l.visible = k > 0.3; l.intensity = 40 * k; }
+    const k = shared.uNight.value; if (C) { for (const l of real) { l.visible = k > 0.3; l.intensity = 40 * k; } if (tubes) tubes.visible = !!mood.neon || k > 0.8; return; }
+    for (const s of Object.keys(STYLE)) M[s].emissiveIntensity = k * 1.3; M.shop.emissiveIntensity = 0.12 + k; bulbs.emissiveIntensity = k > 0.3 ? 7 * k : 0; poolMat.color.set(mood.neon ? 0xc9a0ff : 0xffb866).multiplyScalar(k > 0.3 ? 0.2 * k : 0); if (pools) pools.visible = k > 0.3; for (const l of real) { l.visible = k > 0.3; l.intensity = 40 * k; }
     M.sign.emissiveIntensity = 0.05 + k * (mood.neon ? 1.5 : 0.75); if (tubes) tubes.visible = !!mood.neon || k > 0.8;
     if (land?.userData.wet) app.wetThings = shared.uWet.value > 0.4 ? land.userData.wet : [];
   }
@@ -337,7 +339,7 @@ export async function buildTown(kit, own) {
     playerCar: () => traffic?.mine() ?? null, carNear: (x, z, reach) => traffic?.near(x, z, reach) ?? null, borrow: (c) => traffic?.borrow(c) ?? null, bump: (at, rad) => traffic?.bump(at, rad) ?? walkers?.bump(at, rad) ?? null,
     partner: (at, yaw) => walkers?.partner(at, yaw) ?? null, stand: (p) => walkers.stand(p),
     populate(on) { traffic?.show(on); walkers?.show(on); },
-    release() { clearLand(); app.wetThings = []; for (const g of keepShapes) g.dispose(); for (const m of [...Object.values(M), plain, metal, neon, bulbs, poolMat]) { for (const k of ['map', 'bumpMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) m[k]?.dispose(); m.dispose(); } goods.wall.dispose(); goods.show.dispose(); },
+    release() { clearLand(); app.wetThings = []; for (const g of keepShapes) g.dispose(); for (const m of [...Object.values(M), plain, metal, neon, bulbs, poolMat]) { for (const k of ['map', 'bumpMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) m[k]?.dispose(); m.dispose(); } goods?.wall.dispose(); goods?.show.dispose(); },
   };
   rebuild(); await pause();
   const life = await import('./road-life.js');

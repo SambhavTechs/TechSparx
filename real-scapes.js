@@ -220,16 +220,16 @@ export function initViewSwitch(app) {
   bar.id = 'viewSwitch';
   bar.innerHTML = `<div class="duo" role="group" aria-label="Where you build">
       <button type="button" data-place="cad" data-tip="A dark, plain studio with hairline squares. Best for exact work.">Studio CAD</button>
-      <button type="button" data-place="real" data-tip="A sunlit courtyard with puddles, grass and mountains.">Real World</button></div>`;
+      <button type="button" data-place="real" data-tip="Your build outdoors, in the place you used last. More are in the Scapes tab.">Real World</button></div>`;
   $('#topbar .spacer').before(bar);
   $('#clearBtn').insertAdjacentHTML('beforebegin', `<button type="button" class="btn" id="populationBtn" data-tip="People and traffic on the open maps. Off leaves the streets empty."></button>
     <button type="button" class="btn" id="clearCrowdBtn" data-tip="Takes away the people and cars you added. Undo brings them back."><span>Clear NPCs &amp; Cars</span></button>`);      // in the More menu
 
-  let last = localStorage.getItem('techsparxRealPlace') || 'courtyard', on = localStorage.getItem('techsparxPopulation') !== 'off', shown = '';
+  const first = app.scapes.list.some((s) => s.id === 'courtyard') ? 'courtyard' : 'highland'; let last = localStorage.getItem('techsparxRealPlace') || first, on = localStorage.getItem('techsparxPopulation') !== 'off', shown = '';
   bar.addEventListener('click', (e) => {
     const go = e.target.closest('[data-place]')?.dataset.place;
     if (go === 'cad') app.scapes.choose('studio');
-    if (go === 'real' && app.scapes.current === 'studio') app.scapes.choose(app.scapes.list.some((s) => s.id === last) ? last : 'courtyard');
+    if (go === 'real' && app.scapes.current === 'studio') app.scapes.choose(app.scapes.list.some((s) => s.id === last) ? last : first);
   });
 
   /* people and traffic */
@@ -254,11 +254,13 @@ export function initViewSwitch(app) {
 
   /* the studio's own look */
   const { floor, grid } = app;
+  if (floor?.material) {                                     // the new engine has a studio of its own
   const charcoal = new THREE.Color(0x1c1e22);
   floor.material.color.copy(charcoal);
   const lines = grid.geometry.attributes.color, faint = new THREE.Color(0x3b4048), axis = new THREE.Color(0x4f7f8c);
   for (let i = 0; i < lines.count; i++) { const c = lines.getY(i) > lines.getX(i) * 1.6 && lines.getZ(i) > 0.5 ? axis : faint; lines.setXYZ(i, c.r, c.g, c.b); }
   lines.needsUpdate = true;
+  }
 
   // the seams of the picked shape: only edges where the surface really turns
   const seams = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x59e4ff, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1 }));

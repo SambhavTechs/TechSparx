@@ -28,7 +28,7 @@ function busy(text) { const b = $('#busy'); if (!b) return; b.hidden = !text; if
 const download = (blob, name) => { const a = make('a', { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 
 /* Which workspace each library tab opens, and which of its sections it lists. */
-const TABS = { shapes: ['cad', ['Shapes', 'Look']], parts: ['cad', ['Machine Parts', 'Moving Machines', 'Parts that Lock Together', 'Custom Shapes', 'Electronics Parts']], people: ['character', null], scapes: ['city', null] };
+const TABS = { shapes: ['cad', ['Shapes', 'Look']], parts: ['cad', ['Machine Parts', 'Moving Machines', 'Parts that Lock Together', 'Custom Shapes', 'Electronics Parts']], people: ['cad', ['People']], scapes: ['cad', ['Scapes']] };
 const ROOMS = { cad: ['Workshop', 'Shapes, machine parts and moving mechanisms.'], electronics: ['Electronics Lab', 'An Arduino, a breadboard and live circuits.'], character: ['Character World', 'Walk, run and drive as a real scanned person.'], city: ['City Builder', 'Roads, buildings, traffic and flythroughs.'] };
 const SHAPE_TOOLS = ['move', 'resize', 'rotate'], SHOP_TOOLS = ['sculpt', 'hole', 'precise'];
 const PART_GROUPS = { generators: 'Custom Shapes', electronics: 'Electronics Parts' };
@@ -38,8 +38,9 @@ async function start() {
   const engine = await createRenderer(viewport, { quality: choice, forceWebGL: new URLSearchParams(location.search).get('gl') === '1' });
   const foley = new Foley(), manager = new SceneManager(engine, { onNotice: say, auto: choice === 'auto', onFrame });
   // The Workshop's objects and tools live as long as the page does; the other places are made when they are opened.
-  const shop = () => manager.current?.name === 'cad', run = gate(shop), core = run(() => createCore({ engine, $, $$, say, metal: isMetal })), shelf = make('section', { id: 'cadSection' }, make('h3', { textContent: 'Part Workshop' }), make('div', { className: 'grid', id: 'cadGrid' }));
-  const kit = startTools(core, { active: shop, shelf, engine, busy });
+  const shop = () => manager.current?.name === 'cad', run = gate(shop), core = run(() => createCore({ engine, $, $$, say, metal: isMetal })), shelf = (id, title, grid) => make('section', { id }, make('h3', { textContent: title }), make('div', { className: 'grid', id: grid })), shelves = { parts: shelf('cadSection', 'Part Workshop', 'cadGrid'), people: shelf('peopleSection', 'People', 'peopleGrid'), scapes: make('div', { id: 'worldShelf' }, shelf('scapesSection', 'Scapes: surroundings', 'scapesGrid')) };
+  core.pipeline = manager.pipeline;
+  const kit = startTools(core, { active: shop, shelves: Object.values(shelves), engine, busy });
   const closers = [...core.app.closers];
   const rooms = { character: (e) => new CharacterWorld(e, { foley, person: store.get('techsparx-next-person') ?? 'ada' }), electronics: (e) => new ElectronicsLab(e, { foley }), cad: (e) => new CadStudio(e, { core }), city: (e) => new SplineCity(e, { foley }) };
   const wire = (w) => { w.say = say; w.title = ROOMS[w.name][0]; online?.wire(w); w.changed = (quick) => { if (w === manager.current || !manager.current) refresh(quick); }; return w; };
@@ -58,19 +59,20 @@ async function start() {
       catch (error) { console.error(error); busy(''); say(`${ROOMS[name][0]} could not open. Check your internet connection and try again.`); return null; }
       busy('');
     }
-    $('#motionPanel').hidden = true; $$('#picked *').forEach((el) => { if (name === 'cad') el.style.display = ''; }); $('#circuitPanel').hidden = name !== 'electronics'; $('#circuitBtn')?.classList.toggle('active', name === 'electronics'); document.body.classList.remove('wiring'); $('#wireColors').replaceChildren(...wireSets[name === 'electronics' ? 'lab' : 'shop']); if (name === 'electronics') for (const id of ['#circuitSample', '#boardSample', '#pcSample']) $(id).hidden = false; circuit(); foley.silence();
-    store.set('techsparx-next-room', name); library(); refresh(); if (note && now().hint) say(now().hint); return now();
+    $('#motionPanel').hidden = true; for (const q of ['#viewSwitch', '#populationBtn', '#clearCrowdBtn']) if ($(q)) $(q).style.display = name === 'cad' ? '' : 'none'; $$('#picked *').forEach((el) => { if (name === 'cad') el.style.display = ''; }); $('#circuitPanel').hidden = name !== 'electronics'; $('#circuitBtn')?.classList.toggle('active', name === 'electronics'); document.body.classList.remove('wiring'); $('#wireColors').replaceChildren(...wireSets[name === 'electronics' ? 'lab' : 'shop']); if (name === 'electronics') for (const id of ['#circuitSample', '#boardSample', '#pcSample']) $(id).hidden = false; circuit(); foley.silence();
+    store.set('techsparx-next-room', name); if (TABS[tab]?.[0] !== name && (tab !== 'models' || name === 'cad')) tab = name === 'cad' ? 'shapes' : 'models'; library(); refresh(); if (note && now().hint) say(now().hint); return now();
   }
 
   /* ------------------------------------------------------------ library */
   function card({ name, tip, image, add }) { const b = make('button', { className: 'item', type: 'button', title: tip ?? '' }); if (image) { const i = make('img', { src: image, alt: '', loading: 'lazy' }); i.onload = () => i.classList.add('ready'); b.append(i); } b.append(make('span', { className: 'name', textContent: name })); if (!image && tip) b.append(make('small', { textContent: tip })); b.onclick = async () => { try { await add(); refresh(); } catch (e) { console.error(e); say('That could not be added. Please try again.'); } }; return b; }
   function library() {
     const box = $('#sections'), find = ($('#search')?.value ?? '').trim().toLowerCase(), groups = new Map(), w = now(); box.replaceChildren(); $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
-    if (tab === 'models') groups.set('Workspaces', Object.entries(ROOMS).map(([k, [name, tip]]) => ({ name, tip, add: () => { tab = Object.keys(TABS).find((t) => TABS[t][0] === k) ?? 'models'; return open(k); } })));
-    const only = w?.name === 'electronics' ? null : TABS[tab]?.[1];
-    if (w && tab !== 'models' || w?.name === 'electronics') for (const i of shop() ? [...w.items, ...locking] : w.items) if (!only || only.includes(i.section) || find) groups.set(i.section, [...(groups.get(i.section) ?? []), i]);
+    if (tab === 'models') groups.set('Workspaces', Object.entries(ROOMS).map(([k, [name, tip]]) => ({ name, tip, add: () => { tab = k === 'cad' ? 'shapes' : 'models'; return open(k); } })));
+    const only = shop() ? TABS[tab]?.[1] : null, place = (k) => groups.set(ROOMS[k][0], [{ name: ROOMS[k][0], tip: ROOMS[k][1], add: () => { tab = 'models'; return open(k); } }]);
+    if (w && (tab !== 'models' || !shop())) for (const i of shop() ? [...w.items, ...locking] : w.items) if (!only || only.includes(i.section) || find) groups.set(i.section, [...(groups.get(i.section) ?? []), i]);
     for (const [title, list] of groups) { const some = list.filter((i) => !find || `${i.name} ${i.tip ?? ''}`.toLowerCase().includes(find)); if (!some.length) continue; const grid = make('div', { className: 'grid' }); grid.append(...some.map(card)); box.append(make('section', {}, make('h3', { textContent: title }), grid)); }
-    if (shop() && tab === 'parts') { for (const b of shelf.querySelectorAll('.item')) b.hidden = !!find && !b.dataset.search.includes(find); box.append(shelf); }
+    const mine = shop() ? shelves[tab] : null; if (mine) { for (const b of mine.querySelectorAll('.item')) b.hidden = !!find && !(b.dataset.search ?? b.textContent.toLowerCase()).includes(find); const worlds = mine.querySelector('#worldsSection'); if (worlds) worlds.hidden = false; box.append(mine); }
+    if (mine && !find && (tab === 'people' || tab === 'scapes')) { place(tab === 'people' ? 'character' : 'city'); const [title, [i]] = [...groups].at(-1); box.append(make('section', {}, make('h3', { textContent: title }), make('div', { className: 'grid' }, card(i)))); }
     searchOnline(box, find); if (!box.children.length) box.append(make('p', { className: 'note', textContent: 'Nothing here matches that.' }));
   }
   /* Poly Pizza, an outside library of free models, searched with the student's own key (Settings). */
@@ -128,16 +130,16 @@ async function start() {
 
   /* --------------------------------------------------------- tools, view */
   async function tool(name) {
-    const w = now(); if (name === 'ground') { tab = 'people'; const c = await open('character', false); c?.select(c.sky); return mark(name); }
+    const w = now();
     if (w?.name === 'city' && [...SHAPE_TOOLS, 'build'].includes(name)) { w.tool(name); return mark(name); }
     if (SHAPE_TOOLS.includes(name) && !shop()) return mark(name);
-    if (!SHAPE_TOOLS.includes(name) && !SHOP_TOOLS.includes(name) && name !== 'build' && !core.app.pointerTools[name]) return regular();
+    if (!SHAPE_TOOLS.includes(name) && !SHOP_TOOLS.includes(name) && name !== 'build' && !core.app.pointerTools[name]) return;
     if (!shop()) { tab = 'shapes'; if (!await open('cad', false)) return; } core.app.setTool(name);
   }
   const mark = (name) => $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === name)); $$('.tool').forEach((b) => on(b, 'click', () => tool(b.dataset.tool)));
-  $$('#viewButtons [data-view]').forEach((b) => on(b, 'click', () => now()?.view.press(b.dataset.view))); on('#blueprintBtn', 'click', () => { const v = now()?.view; if (!v) return; const flat = v.goal.pitch > 1.45; v.goal.pitch = flat ? v.home.pitch : 1.5; v.goal.yaw = flat ? v.home.yaw : 0; }); on('#diveBtn', 'click', () => { const w = now(); if (shop()) return; if (w?.dive) w.dive(); else w?.view.zoom(w.view.goal.distance < 6 ? 2.6 : 0.38); });
+  $$('#viewButtons [data-view]').forEach((b) => on(b, 'click', () => now()?.view.press(b.dataset.view))); on('#blueprintBtn', 'click', () => { if (shop()) return; const v = now()?.view; if (!v) return; const flat = v.goal.pitch > 1.45; v.goal.pitch = flat ? v.home.pitch : 1.5; v.goal.yaw = flat ? v.home.yaw : 0; }); on('#diveBtn', 'click', () => { const w = now(); if (shop()) return; if (w?.dive) w.dive(); else w?.view.zoom(w.view.goal.distance < 6 ? 2.6 : 0.38); });
   for (const id of ['#scanBtn', '#handBtn', '#exportBtn', '#topBtn', '#fitBtn']) on(id, 'click', async () => { if (shop()) return; tab = 'shapes'; if (await open('cad', false)) $(id).click(); });
-  on('#playGameBtn', 'click', () => { tab = 'people'; open('character'); });
+  on('#playGameBtn', 'click', async () => { if (shop()) return; tab = 'shapes'; if (await open('cad', false)) core.app.game?.play(); });
 
   /* ------------------------------------------------- motion and circuits */
   // Gears and motors are run by motion.js. Machines made in this engine run by themselves and share its buttons.
@@ -160,14 +162,12 @@ async function start() {
   const frame = () => { const w = now(); manager.pipeline.render({ sun: w.world?.direction ?? null, sunPower: w.world?.sunPower ?? 0, focus: w.view.focus }); }; core.picture = frame;
   /** Draws without the grid and the blue outlines, then puts them back. */
   const clean = (draw) => { const hide = shop() ? [core.app.grid, ...core.app.overlays, ...core.app.hiddenInPictures.flatMap((list) => list()), ...core.world.children.filter((o) => o.userData.hole)].filter((o) => o?.visible) : []; hide.forEach((o) => { o.visible = false; }); try { frame(); return draw(); } finally { hide.forEach((o) => { o.visible = true; }); } };
-  const snap = () => new Promise((done) => { clean(() => engine.canvas.toBlob(done, 'image/png')); }); for (const id of ['#pictureBtn', '#viewPhotoBtn']) on(id, 'click', async () => { if (!now()) return; const b = await snap(); b ? download(b, 'techsparx.png') : say('The picture could not be saved.'); });
+  const snap = () => new Promise((done) => { clean(() => engine.canvas.toBlob(done, 'image/png')); }); for (const id of ['#pictureBtn', '#viewPhotoBtn']) on(id, 'click', async () => { if (!now() || (id === '#viewPhotoBtn' && shop())) return; const b = await snap(); b ? download(b, 'techsparx.png') : say('The picture could not be saved.'); });
   on('#presentBtn', 'click', () => { if (shop()) return; spinning = true; stage.requestFullscreen?.().catch(() => {}); say('Press Esc to stop.'); }); document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) spinning = false; });
   on('#shareBtn', 'click', (e) => { e.stopPropagation(); const m = $('#shareMenu'); m.hidden = !m.hidden; $('#shareBtn').setAttribute('aria-expanded', String(!m.hidden)); }); document.addEventListener('click', () => { if ($('#shareMenu')) $('#shareMenu').hidden = true; });
-  on('#settingsBtn', 'click', () => { $('#settings').hidden = false; $('#apiKey').value = store.get('polyPizzaKey') ?? ''; $('#proxyUrl').value = store.get('polyPizzaProxy') ?? ''; $('#qualitySelect').value = store.get('techsparx-next-quality') ?? 'high'; }); on('#settingsCancel', 'click', () => { $('#settings').hidden = true; }); on('#settingsForm', 'submit', async (e) => { e.preventDefault(); $('#settings').hidden = true; store.set('polyPizzaKey', $('#apiKey').value.trim()); store.set('polyPizzaProxy', $('#proxyUrl').value.trim()); library(); const q = $('#qualitySelect').value; if (q === (store.get('techsparx-next-quality') ?? 'high')) return; store.set('techsparx-next-quality', q); busy('Changing the picture quality'); try { await manager.quality(pickTier(q, { webgpu: engine.gpu }).name, q === 'auto'); } catch (err) { console.error(err); say('That could not be changed. Refresh the page.'); } busy(''); refresh(); library(); });
+  $('#qualitySelect').querySelector('[value=high]').textContent = 'Ultra: sharp and smooth'; $('#qualitySelect').add(new Option('Cinema: bounce light, mirrors and blur. Slower, for strong graphics cards', 'cinema'), 2);
+  on('#settingsBtn', 'click', () => { $('#settings').hidden = false; $('#apiKey').value = store.get('polyPizzaKey') ?? ''; $('#proxyUrl').value = store.get('polyPizzaProxy') ?? ''; $('#qualitySelect').value = store.get('techsparx-next-quality') ?? 'high'; }); on('#settingsCancel', 'click', () => { $('#settings').hidden = true; }); on('#settingsForm', 'submit', async (e) => { e.preventDefault(); $('#settings').hidden = true; store.set('polyPizzaKey', $('#apiKey').value.trim()); store.set('polyPizzaProxy', $('#proxyUrl').value.trim()); library(); const q = $('#qualitySelect').value; if (q === (store.get('techsparx-next-quality') ?? 'high')) return; store.set('techsparx-next-quality', q); busy('Changing the picture quality'); try { await manager.quality(pickTier(q, { webgpu: engine.gpu }), q === 'auto'); } catch (err) { console.error(err); say('That could not be changed. Refresh the page.'); } busy(''); refresh(); library(); });
   on('#helpBtn', 'click', () => { $('#welcome').hidden = false; }); on('#welcomeClose', 'click', () => { $('#welcome').hidden = true; }); on('#welcomeTour', 'click', () => { $('#welcome').hidden = true; if (!online) say(now()?.hint ?? ''); });
-
-  /* Anything else on the page belongs to features that only the older version has. */
-  const regular = () => say('This is in the older version of TechSparx. Add ?engine=old to the address to use it.');
 
   /* ------------------------------------------------------------ pointer */
   const rayFor = (e) => { const r = engine.canvas.getBoundingClientRect(), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), now().view.camera); return ray; }; let down = null, grab = null;
@@ -191,7 +191,7 @@ async function start() {
   try { online = startOnline({ core, say, refresh: () => refresh(), open, manager, busy: () => editing || !!grab || (!shop() && now()?.view.enabled === false), picture, download }); kit.withProject(online.app); addEventListener('beforeunload', (e) => { if (online.app.isDirty()) e.preventDefault(); }); setInterval(() => $('#saveBtn').classList.toggle('unsaved', online.app.isDirty()), 1500); }
   catch (error) { console.error(error); say('Accounts and chat could not start. Refresh the page to try again.'); }
 
-  const room = store.get('techsparx-next-room'); tab = Object.keys(TABS).find((t) => TABS[t][0] === room) ?? (room === 'electronics' ? 'models' : 'shapes');
+  const room = store.get('techsparx-next-room'); tab = !room || room === 'cad' ? 'shapes' : 'models';
   if (!await open(Object.hasOwn(ROOMS, room ?? '') ? room : 'cad') && !now()) { tab = 'shapes'; await open('cad'); }
   circuit(); window.techSparxReady = true;
 }

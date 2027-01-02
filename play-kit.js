@@ -75,6 +75,7 @@ export function initPlayKit(app) {
     const m = o.material;
     if (m.userData.land) return;
     m.userData.land = true;
+    if (app.effects) { app.effects.land(m, clock.uTime); return; }
     const before = m.onBeforeCompile;
     m.onBeforeCompile = (s, r) => {
       before?.call(m, s, r);
@@ -100,7 +101,7 @@ export function initPlayKit(app) {
   }
 
   // the brush: a ring that lies on the ground, with a soft fill
-  const N = 72, ringAt = new Float32Array(N * 3), ring = new THREE.LineLoop(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(ringAt, 3)), new THREE.LineBasicMaterial({ color: 0x40e0ff, transparent: true, depthTest: false }));
+  const N = 72, ringAt = new Float32Array((N + 1) * 3), ring = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(ringAt, 3)), new THREE.LineBasicMaterial({ color: 0x40e0ff, transparent: true, depthTest: false }));
   const fill = new THREE.Mesh(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x40e0ff, transparent: true, opacity: 0.12, depthWrite: false, depthTest: false }));
   const brush = new THREE.Group(); brush.add(ring, fill); brush.visible = false; ring.frustumCulled = fill.frustumCulled = false; ring.renderOrder = fill.renderOrder = 20;
   scene.add(brush); app.overlays.push(brush); app.hiddenInPictures.push(() => [brush]);
@@ -121,7 +122,7 @@ export function initPlayKit(app) {
     last = p;
     brush.visible = active() && !!p && ['raise', 'lower', 'flatten', 'paint'].includes(set.mode);
     if (!brush.visible) return;
-    for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2, x = p.x + Math.cos(a) * set.size, z = p.z + Math.sin(a) * set.size; ringAt[i * 3] = x; ringAt[i * 3 + 1] = app.terrain.heightAt(x, z) + 0.04; ringAt[i * 3 + 2] = z; }
+    for (let i = 0; i <= N; i++) { const a = (i / N) * Math.PI * 2, x = p.x + Math.cos(a) * set.size, z = p.z + Math.sin(a) * set.size; ringAt[i * 3] = x; ringAt[i * 3 + 1] = app.terrain.heightAt(x, z) + 0.04; ringAt[i * 3 + 2] = z; }
     ring.geometry.attributes.position.needsUpdate = true;
     fill.visible = app.terrain.heightAt(p.x, p.z) < 0.15;             // a flat disc only makes sense on flat ground
     fill.position.set(p.x, app.terrain.heightAt(p.x, p.z) + 0.03, p.z); fill.scale.setScalar(set.size);

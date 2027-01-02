@@ -182,9 +182,11 @@ const PICK = `
   }`;
 
 // Adds the surface layer to a shape's own material, after whatever that material already does.
+let effects = null;               // how the new engine draws the same surfaces
 function layer(m) {
   if (m.userData.living) return m.userData.living;
   const u = m.userData.living = { uTile: { value: tileTexture() }, uSwN: { value: 0 }, uSwFrom: vecs(THREE.Vector3), uSwTint: vecs(THREE.Color), uSwJoint: vecs(THREE.Color), uSwA: vecs(THREE.Vector4), uSwB: vecs(THREE.Vector4), uSwC: vecs(THREE.Vector2) };
+  if (effects) { effects.surfaces(m, u); return u; }
   const before = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m)();
   m.onBeforeCompile = (shader, renderer) => {
     before?.call(m, shader, renderer);
@@ -526,6 +528,7 @@ function libraryScene(url) {
 /* ===================================================================== app */
 
 function init(app) {
+  effects = app.effects ?? null;
   const { $, state, world, scene, camera, renderer } = app;
 
   /* ------------------------------------------------------ putting one down */
@@ -644,7 +647,7 @@ function init(app) {
   /* --------------------------------------------------- lights and shades */
 
   const lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffc98a, 0, 7.5, 1.7); scene.add(l); return l; });
-  const coneMaterial = new THREE.ShaderMaterial({
+  const coneMaterial = effects ? new THREE.MeshBasicMaterial({ color: 0xffbd6b, transparent: true, opacity: 0.05, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }) : new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: 'varying float vH; varying vec3 vN, vE; void main() { vH = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vE = -mv.xyz; gl_Position = projectionMatrix * mv; }',
     fragmentShader: 'varying float vH; varying vec3 vN, vE; void main() { float soft = pow(abs(dot(normalize(vN), normalize(vE))), 1.6); gl_FragColor = vec4(vec3(1.0, 0.74, 0.42) * pow(max(vH, 0.0), 1.7) * soft * 0.3, 1.0); }',

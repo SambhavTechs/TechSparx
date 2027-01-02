@@ -1,6 +1,6 @@
 // Light and picture: sun shadows, planar reflections, six-direction light probes,
-// contact shade (GTAO), screen-space bounce light (SSGI), sun shafts, bloom,
-// depth of field, AgX and sharpening.
+// screen-space bounce light and contact shade (SSGI), sun shafts, bloom,
+// depth of field, ACES tone mapping and sharpening.
 //
 // Each quality level builds one fixed graph. If a graph fails on someone's
 // graphics driver the next simpler one is used, down to a plain render, so the
@@ -8,9 +8,8 @@
 import * as THREE from 'three/webgpu';
 import {
   pass, mrt, output, diffuseColor, normalView, velocity, directionToColor, colorToDirection, sample, screenUV, uniform, vec2, vec3, vec4, float,
-  builtinAOContext, smoothstep, luminance, reflector, texture, positionWorld, normalWorld, clamp, mix, step, convertToTexture, length, cameraPosition, pow,
+  smoothstep, luminance, reflector, texture, positionWorld, normalWorld, clamp, mix, step, convertToTexture, length, cameraPosition, pow,
 } from 'three/tsl';
-import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
@@ -18,9 +17,55 @@ import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { radialBlur } from 'three/addons/tsl/display/radialBlur.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
-import { finish } from './renderer.js';
+import { finish, tone } from './renderer.js';
+
+/* -------------------------------------------------------- resting shadows */
+
+/**
+ * Shadow maps are drawn again only when something that casts a shadow, or a light,
+ * has changed. WebGPU keeps this switch on each light's shadow, not on the renderer.
+ * Every frame this takes a fingerprint of the casters, without making any objects.
+ */
+const asFloat = new Float32Array(1), asBits = new Int32Array(asFloat.buffer);
+class RestingShadows {
+  constructor() { this.shadows = []; this.visit = (o) => this.look(o); this.reset(); }
+  /** A new scene: keep drawing for a moment while its textures arrive. */
+  reset() { this.print = 0; this.was = null; this.left = 90; this.shadows.length = 0; }
+  add(v) { asFloat[0] = v; const h = Math.imul(this.print ^ asBits[0], 0x01000193); this.print = h ^ (h >>> 15); }
+  matrix(e) { for (let c = 0; c < 16; c += 4) { this.add(e[c]); this.add(e[c + 1]); this.add(e[c + 2]); } }
+  material(m) { this.add(m.id); this.add(m.version); if (m.alphaTest > 0) { this.add(m.map?.version ?? 0); this.add(m.alphaMap?.version ?? 0); } }
+  place(o) { const e = o.matrixWorld.elements; for (let i = 12; i < 15; i++) this.add(Math.round(e[i] * 1000)); }
+  look(o) {
+    if (!o.castShadow) return;
+    if (o.isLight) {
+      const s = o.shadow; if (!s) return;
+      this.shadows.push(s); this.add(o.id); this.place(o); if (o.target) this.place(o.target);
+      this.add(s.camera.projectionMatrix.elements[0]); this.add(s.mapSize.x);
+      const parts = s.shadowNode?.lights;                                      // cascades follow the camera
+      if (parts) { for (const l of parts) this.shadows.push(l.shadow); this.matrix(this.camera.matrixWorld.elements); this.add(this.camera.projectionMatrix.elements[0]); this.add(this.camera.projectionMatrix.elements[5]); }
+      return;
+    }
+    const g = o.geometry; if (!g) return;
+    this.add(o.id); this.add(g.id); this.matrix(o.matrixWorld.elements);
+    for (const k in g.attributes) { const a = g.attributes[k]; this.add((a.data ?? a).version); }
+    if (g.index) this.add(g.index.version); this.add(g.drawRange.count);
+    if (Array.isArray(o.material)) for (const m of o.material) this.material(m); else if (o.material) this.material(o.material);
+    if (o.isInstancedMesh) { this.add(o.count); this.add(o.instanceMatrix.version); }
+    if (o.morphTargetInfluences) for (const v of o.morphTargetInfluences) this.add(v);
+    if (o.isSkinnedMesh) for (const b of o.skeleton.bones) { const e = b.matrixWorld.elements; for (let c = 0; c < 8; c += 4) { this.add(e[c]); this.add(e[c + 1]); this.add(e[c + 2]); } this.add(e[12]); this.add(e[13]); this.add(e[14]); }
+  }
+  update(scene, camera) {
+    this.camera = camera; this.print = 17; this.shadows.length = 0; scene.traverseVisible(this.visit);
+    // Two frames, because positions are worked out during the drawing that follows.
+    if (this.print !== this.was) { this.was = this.print; this.left = Math.max(this.left, 2); }
+    const draw = this.left > 0; if (draw) this.left--;
+    for (const s of this.shadows) { s.autoUpdate = false; if (draw) s.needsUpdate = true; }
+  }
+}
 
 /* ------------------------------------------------------------------ sun */
+
+const ORIGIN = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 
 /** A sun whose shadow stays sharp around whatever the camera is looking at. */
 export class SunLight {
@@ -42,16 +87,15 @@ export class SunLight {
     }
     scene.add(this.light, this.light.target);
     this.direction = new THREE.Vector3(0.55, 0.74, 0.38).normalize();
-    this.texel = reach / tier.shadow;
-    this._view = new THREE.Matrix4(); this._p = new THREE.Vector3();
+    this.step = (reach / tier.shadow) * 64;                  // whole texels, and far enough apart that the map can rest
+    this._view = new THREE.Matrix4(); this._back = new THREE.Matrix4(); this._p = new THREE.Vector3();
   }
   aim(direction, focus) {
     this.direction.copy(direction).normalize();
     const p = this._p.copy(focus);
     // Step the shadow map in whole texels, or its edges crawl as the camera moves.
-    this._view.lookAt(this.direction, new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
-    const back = this._view.clone().invert();
-    p.applyMatrix4(back); p.x = Math.round(p.x / this.texel) * this.texel; p.y = Math.round(p.y / this.texel) * this.texel; p.applyMatrix4(this._view);
+    this._view.lookAt(this.direction, ORIGIN, UP);
+    p.applyMatrix4(this._back.copy(this._view).invert()).divideScalar(this.step).round().multiplyScalar(this.step).applyMatrix4(this._view);
     this.light.target.position.copy(p);
     this.light.position.copy(p).addScaledVector(this.direction, 110);
     this.light.target.updateMatrixWorld(); this.light.updateMatrixWorld();
@@ -197,11 +241,11 @@ export class Pipeline {
       sun: uniform(new THREE.Vector2(0.5, 0.8)), rays: uniform(0), exposure: uniform(1),
       focus: uniform(6), focal: uniform(6), bokeh: uniform(1.2), sharp: uniform(0.45), bloom: uniform(0.22), vignette: uniform(0.22),
     };
-    this._v = new THREE.Vector3();
+    this._v = new THREE.Vector3(); this._ahead = new THREE.Vector3(); this.resting = new RestingShadows();
   }
   /** Draw this scene from now on. */
   show(scene, camera, look = {}) {
-    this.scene = scene; this.camera = camera; this.look = look;
+    this.scene = scene; this.camera = camera; this.look = look; this.resting.reset();
     this.u.exposure.value = look.exposure ?? 1;
     this.u.bloom.value = look.bloom ?? 0.22;
     this.u.vignette.value = look.vignette ?? 0.22;
@@ -216,7 +260,7 @@ export class Pipeline {
       post.outputColorTransform = false;
       let picture, viewZ;
       if (tier.ssgi) {
-        // High: one pass with everything the screen-space effects need, smoothed over time.
+        // Cinema: one pass with everything the screen-space effects need, smoothed over time.
         const main = keep(pass(scene, camera, { samples: 0 }));
         main.setMRT(mrt({ output, diffuseColor, normal: directionToColor(normalView), velocity }));
         for (const name of ['diffuseColor', 'normal']) main.getTexture(name).type = THREE.UnsignedByteType;
@@ -228,17 +272,10 @@ export class Pipeline {
         picture = keep(traa(lit, depth, main.getTextureNode('velocity'), camera));
         viewZ = main.getViewZNode();
       } else {
-        // Low and mid: 4x MSAA. Mid measures contact shade first, and only ambient light is shaded by it.
+        // Everything else: the scene is drawn once, into a half-float picture with 4x MSAA.
+        // Never draw this scene with this camera again from inside that pass: the renderer keeps
+        // one list for the pair, and the inner drawing would empty it while it is being read.
         const main = keep(pass(scene, camera, { samples: 4 }));
-        if (tier.ao) {
-          const first = keep(pass(scene, camera, { samples: 0 }));
-          first.transparent = false;
-          first.setResolutionScale(0.5);
-          first.overrideMaterial = keep(new THREE.MeshBasicNodeMaterial());
-          const shade = keep(ao(first.getTextureNode('depth'), null, camera));
-          shade.samples.value = 8; shade.radius.value = 0.35;
-          main.contextNode = builtinAOContext(shade.getTextureNode().sample(screenUV).r);
-        }
         picture = main.getTextureNode('output');
       }
       if (tier.dof && this.look.dof !== false && viewZ) picture = keep(dof(picture, viewZ, u.focus, u.focal, u.bokeh));
@@ -254,7 +291,7 @@ export class Pipeline {
       }
       const edge = smoothstep(0.35, 0.95, length(screenUV.sub(0.5)).mul(1.15));
       colour = colour.mul(u.exposure).mul(float(1).sub(edge.mul(u.vignette)));
-      post.outputNode = finish(vec4(colour, 1), u.sharp);
+      post.outputNode = tier.ssgi ? finish(vec4(colour, 1), u.sharp) : tone(vec4(colour, 1));
       this.post = post;
     } catch (error) { this.stepDown(error); }
   }
@@ -275,20 +312,26 @@ export class Pipeline {
     let strength = 0;
     if (sun && sunPower > 0) {
       const p = this._v.copy(camera.position).addScaledVector(sun, 500).project(camera);
-      const facing = camera.getWorldDirection(new THREE.Vector3()).dot(sun);
+      const facing = camera.getWorldDirection(this._ahead).dot(sun);
       if (facing > 0) {
         u.sun.value.set(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
         strength = sunPower * THREE.MathUtils.smoothstep(facing, 0.35, 0.9) * 0.35;
       }
     }
-    u.rays.value = strength;
+    u.rays.value = strength; this.resting.update(this.scene, camera);
     if (!this.post) { renderer.render(this.scene, camera); return; }
-    try { this.post.render(); } catch (error) { this.stepDown(error); renderer.render(this.scene, camera); }
+    const { saveRendererState, restoreRendererState } = THREE.RendererUtils, { contextNode, transparent, opaque } = renderer, { overrideMaterial } = this.scene, { mask } = camera.layers;
+    this.before = saveRendererState(renderer, this.before);
+    try { this.post.render(); } catch (error) {
+      // A drawing that stops half way leaves its own settings behind, and the simpler one would fail on them too.
+      restoreRendererState(renderer, this.before); Object.assign(renderer, { contextNode, transparent, opaque }); this.scene.overrideMaterial = overrideMaterial; camera.layers.mask = mask;
+      this.stepDown(error); renderer.render(this.scene, camera);
+    }
   }
   release() {
     this.post?.dispose(); this.post = null;
     for (const n of this.owned) try { n.dispose?.(); } catch { /* already gone */ }
     this.owned = [];
   }
-  dispose() { this.release(); this.scene = this.camera = null; }
+  dispose() { this.release(); this.resting.reset(); this.scene = this.camera = this.resting.camera = null; }
 }

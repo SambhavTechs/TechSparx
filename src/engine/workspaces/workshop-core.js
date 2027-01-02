@@ -80,9 +80,10 @@ export function createCore({ engine, $, $$, say, metal = () => false }) {
     const d = obj.userData, m = obj.material, hole = !!d.hole, name = finishName(obj), pbr = d.pbr, factory = FACTORY[pbr?.preset]; d.finish = name;
     let [metalness, roughness, clearcoat, clearcoatRoughness, sheen] = FINISH[name] ?? FINISH.plastic; if (pbr) { metalness = pbr.metalness ?? metalness; roughness = pbr.roughness ?? roughness; clearcoat = pbr.clearcoat ?? clearcoat; sheen = 0; if (factory) clearcoatRoughness = factory.ccRough ?? clearcoatRoughness; }
     const clay = app.looks === 'clay' && !hole, plain = hole || clay || !!factory?.color, transmission = pbr?.transmission ?? 0;
-    const opacity = hole ? 0.45 : Math.min(d.opacity ?? 1, transmission > 0 ? 0.35 : 1), clear = opacity < 0.99, side = clear ? THREE.DoubleSide : THREE.FrontSide;
-    const wobble = app.wobble(obj), sig = [plain, clear, app.looks === 'wire', !!clearcoat, !!sheen, !!wobble].join();
-    Object.assign(m, clay ? { metalness: 0, roughness: 0.85, clearcoat: 0, sheen: 0 } : { metalness, roughness: Math.max(0.03, roughness), clearcoat, clearcoatRoughness, sheen }, { vertexColors: !plain, transparent: clear, side, depthWrite: !clear, opacity, wireframe: app.looks === 'wire', positionNode: wobble });
+    const opacity = hole ? 0.45 : Math.min(d.opacity ?? 1, transmission > 0 ? 0.35 : 1), clear = opacity < 0.99, side = clear || m.userData.flow ? THREE.DoubleSide : THREE.FrontSide;
+    const flow = m.userData.flow?.node, shake = app.wobble(obj), wobble = flow ? (shake ?? positionLocal).add(flow) : shake, own = m.userData.nodes, sig = [plain, clear, app.looks === 'wire', !!clearcoat, !!sheen, !!shake, !!flow].join();
+    Object.assign(m, clay ? { metalness: 0, roughness: 0.85, clearcoat: 0, sheen: 0 } : { metalness, roughness: Math.max(0.03, roughness), clearcoat, clearcoatRoughness, sheen }, { vertexColors: !plain && !own, transparent: clear, side, depthWrite: !clear, opacity, wireframe: app.looks === 'wire', positionNode: wobble });
+    if (own) for (const k in own) m[k] = plain ? null : own[k];
     m.color.set(hole ? 0xaab6cc : clay ? 0xb9a89a : factory?.color ?? 0xffffff); if (m.userData.sig !== sig) { m.userData.sig = sig; m.needsUpdate = true; }
     obj.castShadow = opacity > 0.6; app.dressNext(obj);
   }
@@ -2324,6 +2325,6 @@ function resetToDefault() {
     app, scene, camera, controls, world, history, future, moveView, present, paintPicked, rememberToolDefaults, exportGroup, disposeGroup, stl, glb,
     enter() { controls.enabled = true; gizmo.enabled = true; updateToolUI(); updateHistoryButtons(); refreshInspector(); },
     leave() { if (gesture) endGesture({ pointerId: gesture.id, clientX: gesture.x, clientY: gesture.y }, true); if (state.presenting) present(false); select(null); hideIndicators(); controls.enabled = false; gizmo.enabled = false; $('#handles').hidden = true; $$('.options').forEach((o) => { o.hidden = true; }); },
-    frame(dt) { time += dt; if (!app.walking) controls.update(dt); updateWiggle(dt, time); selectionBox.visible = !!state.selected && !state.presenting; if (state.selected) selectionBox.box.copy(worldBox(state.selected)); updateHandles(); for (const hook of app.frameHooks) hook(dt); },
+    frame(took) { const dt = app.paused ? 0 : Math.max(1e-5, Math.min(took, 1 / 30) * (app.timeScale ?? 1)); time += dt; if (!app.walking) controls.update(dt); updateWiggle(dt, time); selectionBox.visible = !!state.selected && !state.presenting && !app.walking; if (state.selected) selectionBox.box.copy(worldBox(state.selected)); updateHandles(); if (!app.holdStill && !app.paused) for (const hook of app.frameHooks) hook(dt); },
   };
 }

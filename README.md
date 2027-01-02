@@ -155,9 +155,9 @@ It has four workspaces: the Workshop (Shapes and Parts tabs), the Electronics La
 
 The Workshop runs the same tools as the older version: sculpting, the knife, holes, building walls and rooms, combining, the Precision tool, the Part Workshop, motion, walking inside, scanning, liquid, AI Maker, textures, exports and circuits with their code editor and sample computer. `src/engine/workspaces/workshop-core.js` holds the scene they share, and `workshop-tools.js` starts them. The Electronics Lab runs Arduino sketches too.
 
-Still only in the older version: its own people (poses, moves, quests, the face studio), its worlds and the World tool, WHEN / DO cards, the neon 2D plan, studio lighting and lens settings, Studio Ray Trace, and the older ready-made model library.
+People (poses, moves, animating, walking and playing as them), surroundings and worlds, quests, WHEN / DO cards, the flat plan, lighting and lens settings and ray tracing now run in the new engine too. Still only in the older version: the older ready-made models, and the places built from them (the courtyard, Sparx Bay, the zen garden, the village, the rainy night city, the robotics lab and the rooftop).
 
-- The code is in `src/engine`. Settings, then Picture quality, chooses how many effects run. The picture is never drawn below full sharpness.
+- The code is in `src/engine`. Settings, then Picture quality, chooses how many effects run. Ultra, the default, draws the scene once with 4x smoothing and redraws shadows only when something moves. Cinema adds bounce light, mirrors and depth of field, and needs a strong graphics card. The picture is never drawn below full sharpness.
 - `scripts/blender_bake_pipeline.py` bakes light and detail levels for a model with Blender.
 - `scripts/ue5_live_bridge.py` links to Unreal Engine 5 on the same computer, if it is installed.
 

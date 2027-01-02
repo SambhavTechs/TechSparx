@@ -126,9 +126,9 @@ export function initFightStudio(app, { act, give, GEAR, attacksOf }) {
   /* ------------------------------------------------------------ the dots */
 
   const n = HANDLES.length, dots = new THREE.BufferGeometry(), at = new Float32Array(n * 3), look = new Float32Array(n * 2), wires = new THREE.BufferGeometry(), wire = new Float32Array(LINES.length * 6);
-  const attr = (g, name, array, k) => { const x = new THREE.BufferAttribute(array, k).setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, x); return x; };
+  const attr = (g, name, array, k) => { const x = new (app.effects && g === dots ? THREE.InstancedBufferAttribute : THREE.BufferAttribute)(array, k).setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, x); return x; };
   const dotAt = attr(dots, 'position', at, 3), dotLook = attr(dots, 'aLook', look, 2), wireAt = attr(wires, 'position', wire, 3), plain = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false };
-  const points = new THREE.Points(dots, new THREE.ShaderMaterial({ ...plain, uniforms: { uScale: { value: 1 } },
+  const points = app.effects ? app.effects.dots(dotAt, dotLook) : new THREE.Points(dots, new THREE.ShaderMaterial({ ...plain, uniforms: { uScale: { value: 1 } },
     vertexShader: 'attribute vec2 aLook; uniform float uScale; varying float vHot; void main() { vHot = aLook.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = aLook.x * uScale * (1.0 + 0.35 * vHot); }',
     fragmentShader: `varying float vHot; void main() { float d = length(gl_PointCoord * 2.0 - 1.0), w = fwidth(d); if (d > 1.0) discard;
       vec3 c = mix(vec3(0.05, 0.72, 0.95), vec3(1.0, 0.55, 0.1), vHot); float core = 1.0 - smoothstep(0.5 - w, 0.5 + w, d), rim = smoothstep(0.76 - w, 0.76 + w, d);

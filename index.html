@@ -91,6 +91,16 @@
     if (window.sparxNext) {
       var map = document.createElement('script');
       map.type = 'importmap';
+      // Studio Ray Trace and the face studio draw with the older WebGL renderer, each on a canvas of its own,
+      // so they, and nothing else, are given the older three.js.
+      var classicScopes = function () {
+        var npm = 'https://cdn.jsdelivr.net/npm/', bvh = npm + 'three-mesh-bvh@0.8.3/build/index.module.js', scopes = {}, older = {
+          'three': npm + 'three@0.170.0/build/three.module.js', 'three/addons/': npm + 'three@0.170.0/examples/jsm/', 'three/examples/jsm/': npm + 'three@0.170.0/examples/jsm/',
+          'three-mesh-bvh': bvh + '?classic', './asset-pipeline.js': './asset-pipeline.js?classic'
+        };
+        [npm + 'three@0.170.0/', npm + 'three-gpu-pathtracer@0.0.23/', bvh + '?classic', './head-loader.js', './actor-studio.js', './actor.js', './face-life.js', './actor-light.js', './actor-export.js', './face-camera.js', './human-import.js', './asset-pipeline.js?classic'].forEach(function (at) { scopes[at] = older; });
+        return scopes;
+      };
       map.textContent = JSON.stringify({ imports: {
         'three': 'https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.webgpu.js',
         'three/webgpu': 'https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.webgpu.js',
@@ -98,8 +108,9 @@
         'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/',
         'three-mesh-bvh': 'https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js',
         'three-bvh-csg': 'https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.17/build/index.module.js',
-        '@dimforge/rapier3d-compat': 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.19.3/rapier.mjs'
-      } });
+        '@dimforge/rapier3d-compat': 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.19.3/rapier.mjs',
+        'yuka': 'https://cdn.jsdelivr.net/npm/yuka@0.7.8/build/yuka.module.js'
+      }, scopes: classicScopes() });
       document.head.appendChild(map);
     }
   </script>

@@ -138,7 +138,10 @@ function studioScene() {
   return studio;
 }
 
+/** The new engine gives shapes their finish itself. */
+let other = null; export const useFinish = (fn) => { other = fn; };
 export function giveFinish(obj) {
+  if (other) { other(obj); return; }
   const name = finishName(obj);
   obj.userData.finish = name;
   giveSurface(obj, name);

@@ -16,14 +16,14 @@ function curve(out, a, b, c, d, t) {                           // a smooth line 
 }
 
 class Ribbon {
-  constructor(clock) {
+  constructor(clock, effects) {
     const g = this.geometry = new THREE.BufferGeometry(), index = [], side = new Float32Array(SLOTS * 2);
     this.at = new Float32Array(SLOTS * 6); this.born = new Float32Array(SLOTS * 2).fill(-10);
     for (let i = 0; i < SLOTS; i++) { const a = i * 2, b = ((i + 1) % SLOTS) * 2; index.push(a, a + 1, b, b, a + 1, b + 1); side[a + 1] = 1; }
     this.pos = new THREE.BufferAttribute(this.at, 3).setUsage(THREE.DynamicDrawUsage); this.age = new THREE.BufferAttribute(this.born, 1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.pos); g.setAttribute('aBorn', this.age); g.setAttribute('aSide', new THREE.BufferAttribute(side, 1)); g.setIndex(index);
     this.color = new THREE.Color('#6fe9ff');
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    this.mesh = new THREE.Mesh(g, effects ? effects.trail(clock, this.color, LIFE) : new THREE.ShaderMaterial({
       uniforms: { uNow: clock, uColor: { value: this.color } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
       vertexShader: `attribute float aBorn, aSide; uniform float uNow; varying float vLife, vSide;
         void main() { vLife = clamp(1.0 - (uNow - aBorn) / ${LIFE.toFixed(2)}, 0.0, 1.0); vSide = aSide; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -55,7 +55,7 @@ class Ribbon {
 
 export function initJuice(app) {
   const { scene, camera, world } = app, clock = { value: 0 }, calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const ribbons = [0, 1, 2].map(() => new Ribbon(clock));
+  const ribbons = [0, 1, 2].map(() => new Ribbon(clock, app.effects));
   for (const r of ribbons) { scene.add(r.mesh); app.overlays.push(r.mesh); }
   const all = ribbons.map((r) => r.mesh); app.hiddenInPictures.push(() => all);
 

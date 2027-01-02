@@ -14,15 +14,19 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 export const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/libs/';
 
 /* What each quality level switches on. Resolution is not in this list on purpose. */
+// 'low', 'mid' and 'high' draw the scene once, with 4x MSAA. Only 'cinema' runs the slow
+// screen-space effects; it shares the name 'high' because its worlds are just as full.
 export const TIERS = {
-  low: { name: 'low', shadow: 1024, cascades: 1, ao: false, ssgi: false, bloom: false, rays: false, dof: false, pom: 0, grass: 6000, reflect: 0, rain: 900, probes: false },
-  mid: { name: 'mid', shadow: 2048, cascades: 1, ao: true, ssgi: false, bloom: true, rays: true, dof: false, pom: 12, grass: 20000, reflect: 0.5, rain: 2200, probes: true },
-  high: { name: 'high', shadow: 4096, cascades: 3, ao: true, ssgi: true, bloom: true, rays: true, dof: true, pom: 32, grass: 70000, reflect: 1, rain: 6000, probes: true },
+  low: { name: 'low', shadow: 1024, cascades: 1, ssgi: false, bloom: false, rays: false, dof: false, pom: 0, grass: 6000, reflect: 0, rain: 900, probes: false },
+  mid: { name: 'mid', shadow: 2048, cascades: 1, ssgi: false, bloom: true, rays: false, dof: false, pom: 12, grass: 20000, reflect: 0, rain: 2200, probes: true },
+  high: { name: 'high', shadow: 2048, cascades: 1, ssgi: false, bloom: true, rays: false, dof: false, pom: 16, grass: 40000, reflect: 0, rain: 4000, probes: true },
+  cinema: { name: 'high', shadow: 4096, cascades: 3, ssgi: true, bloom: true, rays: true, dof: true, pom: 32, grass: 70000, reflect: 1, rain: 6000, probes: true },
 };
 export const pixelRatio = () => Math.max(1, Math.min(globalThis.devicePixelRatio || 1, 2));
 
 /** Which level fits this machine. Integrated graphics start in the middle. */
 export function pickTier(choice, { webgpu, vendor = '', architecture = '' } = {}) {
+  if (choice === 'cinema') return TIERS.cinema;
   if (choice === 'high') return TIERS.high;
   if (choice === 'fast') return TIERS.low;
   if (!webgpu) return TIERS.mid;
@@ -45,8 +49,10 @@ export const sharpen = Fn(([source, amount]) => {
   const out = n.add(s).add(w).add(e).mul(weight).add(centre.rgb).div(weight.mul(4).add(1));
   return vec4(out.saturate(), centre.a);
 });
-/** Tone map (AgX) and convert to sRGB first, then sharpen. */
-export const finish = (colour, amount) => sharpen(convertToTexture(renderOutput(colour, THREE.AgXToneMapping, THREE.SRGBColorSpace)), float(amount));
+/** Tone map (ACES) and convert to sRGB. MSAA pictures are already crisp and stop here. */
+export const tone = (colour) => renderOutput(colour, THREE.ACESFilmicToneMapping, THREE.SRGBColorSpace);
+/** The same, then sharpened: for pictures softened by smoothing over time. */
+export const finish = (colour, amount) => sharpen(convertToTexture(tone(colour)), float(amount));
 
 export async function createRenderer(container, { quality = 'auto', forceWebGL = false } = {}) {
   let adapterInfo = {};
@@ -70,7 +76,7 @@ export async function createRenderer(container, { quality = 'auto', forceWebGL =
   }
   const gpu = !!renderer.backend.isWebGPUBackend;
   renderer.setPixelRatio(pixelRatio());
-  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;

@@ -175,6 +175,7 @@ export async function crowdBodies(kit, kinds, room) {
     // people with the same bones share one set of recorded movements
     const key = JSON.stringify(who.rest); if (!clipsOf.has(key)) { const c = motionClips(parts, who); c.tex = new THREE.DataTexture(c.data, c.width, c.height, THREE.RGBAFormat, THREE.FloatType); c.tex.needsUpdate = true; clipsOf.set(key, c); await kit.pause(); }
     clip = clipsOf.get(key);
+    if (kit.crowdMesh) { looks.push({ mesh: kit.add(kit.crowdMesh(who, clip, farSheet(person.kind), Math.max(1, room)), { cast: true }), room: Math.max(1, room), person, kid, size: sizeOf(person) }); continue; }
     const g = new THREE.BufferGeometry(); for (const n of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight', 'aMark']) g.setAttribute(n, who.far.attributes[n].clone()); g.setIndex(who.far.index.clone());      // its own copy, because closing a map frees it
     const size = Math.max(1, room); for (const n of ['aGait', 'aLook']) g.setAttribute(n, new THREE.InstancedBufferAttribute(new Float32Array(size * 4), 4).setUsage(THREE.DynamicDrawUsage));
     const skin = surface(clip, farSheet(person.kind), who.rest[14]); skin.lit.userData.extraTextures = [clip.tex];

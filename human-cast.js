@@ -13,6 +13,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SKIN_GLSL, skinTable } from './surface-shaders.js';
 import { bodyShadow } from './frame-loop.js';
 
+// The new engine draws the same people with its own skin, hair and cloth.
+const next = globalThis.window?.sparxNext ? await import('./src/engine/core/effects.js') : null;
+
 const FOLDER = './models/humans/';
 export const CAST = {
   ada: { name: 'Ada', tip: 'Grey T-shirt and jeans' },
@@ -63,6 +66,7 @@ async function loadCast() {
       const g = mesh.geometry, f = facts[mesh.name]; if (!f || !CAST[mesh.name]) continue;
       for (const [n, a] of Object.entries(g.attributes)) if (a.isInterleavedBufferAttribute) g.setAttribute(n, loose(a));
       g.setAttribute('color', plain(g.attributes.color, linear)); g.setAttribute('aMark', g.attributes._mark); g.deleteAttribute('_mark');
+      if (next) next.plainShape(g);
       people.set(mesh.name, { id: mesh.name, facts: f, far: g, rest: f.rest, bind: f.bind.map((m) => new THREE.Matrix4().fromArray(m)), used: 0, full: null, looks: new Map() });
     }
     failure = null;
@@ -187,7 +191,7 @@ const loadPicture = async (id, name, color) => { const t = await pictures.loadAs
 export function farLook(id, paint = null) {
   const who = personOf(id), key = `far${paint ?? ''}`; if (who.looks.has(key)) return who.looks.get(key);
   who.sheet ??= picture(who.id, 'far', true);
-  const m = dress(new THREE.MeshPhysicalMaterial(paint ? { color: paint, roughness: 0.7 } : { map: who.sheet, alphaTest: 0.42, roughness: 0.84, side: THREE.DoubleSide, shadowSide: THREE.FrontSide }), false);
+  const m = next ? next.personLook({ map: who.sheet, paint, cut: paint ? 0 : 0.42, tune: skinTune }) : dress(new THREE.MeshPhysicalMaterial(paint ? { color: paint, roughness: 0.7 } : { map: who.sheet, alphaTest: 0.42, roughness: 0.84, side: THREE.DoubleSide, shadowSide: THREE.FrontSide }), false);
   who.looks.set(key, m);
   return m;
 }
@@ -200,7 +204,7 @@ export function fullBody(id) {
   return (who.full ??= (async () => {
     const { slots, extra } = who.facts, [gltf, ...maps] = await Promise.all([loader.loadAsync(`${FOLDER}${who.id}.glb`), ...slots.flatMap((s) => [loadPicture(who.id, s, true), s === 'extra' && extra === 'hair' ? null : loadPicture(who.id, `${s}_n`, false)])]);
     const parts = slots.map((name, i) => {
-      const mesh = gltf.scene.getObjectByName(name), g = mesh.geometry; g.setAttribute('aMark', g.attributes._mark); g.deleteAttribute('_mark'); g.deleteAttribute('color');
+      const mesh = gltf.scene.getObjectByName(name), g = mesh.geometry; g.setAttribute('aMark', g.attributes._mark); g.deleteAttribute('_mark'); g.deleteAttribute('color'); if (next) next.plainShape(g);
       return { name, geometry: g, map: maps[i * 2], normalMap: maps[i * 2 + 1], names: mesh.userData.targetNames ?? [], scales: mesh.userData.scales ?? [], hair: name === 'extra' && extra === 'hair' };
     });
     return { parts, looks: new Map() };
@@ -208,6 +212,7 @@ export function fullBody(id) {
 }
 export function nearLook(full, part, paint = null) {
   const key = `${part.name}${paint ?? ''}`; if (full.looks.has(key)) return full.looks.get(key);
+  if (next) { const look = next.personLook({ map: part.map, normal: part.normalMap ?? null, paint, hair: part.hair, tune: skinTune, size: part.name === 'head' ? skinTune.folds : null }); if (part.name === 'extra') look.side = THREE.DoubleSide; full.looks.set(key, look); return look; }
   const m = new THREE.MeshPhysicalMaterial({ roughness: 0.84, normalMap: part.normalMap ?? null });
   if (paint) m.color.set(paint); else m.map = part.map;
   if (part.name === 'head') { m.clearcoat = 1; m.clearcoatRoughness = 0.03; m.normalScale = skinTune.folds; }

@@ -77,7 +77,7 @@ class View {
   constructor(core) { const { camera, controls } = core; Object.assign(this, { core, camera, pointers: new Map(), home: { yaw: 0.64, pitch: 0.44 } }); const s = () => new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target)), put = (fn) => { const k = s(); fn(k); k.phi = Math.min(controls.maxPolarAngle, Math.max(0.02, k.phi)); k.radius = Math.min(controls.maxDistance, Math.max(controls.minDistance, k.radius)); camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(k)); };
     this.goal = { target: controls.target, get yaw() { return s().theta; }, set yaw(v) { put((k) => { k.theta = v; }); }, get pitch() { return Math.PI / 2 - s().phi; }, set pitch(v) { put((k) => { k.phi = Math.PI / 2 - v; }); }, get distance() { return s().radius; }, set distance(v) { put((k) => { k.radius = v; }); } }; }
   get enabled() { return this.core.controls.enabled; } set enabled(v) { this.core.controls.enabled = v; }
-  get focus() { return this.camera.position.distanceTo(this.core.controls.target); }
+  get focus() { return this.core.app.lens?.focus || this.camera.position.distanceTo(this.core.controls.target); }
   press(name) { this.core.moveView(name); } zoom(k) { this.goal.distance *= k; }
   aspect(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); } update() {} dispose() {}
 }
@@ -89,7 +89,7 @@ class View {
  */
 export class CadStudio extends Workspace {
   constructor(engine, { core }) {
-    super(engine); this.name = 'cad'; this.core = core; this.app = core.app; this.scene = core.scene; this.view = new View(core); this.look = { bloom: 0.12, exposure: 1.05 }; this.playing = true; this.rate = 30; this.direction = 1; this.angle = 0; this.time = 0;
+    super(engine); this.name = 'cad'; this.core = core; this.app = core.app; this.scene = core.scene; this.view = new View(core); this.look = { bloom: 0.12, exposure: 1.05, dof: false }; this.playing = true; this.rate = 30; this.direction = 1; this.angle = 0; this.time = 0;
     const list = (from, section) => Object.entries(from).map(([kind, s]) => ({ section: typeof section === 'function' ? section(s) : section, name: s.name, tip: s.tip, add: () => this.add(kind) }));
     this.items = [...list(SHAPES, (s) => (s.metal ? 'Machine Parts' : 'Shapes')), { section: 'Shapes', name: 'Glass Pane', tip: 'Fills a gap or window you cut.', add: () => this.app.spawn(tidy(standardize(box(2, 2, 0.1), '#a8e6ff')), 'Glass Pane', { kind: 'panel', opacity: 0.35 }) }, { section: 'Shapes', name: 'Flat Panel', tip: 'A panel that snaps into gaps.', add: () => this.app.spawn(tidy(standardize(box(3, 0.15, 2), '#cbc0d3')), 'Panel', { kind: 'panel' }) }, ...list(MACHINES, 'Moving Machines'), { section: 'Look', name: 'Change Look', tip: 'Real materials, clay, or wireframe.', add: () => { const all = ['full', 'clay', 'wire'], i = (all.indexOf(this.app.looks) + 1) % 3; this.setLook(all[i]); this.say(['Real materials', 'Clay', 'Wireframe'][i]); } }];
     this.hint = ''; this.app.dressNext = (o) => this.dress(o); this.app.paintNext = (o, c) => this.recolour(o, c); this.app.liveMachines = () => this.machines.length;
@@ -99,9 +99,12 @@ export class CadStudio extends Workspace {
   get things() { return this.core.world.children; } get machines() { return this.things.filter((o) => MACHINES[o.userData.next?.kind]); }
   select(o) { this.app.select(o); } mark() { this.app.pushUndo(); } undo() { this.app.undo(); } redo() { this.app.redo(); } remove() { this.app.deleteSelected(); } clearAll() { this.app.clearWorld(); }
   async load() {
-    const had = new Set(this.scene.children); this.room = studio(this.engine, this.scene, { span: 26 }); this.mine = this.scene.children.filter((o) => !had.has(o)); this.core.enter(); this.ready = true;
+    const had = new Set(this.scene.children); this.room = studio(this.engine, this.scene, { span: 26 }); this.mine = this.scene.children.filter((o) => !had.has(o)); this.room.parts = this.mine; this.core.room = this.room; this.core.enter(); this.ready = true;
     for (const o of this.things) this.app.applyLook(o);
+    const place = this.core.place; this.core.place = null; if (place) setTimeout(() => { if (this.ready) this.app.scapes?.choose(place, true); });
   }
+  /** The sky outside, when one of the worlds is open. */
+  get world() { return this.app.outdoors?.sim ?? null; } set world(_) {}
   /** The first time somebody looks in: two machines, running. */
   welcome() { if (this.things.length) return; for (const [kind, x] of [['piston', -3], ['gears', 4.2]]) { const o = this.make(kind); this.app.place(o, new THREE.Vector3(x, 0, 0), new THREE.Vector3(0, 1, 0)); } this.app.resetHistory(); }
 
@@ -131,7 +134,7 @@ export class CadStudio extends Workspace {
     const d = o.userData; if (d.next?.kind && o.seen !== o.geometry) { o.seen = o.geometry; if (!spec(d.next.kind) || d.next.print !== print(o.geometry)) d.next = null; }
     const build = MACHINES[d.next?.kind], sig = build && !d.hole && !d.pbr && !d.jiggle ? JSON.stringify([d.next.kind, d.next.values]) : ''; if ((o.live?.userData.sig ?? '') !== sig) { this.strip(o); if (sig) { const turns = build.build(d.next.values, this.materials()), at = new THREE.Group(); at.userData = { isArchDressing: true, sig, turn: turns.userData.turn }; at.position.set(...(d.next.mid ?? [0, 0, 0]).map((v) => -v)); at.add(turns); at.traverse((m) => { if (m.isMesh) { m.userData.full = m.material; m.castShadow = m.receiveShadow = true; } }); at.userData.turn(this.angle); o.add(at); o.live = at; } }
     if (o.live && !o.live.userData.figure) { const looks = this.app.looks; o.live.traverse((m) => { if (m.isMesh) m.material = looks === 'clay' ? (this.core.clay ??= P({ color: 0xb9a89a, roughness: 0.85 })) : looks === 'wire' ? (this.core.lines ??= new THREE.MeshBasicMaterial({ color: 0x6fe3ff, wireframe: true })) : m.userData.full; }); }
-    const who = d.person; if (o.live?.userData.figure && (o.live.userData.of !== o.geometry || d.hole || !who)) this.strip(o); if (this.ready && who && !who.avatar && !d.hole && !o.live && o.asked !== o.geometry && (who.pose ?? 'stand') === 'stand') { o.asked = o.geometry; this.embody(o, who).catch((e) => console.warn('Kept the saved copy of this person:', e)); }
+    const who = d.person; if (o.live?.userData.figure && (o.live.userData.of !== o.geometry || d.hole || !who || this.app.sit)) this.strip(o); if (this.ready && who && !this.app.sit && !who.avatar && !d.hole && !o.live && o.asked !== o.geometry && (who.pose ?? 'stand') === 'stand') { o.asked = o.geometry; this.embody(o, who).catch((e) => console.warn('Kept the saved copy of this person:', e)); }
     o.material.visible = !o.live;
   }
   strip(o) { const l = o.live; if (!l) return; o.live = null; l.removeFromParent(); if (l.userData.free) l.userData.free(); else l.traverse((m) => m.isMesh && m.geometry.dispose()); o.material.visible = true; }
@@ -173,7 +176,7 @@ export class CadStudio extends Workspace {
   }
   /** Looks at everything there is. */
   fit() { const b = new THREE.Box3(); for (const o of this.things) if (!o.userData.hole) b.union(this.app.worldBox(o)); const r = b.getSize(new THREE.Vector3()).length() / 2; if (!(r > 0)) return; b.getCenter(this.view.goal.target); this.core.controls.maxDistance = Math.max(120, r * 6); this.view.goal.distance = Math.max(6, r * 2.8); }
-  dispose() { this.ready = false; this.core.leave(); this.room?.dispose(); this.scene = new THREE.Scene(); if (this.mine?.length) this.scene.add(...this.mine); }
+  dispose() { this.ready = false; this.app.pictureOff?.(); const place = this.app.outdoors?.pack(); this.core.place = place && place !== 'studio' ? place : null; this.core.room = null; this.core.leave(); this.room?.dispose(); this.scene = new THREE.Scene(); if (this.mine?.length) this.scene.add(...this.mine); }
 }
 const nums = (a, n) => Array.isArray(a) && a.length === n && a.every((v) => Number.isFinite(v) && Math.abs(v) < 1e4);
 /** A short number that changes if anyone edits the triangles or the colours. */

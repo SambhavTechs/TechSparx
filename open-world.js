@@ -142,7 +142,7 @@ function sprays(list) {                                        // [x,y,z, dirX,d
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(t, 2)); g.normalizeNormals();
   return g;
 }
-function twigPicture() {
+export function twigPicture() {
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), r = rng(88);
   const leaf = (X, Y, a, L) => { x.save(); x.translate(X, Y); x.rotate(a); const v = 175 + r() * 80, g = x.createLinearGradient(0, -L * 0.3, 0, L * 0.3); g.addColorStop(0, `rgb(${v},${v},${v * 0.86})`); g.addColorStop(0.49, `rgb(${v * 0.86},${v * 0.9},${v * 0.72})`); g.addColorStop(0.52, `rgb(${v * 0.7},${v * 0.74},${v * 0.58})`); g.addColorStop(1, `rgb(${v * 0.86},${v * 0.88},${v * 0.72})`); x.fillStyle = g; x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(L * 0.22, -L * 0.34, L * 0.62, -L * 0.28, L, 0); x.bezierCurveTo(L * 0.62, L * 0.28, L * 0.22, L * 0.34, 0, 0); x.fill(); x.strokeStyle = 'rgba(255,255,220,.4)'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(0, 0); x.lineTo(L * 0.94, 0); for (let k = 1; k < 5; k++) for (const s of [-1, 1]) { x.moveTo(L * k * 0.17, 0); x.lineTo(L * (k * 0.17 + 0.15), s * L * 0.16); } x.stroke(); x.restore(); };
   x.lineCap = 'round'; const arm = (X, Y, a, L, w, n) => { x.strokeStyle = 'rgb(112,96,74)'; x.lineWidth = w; x.beginPath(); x.moveTo(X, Y); const ex = X + Math.cos(a) * L, ey = Y + Math.sin(a) * L; x.lineTo(ex, ey); x.stroke(); for (let i = 0; i < n; i++) { const u = (i + 0.6) / n; leaf(X + Math.cos(a) * L * u, Y + Math.sin(a) * L * u, a + (i % 2 ? 1 : -1) * (0.65 + r() * 0.5), 66 + r() * 30); } leaf(ex, ey, a + (r() - 0.5) * 0.4, 84); };
@@ -207,7 +207,7 @@ function tuft(flower) {                                        // a small clump 
   if (flower) for (let i = 0; i < 4; i++) { const a = r() * TAU, x = Math.cos(a) * 0.12, z = Math.sin(a) * 0.12, h = 0.27 + r() * 0.12; for (let q = 0; q < 6; q++) all.push([x, h, z, Math.cos(q * 1.05), 0.25, Math.sin(q * 1.05), 0.05, 0.02, flower, [0, 1, 0]]); }
   return leaves(all);
 }
-function shrub(k) {                                            // waist-high bush
+export function shrub(k) {                                            // waist-high bush
   const r = rng(61), all = [], list = [], n = Math.round(420 * k);
   for (let i = 0; i < 9 && k > 0.2; i++) { const a = i * 2.4; list.push(limb([[0, -0.1, 0], [Math.cos(a) * 0.2, 0.35, Math.sin(a) * 0.2], [Math.cos(a) * 0.5, 0.8, Math.sin(a) * 0.5]], 0.018, 0.006, 5, '#4d4034', 4)); }
   for (let i = 0; i < n; i++) { const a = r() * TAU, u = r(), q = Math.sqrt(1 - u * u), R = 0.62 + 0.2 * Math.sin(a * 3) + 0.12 * Math.sin(a * 5 + 1), rr = R * (0.55 + 0.5 * Math.sqrt(r())), dx = q * Math.cos(a), dz = q * Math.sin(a), size = (0.24 + r() * 0.1) / Math.max(0.2, Math.min(k, 3)) ** 0.3; all.push([dx * rr, 0.12 + u * rr * 1.05, dz * rr, dx + (r() - 0.5) * 1.4, 0.3 + (r() - 0.3), dz + (r() - 0.5) * 1.4, size, size * 0.4, `#${new THREE.Color(shift('#45602c', r, 0.07)).multiplyScalar(0.6 + 0.55 * u).getHexString()}`, [dx * 0.8, u * 0.7 + 0.35, dz * 0.8]]); }

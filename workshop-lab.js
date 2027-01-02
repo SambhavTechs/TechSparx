@@ -132,9 +132,9 @@ export function initWorkshopLab(app) {
     const seen = new Set();
     for (const L of layers.slice(0, 5)) {
       const uniforms = { uT: { value: 0 }, uNoise: { value: L.noise }, uGlow: { value: L.glow }, uCore: { value: new THREE.Color(L.core) }, uEdge: { value: new THREE.Color(L.edge) }, uHigh: { value: renderer.domElement.height / 2 } };
-      const burst = L.shape === 'burst', material = new THREE.ShaderMaterial({ uniforms, vertexShader: burst ? BURST_VERTEX : FX_VERTEX, fragmentShader: burst ? BURST_FRAGMENT : `${FX_HEAD}\n${FX_FRAGMENT[L.shape] ?? FX_FRAGMENT.ring}`, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, toneMapped: false });
+      const burst = L.shape === 'burst', made = app.effects?.attack(L.shape, fxGeometry(L.shape), uniforms), material = made?.material ?? new THREE.ShaderMaterial({ uniforms, vertexShader: burst ? BURST_VERTEX : FX_VERTEX, fragmentShader: burst ? BURST_FRAGMENT : `${FX_HEAD}\n${FX_FRAGMENT[L.shape] ?? FX_FRAGMENT.ring}`, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, toneMapped: false });
       material.blending = THREE.AdditiveBlending; material.premultipliedAlpha = true;
-      const mesh = new (burst ? THREE.Points : THREE.Mesh)(fxGeometry(L.shape), material); mesh.frustumCulled = false; mesh.raycast = () => {}; mesh.renderOrder = 12;
+      const mesh = made ?? new (burst ? THREE.Points : THREE.Mesh)(fxGeometry(L.shape), material); mesh.frustumCulled = false; mesh.raycast = () => {}; mesh.renderOrder = 12;
       const pivot = new THREE.Group(); pivot.position.copy(origin); pivot.rotation.y = yaw; pivot.add(mesh); fxRoot.add(pivot);
       casts.push({ L, mesh, pivot, material, t: 0, life: (L.motion === 'shoot' ? 1 : 0.8) / clamp(L.speed, 0.5, 2), size, hurt, seen, yaw, forward: V3(Math.sin(yaw), 0, Math.cos(yaw)) });
     }
@@ -286,6 +286,7 @@ export function initWorkshopLab(app) {
     if (!o.userData.flow) return null;
     const u = m.userData.flow = { uFlow: { value: o.userData.flow }, uTop: { value: 1 }, uLong: { value: 1 }, uPull: { value: V3() }, pull: V3(), last: o.position.clone() }, before = m.onBeforeCompile, key = m.customProgramCacheKey?.bind(m);
     m.side = THREE.DoubleSide;
+    if (app.effects) { u.node = app.effects.cloth(u, wind); app.applyLook(o); return u; }
     m.onBeforeCompile = (s, r) => {
       before?.call(m, s, r); Object.assign(s.uniforms, wind, { uFlow: u.uFlow, uTop: u.uTop, uLong: u.uLong, uPull: u.uPull });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind, uFlow, uTop, uLong; uniform vec3 uPull;')

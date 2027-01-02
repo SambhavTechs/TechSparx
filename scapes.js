@@ -42,7 +42,7 @@ export const SCAPES = [
 ];
 
 // A small painted picture for each scape's button.
-function thumbnail([top, bottom, ground, shade, shape, accent]) {
+export function thumbnail([top, bottom, ground, shade, shape, accent]) {
   const c = document.createElement('canvas');
   c.width = 160; c.height = 120;
   const x = c.getContext('2d');

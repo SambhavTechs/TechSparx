@@ -37,6 +37,8 @@ export class SceneManager {
   constructor(engine, { onFrame = () => {}, onNotice = () => {}, auto = true } = {}) {
     Object.assign(this, { engine, onFrame, onNotice, auto, makers: new Map(), current: null, name: '', left: 0, last: 0, slow: 0, frames: 0, ticket: 0, paused: false });
     this.pipeline = new Pipeline(engine, (_, level) => onNotice(level === 'plain' ? 'Effects are off: this graphics driver could not run them.' : 'Some effects were switched off to suit this graphics driver.'));
+    this.shot = { sun: null, sunPower: 0, focus: 6 };                                                // one object and one function, used by every frame
+    this.draw = () => { const w = this.current, s = this.shot; s.sun = w.world?.direction ?? null; s.sunPower = w.world?.sunPower ?? 0; s.focus = w.view.focus; this.pipeline.render(s); };
     this.unfit = engine.onResize((w, h) => this.current?.view.aspect(w, h));
     engine.renderer.setAnimationLoop((t) => this.tick(t));
   }
@@ -61,8 +63,7 @@ export class SceneManager {
       while (this.left >= STEP) { w.step?.(STEP); this.left -= STEP; }
       w.update?.(dt); w.view.update(dt); this.failures = 0;
     } catch (error) { if (++this.failures <= 3) console.error('This frame was skipped:', error); if (this.failures === 3) this.onNotice('Something in this workspace stopped. The view still works.'); w.view.update(dt); }
-    const draw = () => this.pipeline.render({ sun: w.world?.direction ?? null, sunPower: w.world?.sunPower ?? 0, focus: w.view.focus });
-    if (w.drawFrame) w.drawFrame(draw); else draw();
+    if (w.drawFrame) w.drawFrame(this.draw); else this.draw();
     this.onFrame(dt, w); this.watch(dt);
   }
   /** Too slow for a few seconds: lower the effects one level. Never the resolution. */

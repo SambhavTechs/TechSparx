@@ -15,7 +15,7 @@ const { PI } = Math, TAU = PI * 2, UP = new THREE.Vector3(0, 1, 0), HALF = 8, WA
 /* -------------------------------------------------------------------- traffic */
 
 export async function buildTraffic(kit, own, cars) {
-  const { app, level: L, shared, updates, pause, group } = kit, { buildMotor, motorPaint, MOTORS } = await import('./motor.js'), r = rng(515);
+  const { app, level: L, shared, updates, pause, group } = kit, { buildMotor, motorPaint, MOTORS } = kit.motors ?? await import('./motor.js'), r = rng(515);
   const kinds = ['saloon', 'hatch', 'cruiser', 'van', 'coupe'], often = [30, 26, 26, 8, 10], coats = ['#e6e7e6', '#0d0e10', '#3a3d41', '#9a9ea2', '#14233d', '#5a1115', '#23372f', '#7c2a14', '#c9a512', '#2d4c66'];
   const skins = motorPaint(shared), tone = new THREE.Color(), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), p4 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), eul = new THREE.Euler(0, 0, 0, 'YZX'), spot = {};
   kit.mirrors.push(skins.near, skins.far, skins.glass);
@@ -24,7 +24,7 @@ export async function buildTraffic(kit, own, cars) {
     g.setAttribute('aCoat', new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('aLive', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4));
     const m = new THREE.InstancedMesh(g, mat, n); m.count = 0; m.frustumCulled = false; m.userData.whole = 0; kit.add(m, { cast }); return m;
   };
-  const write = (m, x, y, z, yaw, pitch, roll, c) => { const k = m.count++, A = m.geometry.attributes; if (k >= m.instanceMatrix.count) { m.count--; return; } m.setMatrixAt(k, m4.compose(p4.set(x, y, z), q4.setFromEuler(eul.set(roll, yaw, pitch)), one)); A.aLive.setXYZW(k, ...c.live); A.aCoat.setXYZ(k, ...c.coat); };
+  const write = (m, x, y, z, yaw, pitch, roll, c) => { const k = m.count++, A = m.geometry.attributes; if (k >= m.instanceMatrix.count) { m.count--; return; } m.setMatrixAt(k, m4.compose(p4.set(x, y, z), q4.setFromEuler(eul.set(roll, yaw, pitch)), one)); A.aLive.setXYZW(k, c.live[0], c.live[1], c.live[2], kit.motors ? yaw : c.live[3]); A.aCoat.setXYZ(k, ...c.coat); };
   const done = (m) => { m.visible = m.count > 0; if (m.visible) m.instanceMatrix.needsUpdate = m.geometry.attributes.aLive.needsUpdate = m.geometry.attributes.aCoat.needsUpdate = true; };
   const fleet = [];
   for (const k of kinds) {
@@ -153,7 +153,7 @@ export async function buildWalkers(kit, own, people, groundAt) {
       p.y = lerp(p.y, groundAt(p.x, p.z, p.y + 1), away < 40 ? 1 - Math.exp(-14 * dt) : 1);
       const m = p.look.mesh; if (m.count >= p.look.room) continue; const slot = m.count++, g = m.geometry.attributes, t = (walking ? p.phase : p.clock / c.seconds) % 1, at = t * N, a = Math.floor(at) % N, look = you && away < 6 ? clamp(Math.atan2(Math.sin(Math.atan2(you.x - p.x, you.z - p.z) - p.yaw), Math.cos(Math.atan2(you.x - p.x, you.z - p.z) - p.yaw)), -1, 1) : 0.4 * Math.sin(time.value * 0.4 + p.seed * 30);
       m.setMatrixAt(slot, m4.compose(p4.set(p.x, p.y, p.z), q4.setFromAxisAngle(UP, p.yaw), sc.setScalar(p.size)));
-      g.aGait.setXYZW(slot, c.row + a, c.row + ((a + 1) % N), at - Math.floor(at), c.prop ?? 0); p.turned = lerp(p.turned ?? 0, look, 1 - Math.exp(-4 * dt)); g.aLook.setXYZW(slot, p.turned, 0, p.seed, 0);
+      g.aGait.setXYZW(slot, c.row + a, c.row + ((a + 1) % N), at - Math.floor(at), c.prop ?? 0); p.turned = lerp(p.turned ?? 0, look, 1 - Math.exp(-4 * dt)); g.aLook.setXYZW(slot, p.turned, 0, p.seed, p.size); g.aPlace?.setXYZW(slot, p.x, p.y, p.z, p.yaw);
     }
     for (const { mesh: m } of looks) { m.visible = m.count > 0; if (m.count) m.instanceMatrix.needsUpdate = m.geometry.attributes.aGait.needsUpdate = m.geometry.attributes.aLook.needsUpdate = true; }
   });

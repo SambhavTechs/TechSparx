@@ -208,7 +208,7 @@ export function initPlayRuntime(app) {
     const was = renderer.getPixelRatio(), size = renderer.getDrawingBufferSize(new THREE.Vector2()), more = Math.min(2, 3840 / Math.max(size.x, 1)); if (more > 1.1) { renderer.setPixelRatio(was * more); app.graphics?.resize?.(); }
     try { app.renderFrame ? app.renderFrame() : renderer.render(scene, camera); keep_(); } finally { if (more > 1.1) { renderer.setPixelRatio(was); app.graphics?.resize?.(); } }
   }
-  function keep_() { if (app.photoOn && app.renderFrame && !app.openMap) app.renderFrame(); const el = renderer.domElement, out = document.createElement('canvas'); out.width = el.width; out.height = el.height; out.getContext('2d').drawImage(el, 0, 0); out.toBlob((blob) => { if (blob) blob.arrayBuffer().then((data) => app.saveFile(data, 'techsparx-photo.png', 'image/png')); }); }
+  function keep_() { if (app.photoOn && app.renderFrame && !app.openMap) app.renderFrame(); const el = app.rayTrace?.canvas ?? renderer.domElement, out = document.createElement('canvas'); out.width = el.width; out.height = el.height; out.getContext('2d').drawImage(el, 0, 0); out.toBlob((blob) => { if (blob) blob.arrayBuffer().then((data) => app.saveFile(data, 'techsparx-photo.png', 'image/png')); }); }
 
   /* ---------------------------------------------------------------- the camera */
   function view(you, dt, at = you.obj.position) {

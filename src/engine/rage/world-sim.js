@@ -30,7 +30,7 @@ export function skyAt(dir, sun, haze = HAZE) {
 
 export class WorldSim {
   constructor(engine, scene, { hour = 12.6, fog = 0.006, reach = 60, far = 220 } = {}) {
-    Object.assign(this, { engine, scene, hour, rain: 0, wind: 0.5, lamps: [], owned: [] });
+    Object.assign(this, { engine, scene, hour, rain: 0, overcast: 0, wind: 0.5, lamps: [], owned: [] });
     this.sun = new SunLight(scene, engine.tier, { reach, far });
     this.fill = new THREE.HemisphereLight(0xffffff, 0x554433, 0.5); scene.add(this.fill);
     this.direction = new THREE.Vector3();
@@ -134,26 +134,31 @@ export class WorldSim {
     weather.uWind.value.set(Math.cos(0.4 + Math.sin(t * 0.05) * 0.3) * w * 1.8, Math.sin(0.4 + Math.sin(t * 0.05) * 0.3) * w * 1.8);
     weather.uRain.value = this.rain;
     const wet = weather.uWetness; wet.value += (Math.min(1, this.rain * 1.4) - wet.value) * (1 - Math.exp(-dt / (this.rain * 1.4 > wet.value ? 4 : 25)));
-    const sun = sunAt(this.hour, this.direction), { u } = this, grey = THREE.MathUtils.smoothstep(this.rain, 0.05, 0.6), day = THREE.MathUtils.smoothstep(sun.y, -0.1, 0.12);
+    const sun = sunAt(this.hour, this.direction), { u } = this, grey = Math.max(this.overcast, THREE.MathUtils.smoothstep(this.rain, 0.05, 0.6)), day = THREE.MathUtils.smoothstep(sun.y, -0.1, 0.12);
     u.sun.value.copy(sun); u.left.value.fromArray(sunColour(Math.max(sun.y, 0))); u.up.value = THREE.MathUtils.smoothstep(sun.y, -0.12, 0.08); u.night.value = 1 - day; u.grey.value = grey * 0.92; u.haze.value = HAZE * (1 + this.rain * 3);
     const spin = Math.atan2(sun.z, sun.x) - Math.atan2(HDRI.sun.z, HDRI.sun.x), offset = ((this.hour - 12) / 24) * Math.PI * 2, photo = this.sky ? THREE.MathUtils.smoothstep(Math.cos(offset), 0.78, 0.95) : 0;
     u.turn.value.set(Math.cos(-spin), Math.sin(-spin)); u.photo.value = photo;
     if (this.sky) { this.scene.environmentRotation.set(0, spin, 0); this.scene.environmentIntensity = photo * (1 - grey * 0.55); }
-    const side = skyAt(new THREE.Vector3(-sun.z, 0.12, sun.x).normalize(), sun), top = skyAt(UP, sun), mean = (side[0] + side[1] + side[2]) / 3;
+    const side = skyAt(SIDE.set(-sun.z, 0.12, sun.x).normalize(), sun), top = skyAt(UP, sun), mean = (side[0] + side[1] + side[2]) / 3;
     u.fogColour.value.fromArray(side.map((c) => THREE.MathUtils.lerp(c, mean * 0.75, grey * 0.8)));
     weather.uAmbient.value.fromArray(side.map((c, i) => (c + top[i]) * 0.45 * (1 - grey * 0.3)));
     u.fogSun.value.fromArray(sunColour(Math.max(sun.y, 0)).map((c) => c * 1.3 * u.up.value * (1 - grey)));
     u.fog.value = this.fogBase * (1 + this.rain * 2.2 + (1 - day) * 0.8);
     this.fill.color.setRGB(...top.map((c) => c * 0.8 + mean * 0.3)); this.fill.groundColor.setRGB(mean * 0.35, mean * 0.3, mean * 0.22); this.fill.intensity = 2.2 * (1 - photo * 0.85) + 0.12;
     const moon = sun.y < -0.03, light = this.sun.light;
-    if (moon) { light.color.setRGB(0.55, 0.68, 1); light.intensity = 0.22 * (1 - grey * 0.8); this.sun.aim(sun.clone().negate(), focus); }
+    if (moon) { light.color.setRGB(0.55, 0.68, 1); light.intensity = 0.22 * (1 - grey * 0.8); this.sun.aim(MOON.copy(sun).negate(), focus); }
     else { const c = sunColour(Math.max(sun.y, 0.01)), m = Math.max(...c); light.color.setRGB(c[0] / m, c[1] / m, c[2] / m); light.intensity = 4.2 * m * THREE.MathUtils.smoothstep(sun.y, -0.02, 0.06) * (1 - grey * 0.9); this.sun.aim(sun, focus); }
     u.lampOn.value = 1 - day * 0.97;
-    const near = this.lamps.length > 8 ? [...this.lamps].sort((a, b) => a.position.distanceToSquared(camera.position) - b.position.distanceToSquared(camera.position)) : this.lamps;
+    const near = this.lamps.length > 8 ? (this.nearLamps ??= nearestFirst())(this.lamps, camera.position) : this.lamps;
     for (let i = 0; i < 8; i++) { const l = near[i]; if (l) { this.lampAt.array[i].set(l.position.x, l.position.y, l.position.z, l.power ?? 1); this.lampColour.array[i].set(l.colour.r, l.colour.g, l.colour.b, 1); } else this.lampAt.array[i].w = 0; }
     this.dome.position.copy(camera.position); this.rainfall?.update();
     this.sunPower = u.up.value * (1 - grey);
   }
   dispose() { this.gone = true; this.sun.dispose(); this.sky?.dispose(); this.empty.dispose(); this.scene.environment = null; this.scene.fogNode = null; weather.uRain.value = 0; weather.uWetness.value = 0; weather.uAmbient.value.set(0, 0, 0); }
 }
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), SIDE = new THREE.Vector3(), MOON = new THREE.Vector3();
+/** Sorts lamps by distance, again only after moving a metre, a change in the list, or half a second. */
+export function nearestFirst() {
+  const list = [], at = new THREE.Vector3(Infinity, 0, 0), by = (a, b) => a.position.distanceToSquared(at) - b.position.distanceToSquared(at); let from = null, age = 0;
+  return (lamps, p) => { if (lamps !== from || lamps.length !== list.length || ++age > 30 || !(at.distanceToSquared(p) < 1)) { from = lamps; age = 0; at.copy(p); list.length = 0; for (const l of lamps) list.push(l); list.sort(by); } return list; };
+}

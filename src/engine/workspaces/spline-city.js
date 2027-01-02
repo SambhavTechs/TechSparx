@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Workspace } from '../core/scene-manager.js';
 import { bakeProbes, hitBox, planarReflection, probeLight } from '../core/aaaa-pipeline.js';
 import { groundMaterial, loadProp, loadScan, propMaterial, weather, wetten } from '../core/aaaa-surface.js';
-import { WorldSim, skyAt, sunColour } from '../rage/world-sim.js';
+import { WorldSim, skyAt, sunColour, nearestFirst } from '../rage/world-sim.js';
 import { RageCamera } from '../rage/rage-camera.js';
 import { Vehicle } from '../rage/physics-world.js';
 
@@ -103,7 +103,7 @@ export class SplineCity extends Workspace {
   buildings(blocks) {
     const kit = this.props.apartments, lists = new Map(), at = new THREE.Matrix4(), night = this.world.u.lampOn, add = (piece, style, m) => { const k = `${piece}|${style}`; if (!lists.has(k)) lists.set(k, []); lists.get(k).push(m); }, cores = [], roofs = [], units = [];
     for (const b of blocks) {
-      const home = new THREE.Matrix4().makeRotationY(b.yaw).setPosition(b.centre.x, KERB, b.centre.z), floors = b.floors, style = Math.floor(b.seed * 3.999), pick = (n) => { const x = Math.sin((b.seed * 97 + n) * 12.9898) * 43758.5453; return x - Math.floor(x); };
+      const home = new THREE.Matrix4().makeRotationY(b.yaw).setPosition(b.centre.x, b.centre.y + KERB, b.centre.z), floors = b.floors, style = Math.floor(b.seed * 3.999), pick = (n) => { const x = Math.sin((b.seed * 97 + n) * 12.9898) * 43758.5453; return x - Math.floor(x); };
       for (let side = 0; side < 4; side++) {
         const bays = (side % 2 ? b.d : b.w) / BAY, half = [[-b.w / 2, b.d / 2], [b.w / 2, b.d / 2], [b.w / 2, -b.d / 2], [-b.w / 2, -b.d / 2]][side], wall = home.clone().multiply(new THREE.Matrix4().makeRotationY((side * Math.PI) / 2).setPosition(half[0], 0, half[1])), spot = (x, y) => wall.clone().multiply(at.makeTranslation(x, y, 0));
         for (let i = 0; i < bays; i++) {
@@ -170,10 +170,10 @@ export class SplineCity extends Workspace {
     if (this.driving) { const k = (...x) => (x.some((q) => this.keys.has(q)) ? 1 : 0), was = this.car.position.clone(); this.car.step(dt, { gas: k('KeyW', 'ArrowUp'), brake: k('KeyS', 'ArrowDown'), steer: k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight') }); const p = this.car.position; if (this.solids.some((b) => p.x > b.min[0] - 1 && p.x < b.max[0] + 1 && p.z > b.min[2] - 1 && p.z < b.max[2] + 1)) { p.x = was.x; p.z = was.z; if (Math.abs(this.car.speed) > 2) { this.foley?.thud(Math.abs(this.car.speed) / 6); this.view.impulse(0.8); } this.car.speed *= -0.25; } }
   }
   update(dt) {
-    const { road } = this, m = new THREE.Matrix4(), w = new THREE.Matrix4(), one = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0);
-    this.fleet.forEach((c, i) => { const u = c.s / road.length, p = road.curve.getPointAt(u % 1), t = road.curve.getTangentAt(u % 1).multiplyScalar(c.way), side = new THREE.Vector3(-t.z, 0, t.x); p.addScaledVector(side, 2); m.makeRotationAxis(up, Math.atan2(t.x, t.z)).setPosition(p.x, 0.36, p.z); for (const mesh of this.fleetMeshes) if (!mesh.userData.wheel) mesh.setMatrixAt(i, m); else for (let k = 0; k < 4; k++) { w.makeRotationX(c.turned).setPosition(k % 2 ? 0.8 : -0.8, 0, k < 2 ? 1.35 : -1.35); mesh.setMatrixAt(i * 4 + k, one.copy(m).multiply(w)); } }); for (const mesh of this.fleetMeshes) mesh.instanceMatrix.needsUpdate = true;
+    const { road } = this, { m, w, one, up, p, t, side } = LOOP;
+    this.fleet.forEach((c, i) => { const u = c.s / road.length, k0 = u % 1; road.curve.getPointAt(k0, p); road.curve.getTangentAt(k0, t).multiplyScalar(c.way); p.addScaledVector(side.set(-t.z, 0, t.x), 2); m.makeRotationAxis(up, Math.atan2(t.x, t.z)).setPosition(p.x, 0.36, p.z); for (const mesh of this.fleetMeshes) if (!mesh.userData.wheel) mesh.setMatrixAt(i, m); else for (let k = 0; k < 4; k++) { w.makeRotationX(c.turned).setPosition(k % 2 ? 0.8 : -0.8, 0, k < 2 ? 1.35 : -1.35); mesh.setMatrixAt(i * 4 + k, one.copy(m).multiply(w)); } }); for (const mesh of this.fleetMeshes) mesh.instanceMatrix.needsUpdate = true;
     const focus = this.driving ? this.car.position : this.view.flight ? this.view.camera.position : this.view.goal.target; if (this.driving) { this.mine.pose(this.car); this.view.track(this.car.position, { speed: Math.abs(this.car.speed), yaw: this.car.yaw, height: 1.15 }); }
-    this.world.update(dt, focus, this.view.camera); this.foley?.ambient(this.world.wind * 0.6, this.world.rain); const near = [...this.world.lamps].sort((a, b) => a.position.distanceToSquared(focus) - b.position.distanceToSquared(focus)); this.spots.forEach((s, i) => { const l = near[i]; if (!l) { s.intensity = 0; return; } s.position.copy(l.position); s.target.position.copy(l.position).setY(0); s.target.updateMatrixWorld(); s.intensity = 75 * this.world.u.lampOn.value; });
+    this.world.update(dt, focus, this.view.camera); this.foley?.ambient(this.world.wind * 0.6, this.world.rain); const near = (this.nearSpots ??= nearestFirst())(this.world.lamps, focus); this.spots.forEach((s, i) => { const l = near[i]; if (!l) { s.intensity = 0; return; } s.position.copy(l.position); s.target.position.copy(l.position).setY(0); s.target.updateMatrixWorld(); s.intensity = 75 * this.world.u.lampOn.value; });
   }
   fields() { const w = this.world; if (this.selected !== this.sky) return []; return [{ label: 'Hour', type: 'range', min: 0, max: 24, step: 0.1, value: w.hour, set: (v) => w.setHour(v) }, { label: 'Rain', type: 'range', min: 0, max: 1, step: 0.05, value: w.rain, set: (v) => { w.rain = v; } }, { label: 'Wind', type: 'range', min: 0, max: 1, step: 0.05, value: w.wind, set: (v) => { w.wind = v; } }, { label: 'Cars', type: 'range', min: 0, max: 60, step: 2, value: this.cars, commit: (v) => { this.cars = v; this.rebuild(); } }]; }
   state() { const w = this.world; return { city: { points: this.points.map((p) => p.map((v) => Math.round(v * 10) / 10)), cars: this.cars, seed: this.seed ?? 3 }, weather: { hour: Math.round(w.hour * 100) / 100, rain: w.rain, wind: w.wind } }; }
@@ -185,4 +185,6 @@ export class SplineCity extends Workspace {
 }
 /** A wall panel whose picture is laid out in metres, so bricks run on from one bay to the next. */
 function flatMapped(geometry, tile) { const g = geometry.clone(), p = g.attributes.position, at = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { at[i * 2] = (p.getX(i) - p.getZ(i)) / tile; at[i * 2 + 1] = p.getY(i) / tile; } g.setAttribute('uv', new THREE.BufferAttribute(at, 2)); return g; }
+/** Used by every frame, so the loop makes no new ones. */
+const LOOP = { m: new THREE.Matrix4(), w: new THREE.Matrix4(), one: new THREE.Matrix4(), up: new THREE.Vector3(0, 1, 0), p: new THREE.Vector3(), t: new THREE.Vector3(), side: new THREE.Vector3() };
 const clampTo = (v) => Math.max(-75, Math.min(75, v));
