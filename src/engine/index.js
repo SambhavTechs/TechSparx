@@ -1,5 +1,5 @@
 // Starts the new engine and connects the page's existing buttons, tabs and sliders
-// to it. Opened with index.html?engine=next; the page's layout is not changed.
+// to it. index.html opens it unless the address says ?engine=old; the page's layout is not changed.
 import * as THREE from 'three/webgpu';
 import { createRenderer, pickTier } from './core/renderer.js';
 import { SceneManager } from './core/scene-manager.js';
@@ -166,8 +166,8 @@ async function start() {
   on('#settingsBtn', 'click', () => { $('#settings').hidden = false; $('#apiKey').value = store.get('polyPizzaKey') ?? ''; $('#proxyUrl').value = store.get('polyPizzaProxy') ?? ''; $('#qualitySelect').value = store.get('techsparx-next-quality') ?? 'high'; }); on('#settingsCancel', 'click', () => { $('#settings').hidden = true; }); on('#settingsForm', 'submit', async (e) => { e.preventDefault(); $('#settings').hidden = true; store.set('polyPizzaKey', $('#apiKey').value.trim()); store.set('polyPizzaProxy', $('#proxyUrl').value.trim()); library(); const q = $('#qualitySelect').value; if (q === (store.get('techsparx-next-quality') ?? 'high')) return; store.set('techsparx-next-quality', q); busy('Changing the picture quality'); try { await manager.quality(pickTier(q, { webgpu: engine.gpu }).name, q === 'auto'); } catch (err) { console.error(err); say('That could not be changed. Refresh the page.'); } busy(''); refresh(); library(); });
   on('#helpBtn', 'click', () => { $('#welcome').hidden = false; }); on('#welcomeClose', 'click', () => { $('#welcome').hidden = true; }); on('#welcomeTour', 'click', () => { $('#welcome').hidden = true; if (!online) say(now()?.hint ?? ''); });
 
-  /* Anything else on the page belongs to features that only the regular version has. */
-  const regular = () => say('This is in the regular version of TechSparx. Open the page without ?engine=next to use it.');
+  /* Anything else on the page belongs to features that only the older version has. */
+  const regular = () => say('This is in the older version of TechSparx. Add ?engine=old to the address to use it.');
 
   /* ------------------------------------------------------------ pointer */
   const rayFor = (e) => { const r = engine.canvas.getBoundingClientRect(), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), now().view.camera); return ray; }; let down = null, grab = null;
@@ -197,4 +197,9 @@ async function start() {
 }
 const BOTH = '// Blinks the red LED on pin 13 and fades the blue one on pin 9\nint level = 0;\n\nvoid setup() {\n  Serial.begin(9600);\n  pinMode(13, OUTPUT);\n  pinMode(9, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(13, level < 128 ? HIGH : LOW);\n  analogWrite(9, level);\n  level = (level + 5) % 256;\n  if (level < 5) Serial.println("Round again");\n  delay(30);\n}\n';
 const round = (v) => Math.round(v * 1000) / 1000;
-start().catch((error) => { console.error(error); const b = $('#bootError'); if (b) { b.textContent = 'The new engine could not start on this browser. Open the page without ?engine=next to use the regular version.'; b.hidden = false; } window.techSparxReady = true; });
+start().catch((error) => {
+  console.error(error);
+  // A browser that cannot run this engine gets the older one, with any invite link kept. ?engine=next stays here and says so.
+  const url = new URL(location.href); if (!url.searchParams.has('engine')) { url.searchParams.set('engine', 'old'); location.replace(url); return; }
+  const b = $('#bootError'); if (b) { b.textContent = 'The new engine could not start on this browser. Add ?engine=old to the address to use the older version.'; b.hidden = false; } window.techSparxReady = true;
+});

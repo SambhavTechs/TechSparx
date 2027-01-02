@@ -147,15 +147,15 @@ Library models by [Kay Lousberg](https://www.kaylousberg.com) (CC0). Built with 
 - **Photo Head Scan** is downloaded when you open it: Lee Perry-Smith head by Infinite-Realities, CC BY 3.0, from the three.js examples.
 - People find their way with [Yuka](https://github.com/Mugen87/yuka), and things that break fall with [Jolt Physics](https://github.com/jrouwe/JoltPhysics.js). Both are MIT, come from a CDN, and have a built-in stand-in when they cannot load.
 
-## The new engine (preview)
+## The two engines
 
-Add `?engine=next` to the address to open the new WebGPU engine with the same buttons and panels. Without it, nothing changes.
+The site opens the new WebGPU engine in `src/engine`. Add `?engine=old` to the address for the older version, with the same buttons and panels. A browser that cannot run the new engine is sent to the older one by itself.
 
 It has four workspaces: the Workshop (Shapes and Parts tabs), the Electronics Lab (Circuit button), the Character World (People tab) and the City Builder (Scapes tab). Accounts, chat, calls, friends, projects and building together work in both, with the same sign-in and the same saved projects: `src/engine/core/online.js` connects them. A project saved in one opens in the other. Both use the same accounts server and Postgres database.
 
-The Workshop runs the same tools as the regular version: sculpting, the knife, holes, building walls and rooms, combining, the Precision tool, the Part Workshop, motion, walking inside, scanning, liquid, AI Maker, textures, exports and circuits with their code editor and sample computer. `src/engine/workspaces/workshop-core.js` holds the scene they share, and `workshop-tools.js` starts them. The Electronics Lab runs Arduino sketches too.
+The Workshop runs the same tools as the older version: sculpting, the knife, holes, building walls and rooms, combining, the Precision tool, the Part Workshop, motion, walking inside, scanning, liquid, AI Maker, textures, exports and circuits with their code editor and sample computer. `src/engine/workspaces/workshop-core.js` holds the scene they share, and `workshop-tools.js` starts them. The Electronics Lab runs Arduino sketches too.
 
-Still only in the regular version: its own people (poses, moves, quests, the face studio), its worlds and the World tool, WHEN / DO cards, the neon 2D plan, studio lighting and lens settings, Studio Ray Trace, and the older ready-made model library.
+Still only in the older version: its own people (poses, moves, quests, the face studio), its worlds and the World tool, WHEN / DO cards, the neon 2D plan, studio lighting and lens settings, Studio Ray Trace, and the older ready-made model library.
 
 - The code is in `src/engine`. Settings, then Picture quality, chooses how many effects run. The picture is never drawn below full sharpness.
 - `scripts/blender_bake_pipeline.py` bakes light and detail levels for a model with Blender.

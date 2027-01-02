@@ -85,9 +85,9 @@
   <link rel="stylesheet" href="retro.css">
   <link rel="stylesheet" href="studio-tools.css">
   <script>
-    // Two engines share this page. "?engine=next" opens the new WebGPU one in src/engine; without it nothing changes.
+    // Two engines share this page. The new one in src/engine opens unless the address says "?engine=old".
     // The first import map wins, so the new engine's goes in ahead of the regular one.
-    window.sparxNext = new URLSearchParams(location.search).get('engine') === 'next';
+    window.sparxNext = new URLSearchParams(location.search).get('engine') !== 'old';
     if (window.sparxNext) {
       var map = document.createElement('script');
       map.type = 'importmap';
