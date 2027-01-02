@@ -730,7 +730,7 @@ export function initProKeys(app) {
   const baseRender = app.renderFrame;
   app.renderFrame = (picture) => {
     if (baseRender) baseRender(picture); else renderer.render(scene, camera);
-    if (!picture && !app.walking && !app.cleanView && !state.presenting && renderer.getRenderTarget() === null) {
+    if (!picture && !app.noAxes && !app.walking && !app.cleanView && !state.presenting && renderer.getRenderTarget() === null) {
       const auto = renderer.autoClear;
       renderer.autoClear = false;
       viewHelper.render(renderer);
@@ -739,7 +739,7 @@ export function initProKeys(app) {
   };
   // a click on its X, Y or Z turns the view to look along that axis
   window.addEventListener('pointerdown', (e) => {
-    if (modal || e.button !== 0 || e.target !== renderer.domElement || app.walking || state.presenting) return;
+    if (modal || e.button !== 0 || e.target !== renderer.domElement || app.walking || state.presenting || app.noAxes) return;
     const r = renderer.domElement.getBoundingClientRect();
     if (e.clientX < r.right - 128 || e.clientY < r.bottom - 128) return;
     viewHelper.center = controls.target;

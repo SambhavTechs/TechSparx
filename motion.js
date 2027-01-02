@@ -245,6 +245,7 @@ export function initMotion(app) {
   function begin() {
     graph = analyse();
     if (graph.jam) { refresh(); app.toast('Jammed! Those gears would turn against each other.'); return false; }
+    if (app.liveMachines?.() && !graph.spins.size && !graph.slides.size) return false;      // the new engine's machines run by themselves
     if (graph.driven === 'none') { app.toast('Place a Motor on a gear shaft, or pick a gear first.'); return false; }
     if (!graph.spins.size && !graph.slides.size) { app.toast('Nothing is connected to turn yet.'); return false; }
     for (const obj of [...graph.spins.keys(), ...graph.slides.keys()]) {

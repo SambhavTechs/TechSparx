@@ -61,7 +61,8 @@ export class SceneManager {
       while (this.left >= STEP) { w.step?.(STEP); this.left -= STEP; }
       w.update?.(dt); w.view.update(dt); this.failures = 0;
     } catch (error) { if (++this.failures <= 3) console.error('This frame was skipped:', error); if (this.failures === 3) this.onNotice('Something in this workspace stopped. The view still works.'); w.view.update(dt); }
-    this.pipeline.render({ sun: w.world?.direction ?? null, sunPower: w.world?.sunPower ?? 0, focus: w.view.focus });
+    const draw = () => this.pipeline.render({ sun: w.world?.direction ?? null, sunPower: w.world?.sunPower ?? 0, focus: w.view.focus });
+    if (w.drawFrame) w.drawFrame(draw); else draw();
     this.onFrame(dt, w); this.watch(dt);
   }
   /** Too slow for a few seconds: lower the effects one level. Never the resolution. */

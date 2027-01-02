@@ -104,7 +104,7 @@ export function initMeshy(app) {
     for (const t of clip.tracks) if (/(hips|pelvis|root)[^.]*\.position$/i.test(t.name)) { const v = t.values, n = v.length / 3, k = Math.max(1, n - 1), dx = v[(n - 1) * 3] - v[0], dz = v[(n - 1) * 3 + 2] - v[2]; for (let i = 0; i < n; i++) { v[i * 3] -= dx * (i / k); v[i * 3 + 2] -= dz * (i / k); } }
   }
   const shapeOf = (id) => { if (!shapes.has(id)) shapes.set(id, store('readonly', (s) => s.get(id)).then((r) => (r ? open(r.file) : null)).catch((e) => { console.warn('meshy: a character did not open', e); return null; })); return shapes.get(id); };
-  function takeOff(obj) { const w = worn.get(obj); if (!w) return; w.root?.removeFromParent(); w.mixer?.stopAllAction(); worn.delete(obj); const a = app.sit?.actors.get(obj); if (a) a.frame.visible = true; }
+  function takeOff(obj) { const w = worn.get(obj); if (!w) return; w.root?.removeFromParent(); w.mixer?.stopAllAction(); worn.delete(obj); const a = app.sit?.actors.get(obj); if (a) a.frame.visible = true; if (!app.sit) app.applyLook?.(obj); }
   function dress(obj, id) {
     takeOff(obj);
     const w = { id, root: null }; worn.set(obj, w);
@@ -128,9 +128,10 @@ export function initMeshy(app) {
       const w = worn.get(obj), actor = app.sit?.actors.get(obj), p = obj.userData.person;
       if (!w.root) continue;
       // a character stands, walks and runs; sitting and special poses fall back to the standard body
-      const show = !!actor?.root.visible && obj.visible && !p.seat && !p.rig && (p.pose ?? 'stand') === 'stand';
+      const show = (app.sit ? !!actor?.root.visible : true) && obj.visible && !p.seat && !p.rig && (p.pose ?? 'stand') === 'stand';
       if (actor) actor.frame.visible = !show;
       w.root.visible = show && app.possessed !== obj;
+      if (!app.sit) obj.material.visible = !show && !obj.live;              // the new engine has no standard body to hide, only the saved shape
       if (!show) continue;
       if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
       size.copy(obj.geometry.boundingBox);

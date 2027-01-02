@@ -151,7 +151,11 @@ Library models by [Kay Lousberg](https://www.kaylousberg.com) (CC0). Built with 
 
 Add `?engine=next` to the address to open the new WebGPU engine with the same buttons and panels. Without it, nothing changes.
 
-It has four workspaces: the Workshop (Shapes and Parts tabs), the Electronics Lab (Circuit button), the Character World (People tab) and the City Builder (Scapes tab). Accounts, chat, calls, friends, projects and building together work in both, with the same sign-in and the same saved projects: `src/engine/core/online.js` connects them. A project saved in one opens in the other. Sculpting, scanning and the online model library are only in the regular version.
+It has four workspaces: the Workshop (Shapes and Parts tabs), the Electronics Lab (Circuit button), the Character World (People tab) and the City Builder (Scapes tab). Accounts, chat, calls, friends, projects and building together work in both, with the same sign-in and the same saved projects: `src/engine/core/online.js` connects them. A project saved in one opens in the other. Both use the same accounts server and Postgres database.
+
+The Workshop runs the same tools as the regular version: sculpting, the knife, holes, building walls and rooms, combining, the Precision tool, the Part Workshop, motion, walking inside, scanning, liquid, AI Maker, textures, exports and circuits with their code editor and sample computer. `src/engine/workspaces/workshop-core.js` holds the scene they share, and `workshop-tools.js` starts them. The Electronics Lab runs Arduino sketches too.
+
+Still only in the regular version: its own people (poses, moves, quests, the face studio), its worlds and the World tool, WHEN / DO cards, the neon 2D plan, studio lighting and lens settings, Studio Ray Trace, and the older ready-made model library.
 
 - The code is in `src/engine`. Settings, then Picture quality, chooses how many effects run. The picture is never drawn below full sharpness.
 - `scripts/blender_bake_pipeline.py` bakes light and detail levels for a model with Blender.

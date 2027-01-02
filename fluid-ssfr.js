@@ -175,8 +175,9 @@ export function initFluid(app) {
   }
 
   /* --------------------------------------------------------- picture */
-  const half = (type, filter, depthBuffer = false) => new THREE.WebGLRenderTarget(1, 1, { type, minFilter: filter, magFilter: filter, depthBuffer });
-  const fine = renderer.extensions.has('EXT_color_buffer_float') ? THREE.FloatType : THREE.HalfFloatType;
+  // The new engine draws the liquid itself (app.liquidSkin, src/engine/workspaces/liquid.js), so none of this is set up there.
+  const skinned = app.liquidSkin ?? null, half = (type, filter, depthBuffer = false) => skinned ? { texture: null, setSize() {} } : new THREE.WebGLRenderTarget(1, 1, { type, minFilter: filter, magFilter: filter, depthBuffer });
+  const fine = !skinned && renderer.extensions.has('EXT_color_buffer_float') ? THREE.FloatType : THREE.HalfFloatType;
   const depthA = half(fine, THREE.NearestFilter, true), depthB = half(fine, THREE.NearestFilter), thick = half(THREE.HalfFloatType, THREE.LinearFilter);
   const uInv = { value: new THREE.Matrix4() }, uProj = { value: new THREE.Matrix4() }, uCam = { value: new THREE.Matrix4() }, tScene = { value: null }, uSize = { value: new THREE.Vector2(1, 1) }, uRadius = { value: RADIUS }, uHigh = { value: 1 }, uTexel = { value: new THREE.Vector2() };
   const mDepth = new THREE.ShaderMaterial({ uniforms: { uInv, uProj, tScene, uSize, uRadius, uHigh }, vertexShader: POINTS_V, fragmentShader: DEPTH_F, toneMapped: false, blending: THREE.NoBlending });
@@ -291,7 +292,7 @@ export function initFluid(app) {
     if (count && (soakAt += step) > 0.1 || wet && !count) { soakAt = 0; wet = soak(); }
     const surface = screen && app.peak.on && (app.graphics.level ?? 3) > 0;
     pass.enabled = surface && (count > 0 || wet);
-    plain.visible = !surface && count > 0;
+    plain.visible = !surface && !skinned && count > 0; skinned?.draw(shown, count, LIQUIDS[kind], middle);
     if (plain.visible) { const n = Math.min(count, 2400), jump = Math.max(1, Math.floor(count / n)); for (let i = 0; i < n; i++) { const q = HEAD + i * jump * STRIDE; plain.setMatrixAt(i, M.makeTranslation(shown[q], shown[q + 1], shown[q + 2])); } plain.count = n; plain.instanceMatrix.needsUpdate = true; plain.material.color.set(LIQUIDS[kind].color); plain.material.metalness = LIQUIDS[kind].metal; }
     if (!panel.hidden) $('#fluidCount').textContent = `${count.toLocaleString()} drops${frozen ? ', held still' : ''}`;
   });

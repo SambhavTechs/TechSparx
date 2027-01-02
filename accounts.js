@@ -324,7 +324,7 @@ function fromText(text) {
 }
 
 // Online projects are gzipped (prefix "gz:") so big machines fit; older plain ones still open.
-async function squeeze(text) {
+export async function squeeze(text) {
   if (typeof CompressionStream === 'undefined') return text;
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
   const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
@@ -333,7 +333,7 @@ async function squeeze(text) {
   return 'gz:' + btoa(raw);
 }
 
-async function unsqueeze(text) {
+export async function unsqueeze(text) {
   if (!text.startsWith('gz:')) return text;
   const bytes = Uint8Array.from(atob(text.slice(3)), (c) => c.charCodeAt(0));
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));

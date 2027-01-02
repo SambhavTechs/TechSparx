@@ -432,7 +432,7 @@ export function initPrecision(app) {
   /* ================================================================== slice */
 
   const plane = new THREE.Plane(), caps = new THREE.Group(); scene.add(caps);
-  const capLook = (color) => new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uColor: { value: new THREE.Color(color) } }, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: `uniform vec3 uColor; void main() { float d = abs(fract((gl_FragCoord.x + gl_FragCoord.y) / 11.0) - 0.5) * 11.0; gl_FragColor = vec4(mix(uColor * 0.42, uColor, smoothstep(0.4, 1.4, d)), 1.0);
+  const capLook = (color) => window.sparxNext ? new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }) : new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uColor: { value: new THREE.Color(color) } }, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: `uniform vec3 uColor; void main() { float d = abs(fract((gl_FragCoord.x + gl_FragCoord.y) / 11.0) - 0.5) * 11.0; gl_FragColor = vec4(mix(uColor * 0.42, uColor, smoothstep(0.4, 1.4, d)), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }` });
