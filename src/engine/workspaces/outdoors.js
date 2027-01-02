@@ -13,6 +13,7 @@ import { SCAPES, thumbnail } from '../../../scapes.js';
 import { flowingNormal, groundMaterial, loadProp, loadScan, propMaterial, weather } from '../core/aaaa-surface.js';
 import { WorldSim } from '../rage/world-sim.js';
 import { SplineCity, buildCar } from './spline-city.js';
+import { MADE, TOWNS, furnish } from './places.js';
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0), BAY = 3, pause = () => new Promise((r) => setTimeout(r, 0));
 const MOODS = {
@@ -40,9 +41,12 @@ Object.assign(PLACES, {
   moon: land({ space: true, height: (x, z) => { let h = (fbm(x / 60, z / 60, 4) - 0.45) * 7; for (let i = 0; i < 26; i++) { const a = i * 2.4, r = 55 + i * 15, R = 8 + ((i * 7) % 19) * 1.4, d = Math.hypot(x - Math.cos(a) * r, z - Math.sin(a) * r) / R; if (d < 1.7) h += R * (d < 1 ? 0.28 * d * d - 0.18 : 0.1 * smooth(1.7, 1, d)); } return -0.05 + pad(x, z) * h + smooth(420, 860, Math.hypot(x, z)) * 90 * ridge(x / 260, z / 260, 4); }, stones: 0.8,
     color: (h, slope, x, z, c) => { c.set('#6f6d69'); blend(c, '#4a4947', fbm(x / 24, z / 24, 4)); blend(c, '#8b8984', smooth(0.5, 0.9, slope)); } }),
 });
+for (const [id, t] of Object.entries(TOWNS)) PLACES[`town-${id}`] = land(t);
+for (const [id, m] of Object.entries(MADE)) PLACES[id] = land({ ...m.land, dress: m.dress });
 PLACES.lake.trees = 1; PLACES.lake.pines = true; PLACES.lake.stones = 1;
 const LIST = [
-  ['studio'], ['own'], ['highland', 'lake', 'day', 'Mountain Lake'], ['grassland', 'meadow', 'day'], ['forest', 'forest', 'misty'], ['beach', 'beach', 'day'], ['desert', 'desert', 'sunset'], ['arctic', 'arctic', 'day'], ['mars', 'mars', 'day'], ['moon', 'moon', 'day'],
+  ['studio'], ['own'], ['courtyard', 'courtyard', 'sunset'], ['bay', 'town-bay', 'day'], ['bay-sunset', 'town-bay', 'sunset'], ['bay-night', 'town-bay', 'night'], ['city', 'town-city', 'neon'], ['village', 'village', 'sunset'], ['zen', 'zen', 'day'], ['rooftop', 'rooftop', 'sunset'], ['lab', 'lab', 'day'],
+  ['highland', 'lake', 'day', 'Mountain Lake'], ['grassland', 'meadow', 'day'], ['forest', 'forest', 'misty'], ['beach', 'beach', 'day'], ['desert', 'desert', 'sunset'], ['arctic', 'arctic', 'day'], ['mars', 'mars', 'day'], ['moon', 'moon', 'day'],
 ];
 
 /* -------------------------------------------------------------- surfaces */
@@ -231,7 +235,8 @@ async function buildMap(app, { engine, core }, spec) {
     shared.uNight.value = mood.night; shared.uWet.value = mood.rain ? 1 : 0; if (mood.rain) weather.uWetness.value = 1; else if (weather.uWetness.value > 0.3) weather.uWetness.value = 0.3;
   }
   tune(picked.pick ?? spec.mood ?? 'day');
-  let town = null, city = null; if (place === PLACES.own) { city = kit.city = own(await cityParts(engine, sim, tier)); town = await buildTown(kit, app.ownWorld.own); }
+  let town = null, city = null; const plan = place === PLACES.own ? app.ownWorld.own : place.plan; if (plan) { city = kit.city = own(await cityParts(engine, sim, tier)); town = await buildTown(kit, plan); }
+  if (place.dress) await furnish(kit, { engine, own, dress: place.dress });
   if (place.trees) {
     const r = rng(99), trunks = [], oaks = [], bushes = [], many = { low: 500, mid: 1100, high: 2600 }[tier.name] * place.trees, wide = Math.min(R * 0.7, 560);
     for (let i = 0; i < many * 6 && trunks.length + oaks.length < many; i++) {
@@ -262,7 +267,7 @@ async function buildMap(app, { engine, core }, spec) {
   }
 
   /* what the rest of the app can ask */
-  const [ex0, ex1, ez0, ez1] = place.bounds, groundAt = (x, z, y = Infinity) => town?.groundAt(x, z, y) ?? terrainAt(x, z); let whole = 0; group.traverse((o) => { if (o.isMesh) whole += ((o.geometry.index?.count ?? o.geometry.attributes.position?.count ?? 0) / 3) * (o.isInstancedMesh ? o.instanceMatrix.count : 1); });
+  const [ex0, ex1, ez0, ez1] = place.bounds, groundAt = (x, z, y = Infinity) => (place.deck && Math.max(Math.abs(x), Math.abs(z)) < place.deck ? 0 : town?.groundAt(x, z, y) ?? terrainAt(x, z)); let whole = 0; group.traverse((o) => { if (o.isMesh) whole += ((o.geometry.index?.count ?? o.geometry.attributes.position?.count ?? 0) / 3) * (o.isInstancedMesh ? o.instanceMatrix.count : 1); });
   const api = {
     id: spec.id, name: spec.name, level: L.id, whole, inView: () => engine.renderer.info?.render?.triangles ?? 0, groundAt, collide, focus, sea, reshape, terrainAt, kit, town, get mood() { return mood; }, get cars() { return town?.cars ?? null; }, talk: () => false, partner: (...a) => town?.partner(...a) ?? null,
     keep(at, from, wade = 1.05) { at.x = clamp(at.x, ex0, ex1); at.z = clamp(at.z, ez0, ez1); if (from && groundAt(at.x, at.z) < sea - wade && groundAt(at.x, at.z) < groundAt(from.x, from.z)) { at.x = from.x; at.z = from.z; } },

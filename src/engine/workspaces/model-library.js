@@ -30,7 +30,7 @@ const buildings = () => (city ??= (async () => {
 })().catch((error) => { city = null; throw error; }));
 
 export class ModelLibrary {
-  constructor(engine, app) { Object.assign(this, { engine, app, packs: [], models: [], props: new Map(), credit: '', loading: null }); app.scanProp = (id) => this.prop(id); app.scanGroup = (id) => this.scan(id); }
+  constructor(engine, app) { Object.assign(this, { engine, app, packs: [], models: [], props: new Map(), credit: '', loading: null }); app.models = this; app.scanGroup = (id) => this.scan(id); }
   /** Reads the lists. Nothing is downloaded or built until a model is looked at. */
   load() { return (this.loading ??= this.read().catch((error) => { this.loading = null; throw error; })); }
   async read() {
