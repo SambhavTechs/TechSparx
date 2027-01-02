@@ -64,7 +64,7 @@ export class ElectronicsLab extends Workspace {
   constructor(engine, { foley } = {}) {
     super(engine); this.name = 'electronics'; this.foley = foley; this.parts = []; this.wires = []; this.pins = makePins(); this.pinById = new Map(this.pins.map((p) => [p.id, p])); this.running = false; this.time = 0; this.wiring = false; this.from = null; this.flow = true; this.colour = 0xd01818; this.program = { 13: 'blink' }; this.sketch = ''; this.code = null; this.out = new Map(); this.printed = ''; this.serial = 0; this.trip = 0; this.warned = '';
     this.view = new RageCamera(engine.canvas, { distance: 19, yaw: 0.25, pitch: 0.75, target: [0.6, 0.6, 0.4], min: 3, max: 60, near: 0.1, far: 300, fov: 38 }); this.look = { bloom: 0.35, exposure: 1.05, dof: false };
-    this.items = [...Object.entries(KINDS).map(([kind, k]) => ({ section: 'Circuit Parts', name: k.name, tip: k.tip, add: () => { this.mark(); this.add(kind); } })), { section: 'Circuit Parts', name: 'Arduino Settings', tip: 'Choose what each pin does.', add: () => this.select(this.board) }]; this.board = { name: 'Arduino Uno R3' };
+    this.items = [...Object.entries(KINDS).map(([kind, k]) => ({ section: 'Circuit Parts', name: k.name, tip: k.tip, shape: () => this.cardPicture(kind), add: () => { this.mark(); this.add(kind); } })), { section: 'Circuit Parts', name: 'Arduino Settings', tip: 'Choose what each pin does.', add: () => this.select(this.board) }]; this.board = { name: 'Arduino Uno R3' };
     this.hint = 'Press Wire in the Circuit panel, then click two holes. Press Run to power it up.';
   }
   async load() {
@@ -121,6 +121,8 @@ export class ElectronicsLab extends Workspace {
     else { this.mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 32).translate(0, 0.46, 0), M.sensor, g); const snake = []; for (let i = 0; i <= 40; i++) snake.push(new THREE.Vector3(-0.17 + (i / 40) * 0.34, 0.513, Math.sin(i * 1.1) * 0.11)); this.mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(snake), 120, 0.012, 5), M.red, g); for (const v of L) leg([down(v, -0.3), down(v, 0.2), down(v, 0.45)]); }
     this.scene.add(g);
   }
+  /** A part drawn only for its library picture. */
+  cardPicture(kind) { const part = { kind, values: { ...KINDS[kind].values }, col: 10, row: 'c', id: 'picture', name: KINDS[kind].name }; this.draw(part); return { object: part.group, done: () => this.unplug(part) }; }
   unplug(part) { if (!part.group) return; part.group.traverse((o) => { o.geometry?.dispose(); if (o.isLight) o.dispose(); }); part.own?.forEach((m) => m.dispose()); this.scene.remove(part.group); part.group = null; part.light = part.glow = null; }
   wire(a, b, colour = this.colour) {
     if (!this.pinById.has(a) || !this.pinById.has(b) || a === b || this.wires.length > 80) return null; const A = this.pinById.get(a).at, B = this.pinById.get(b).at, up = new THREE.Vector3(0, 0.55, 0), rope = new Rope(A.clone().add(up), B.clone().add(up), { slack: 1.16, points: 18, radius: 0.06, floor: (x, z) => (Math.abs(x - BB.at.x) < 4.1 && Math.abs(z - BB.at.z) < 2.8 ? BB.top : Math.abs(x - UNO.x) < 3.5 && Math.abs(z - UNO.z) < 2.7 ? 0.95 : 0) }), skin = new THREE.MeshPhysicalMaterial({ color: colour, roughness: 0.38, clearcoat: 0.35 }), w = { id: `w${++this.serial}`, name: 'Wire', a, b, colour, rope, skin, amps: 0 };

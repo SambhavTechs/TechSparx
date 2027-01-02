@@ -46,7 +46,7 @@ async function start() {
   const wire = (w) => { w.say = say; w.title = ROOMS[w.name][0]; online?.wire(w); w.changed = (quick) => { if (w === manager.current || !manager.current) refresh(quick); }; return w; };
   for (const [name, build] of Object.entries(rooms)) manager.register(name, (e) => wire(build(e)));
   const now = () => manager.current;
-  const locking = Object.keys(PARTS).filter((k) => k !== 'lathe').map((kind) => ({ section: PART_GROUPS[PARTS[kind].group] ?? 'Parts that Lock Together', name: PARTS[kind].name, tip: PARTS[kind].tip, add: () => core.app.spawn(makePart(kind, {}), PARTS[kind].name, { part: { kind, values: defaultsFor(kind), color: PARTS[kind].color } }) })); if (kit.turned) locking.push({ section: 'Custom Shapes', name: PARTS.lathe.name, tip: PARTS.lathe.tip ?? 'Draw half an outline and it is turned into a round part.', add: kit.turned });
+  const locking = Object.keys(PARTS).filter((k) => k !== 'lathe').map((kind) => ({ section: PART_GROUPS[PARTS[kind].group] ?? 'Parts that Lock Together', name: PARTS[kind].name, tip: PARTS[kind].tip, shape: () => makePart(kind, {}), add: () => core.app.spawn(makePart(kind, {}), PARTS[kind].name, { part: { kind, values: defaultsFor(kind), color: PARTS[kind].color } }) })); if (kit.turned) locking.push({ section: 'Custom Shapes', name: PARTS.lathe.name, tip: PARTS.lathe.tip ?? 'Draw half an outline and it is turned into a round part.', add: kit.turned });
   let online = null;
   let tab = 'shapes', spinning = false, lastInfo = 0;
 
@@ -64,12 +64,20 @@ async function start() {
   }
 
   /* ------------------------------------------------------------ library */
-  function card({ name, tip, image, add }) { const b = make('button', { className: 'item', type: 'button', title: tip ?? '' }); if (image) { const i = make('img', { src: image, alt: '', loading: 'lazy' }); i.onload = () => i.classList.add('ready'); b.append(i); } b.append(make('span', { className: 'name', textContent: name })); if (!image && tip) b.append(make('small', { textContent: tip })); b.onclick = async () => { try { await add(); refresh(); } catch (e) { console.error(e); say('That could not be added. Please try again.'); } }; return b; }
+  /* Pictures of the things themselves, drawn one at a time the first time a card is looked at. `shape()` gives a geometry, or { object, done }. */
+  const pictures = new Map(), waiting = []; let drawing = false;
+  const seen = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { seen.unobserve(e.target); waiting.push(e.target); } if (!drawing && waiting.length) { drawing = true; setTimeout(drawNext, 0); } }, { rootMargin: '200px' });
+  function drawNext() {
+    const i = waiting.shift(); if (!i) { drawing = false; return; }
+    if (i.isConnected) { const { key, shape } = i.item; try { if (!pictures.has(key)) { const made = shape(), plain = made.isBufferGeometry ? new THREE.MeshBasicMaterial({ vertexColors: true }) : null; try { pictures.set(key, core.app.thumbnail(plain ? new THREE.Mesh(made, plain) : made.object)); } finally { plain?.dispose(); if (plain) made.dispose(); else made.done?.(); } } i.src = pictures.get(key); } catch (e) { console.warn(`No picture for ${key}:`, e); i.remove(); } }
+    setTimeout(drawNext, 8);
+  }
+  function card({ name, tip, image, add, shape, section }) { const b = make('button', { className: 'item', type: 'button', title: tip ?? '' }), key = `${section}/${name}`; if (!image && shape) { const i = make('img', { alt: '' }); i.onload = () => i.classList.add('ready'); b.append(i); image = pictures.get(key); if (image) i.src = image; else { i.item = { key, shape }; seen.observe(i); } } else if (image) { const i = make('img', { src: image, alt: '', loading: 'lazy' }); i.onload = () => i.classList.add('ready'); b.append(i); } b.append(make('span', { className: 'name', textContent: name })); if (!image && !shape && tip) b.append(make('small', { textContent: tip })); b.onclick = async () => { try { await add(); refresh(); } catch (e) { console.error(e); say('That could not be added. Please try again.'); } }; return b; }
   function library() {
-    const box = $('#sections'), find = ($('#search')?.value ?? '').trim().toLowerCase(), groups = new Map(), w = now(); box.replaceChildren(); $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
+    const box = $('#sections'), find = ($('#search')?.value ?? '').trim().toLowerCase(), groups = new Map(), w = now(); seen.disconnect(); box.replaceChildren(); $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
     if (tab === 'models') groups.set('Workspaces', Object.entries(ROOMS).map(([k, [name, tip]]) => ({ name, tip, add: () => { tab = k === 'cad' ? 'shapes' : 'models'; return open(k); } })));
     const only = shop() ? TABS[tab]?.[1] : null, place = (k) => groups.set(ROOMS[k][0], [{ name: ROOMS[k][0], tip: ROOMS[k][1], add: () => { tab = 'models'; return open(k); } }]);
-    if (w && (tab !== 'models' || !shop())) for (const i of shop() ? [...w.items, ...locking] : w.items) if (!only || only.includes(i.section) || find) groups.set(i.section, [...(groups.get(i.section) ?? []), i]);
+    if (w && (tab !== 'models' || !shop() || find)) for (const i of shop() ? [...w.items, ...locking] : w.items) if (!only || only.includes(i.section) || find) groups.set(i.section, [...(groups.get(i.section) ?? []), i]);
     for (const [title, list] of groups) { const some = list.filter((i) => !find || `${i.name} ${i.tip ?? ''}`.toLowerCase().includes(find)); if (!some.length) continue; const grid = make('div', { className: 'grid' }); grid.append(...some.map(card)); box.append(make('section', {}, make('h3', { textContent: title }), grid)); }
     const mine = shop() ? shelves[tab] : null; if (mine) { for (const b of mine.querySelectorAll('.item')) b.hidden = !!find && !(b.dataset.search ?? b.textContent.toLowerCase()).includes(find); const worlds = mine.querySelector('#worldsSection'); if (worlds) worlds.hidden = false; box.append(mine); }
     if (mine && !find && (tab === 'people' || tab === 'scapes')) { place(tab === 'people' ? 'character' : 'city'); const [title, [i]] = [...groups].at(-1); box.append(make('section', {}, make('h3', { textContent: title }), make('div', { className: 'grid' }, card(i)))); }
